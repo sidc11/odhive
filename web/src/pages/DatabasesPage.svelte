@@ -107,7 +107,7 @@
       {#each pgError.details as detail, index (index)}<p class="text-sm break-all text-fg-muted">{detail}</p>{/each}
       {#if pgError.fix}<p class="text-sm">{pgError.fix.text}</p>{/if}
       <div class="flex flex-wrap gap-2">
-        <a href={routeHref({ name: 'environment' })} class={button} onclick={router.link}>Open the environment check</a>
+        <a href={routeHref({ name: 'environment' })} class={button} onclick={router.link}>Check this machine</a>
         <button type="button" class={button} onclick={() => store.load()}>Try again</button>
       </div>
     </div>
@@ -125,7 +125,11 @@
 
     {#if list.databases.length === 0 && !pgError}
       <div class="rounded-lg border border-dashed border-line p-6 text-center">
-        <p class="text-sm text-fg-muted">No databases yet. Create one, or restore a backup.</p>
+        <p class="font-medium">{list.hidden > 0 ? 'No databases this project can use' : 'No databases yet'}</p>
+        <p class="mt-1 text-sm text-fg-muted">
+          Make an empty one with <strong class="font-medium text-fg">New database…</strong>, or bring one in with
+          <strong class="font-medium text-fg">Restore a backup…</strong> (an Odoo backup, for example from another computer).
+        </p>
       </div>
     {:else if list.databases.length > 0}
       <div class="relative overflow-x-auto rounded-lg border border-line bg-surface-raised">
@@ -215,7 +219,10 @@
       <p class="mt-2 text-sm text-state-crashed">{store.snapshots.message}</p>
     {:else if store.snapshots.status === 'ready'}
       {#if store.snapshots.value.length === 0}
-        <p class="mt-2 text-sm text-fg-muted">No snapshots.</p>
+        <p class="mt-2 text-sm text-fg-muted">
+          No restore points yet. Before you try something risky, use
+          <strong class="font-medium text-fg">Save restore point</strong> on a database; going back to it takes seconds.
+        </p>
       {:else}
         <ul class="mt-2 flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-raised">
           {#each store.snapshots.value as snap (snap.name)}
@@ -261,7 +268,10 @@
       <p class="mt-2 text-sm text-state-crashed">{store.backups.message}</p>
     {:else if store.backups.status === 'ready'}
       {#if store.backups.value.length === 0}
-        <p class="mt-2 text-sm text-fg-muted">No backups.</p>
+        <p class="mt-2 text-sm text-fg-muted">
+          No backups yet. <strong class="font-medium text-fg">Back up now</strong> on a database saves an Odoo backup
+          (.zip, with attachments) here, ready to download.
+        </p>
       {:else}
         <ul class="mt-2 flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-raised">
           {#each store.backups.value as backup (backup.file)}

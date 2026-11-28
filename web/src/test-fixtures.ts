@@ -53,9 +53,12 @@ export function project(name: string, instances: InstanceView[] = [], extra: Par
 }
 
 /** A `fetch` that answers `GET /api/v1/projects` with `body` and `status`. */
-export function projectsFetch(body: unknown, status = 200): typeof fetch {
-  return async () =>
-    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+/** A `fetch` answering every path with `body`, except the environment check (`env`). */
+export function projectsFetch(body: unknown, status = 200, env: EnvCheckReport = envReport()): typeof fetch {
+  return async (input) => {
+    const json = String(input).endsWith('/environment') ? env : body
+    return new Response(JSON.stringify(json), { status, headers: { 'Content-Type': 'application/json' } })
+  }
 }
 
 /**

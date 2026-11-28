@@ -27,7 +27,7 @@
     sourceChips = DEFAULT_SOURCES,
     sources = $bindable(new Set<SourceChip>(DEFAULT_SOURCES)),
     notice = null,
-    idle = 'No log yet. Entries appear here when the instance runs in OdHive.',
+    idle = 'No log yet. Start this Odoo server and its log shows up here.',
   }: {
     stream: LogFeed
     label: string

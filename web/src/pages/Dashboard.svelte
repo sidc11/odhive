@@ -2,7 +2,8 @@
   import { advanced } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import ProjectCard from '../lib/dashboard/ProjectCard.svelte'
-  import { actions, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
+  import { CHECK_LABELS } from '../lib/environment.svelte'
+  import { actions, environment, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import { routeHref, router } from '../lib/router.svelte'
   import { instanceState, isUp } from '../lib/status'
 
@@ -16,6 +17,23 @@
     }
   })
   const details = $derived(advanced.shown('dashboard'))
+  const empty = $derived(totals?.projects === 0)
+
+  // Before the first project, say when this machine isn't ready for Odoo.
+  $effect(() => {
+    if (empty) void environment.ensure()
+  })
+  const unready = $derived.by(() => {
+    const report = environment.report
+    if (!report) return null
+    const problems = report.checks.filter((check) => check.status === 'error')
+    const warnings = report.checks.filter((check) => check.status === 'warning')
+    if (problems.length === 0 && warnings.length === 0) return null
+    const names = (list: typeof problems) => list.map((check) => CHECK_LABELS[check.id]).join(', ')
+    return problems.length > 0
+      ? `This machine isn't ready for Odoo yet: ${names(problems)} needs fixing first.`
+      : `Something on this machine needs a look: ${names(warnings)}.`
+  })
 
   // CPU, memory and uptime are polled while the dashboard is open.
   $effect(() => usage.start())
@@ -33,6 +51,16 @@
         class="mt-4 inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-fg hover:opacity-90"
         onclick={router.link}>New project</a
       >
+      {#if unready}
+        <div class="mt-4 flex flex-col items-center gap-2 border-t border-line pt-4" data-testid="machine-hint">
+          <p class="text-sm">{unready}</p>
+          <a
+            href={routeHref({ name: 'environment' })}
+            class="inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken"
+            onclick={router.link}>Check this machine</a
+          >
+        </div>
+      {/if}
     </div>
   {:else}
     <div class="mt-2 flex flex-wrap items-center gap-2">
