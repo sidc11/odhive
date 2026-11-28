@@ -17,6 +17,14 @@ export const LEVEL_CHIP_LABELS: Record<LevelChip, string> = {
   critical: 'CRIT',
 }
 
+/** The "Errors only" choice. */
+export const ERROR_CHIPS: readonly LevelChip[] = ['error', 'critical']
+
+/** Exactly ERROR and CRITICAL are shown. */
+export function isErrorsOnly(levels: ReadonlySet<LevelChip>): boolean {
+  return levels.size === ERROR_CHIPS.length && ERROR_CHIPS.every((chip) => levels.has(chip))
+}
+
 /** Longest search a user can type (a regex runs on every row). */
 export const MAX_QUERY = 500
 

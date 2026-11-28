@@ -80,7 +80,12 @@ describe('App shell', () => {
     await fireEvent.click(link)
     expect(window.location.pathname).toBe('/projects/shop/instances/main')
     expect(link).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByRole('heading', { level: 1, name: 'main' })).toBeInTheDocument()
+    // shop has two Odoo servers, so the title names this one; the actions sit on top.
+    expect(screen.getByRole('heading', { level: 1, name: 'shop — main' })).toBeInTheDocument()
+    const bar = within(screen.getByTestId('instance-actions'))
+    expect(bar.getByTestId('status-sentence')).toHaveTextContent('Running')
+    expect(bar.getByRole('button', { name: 'Stop' })).toBeEnabled()
+    expect(bar.getByRole('button', { name: 'Update module…' })).toBeEnabled()
     expect(document.title).toBe('shop/main · OdHive')
 
     const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }))

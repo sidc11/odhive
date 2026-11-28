@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PostgresLog } from '../api'
+import { advanced } from '../advanced/advanced.svelte'
 import LogPanel from './LogPanel.svelte'
 import { StreamPool } from './pool'
 import { FakeConnection, msg, record } from './test-fixtures'
@@ -39,6 +40,9 @@ const texts = (scroller: HTMLElement): string[] =>
     const message = row.textContent?.split(': ').slice(1).join(': ') ?? ''
     return origin ? `${origin}:${message}` : message
   })
+
+// These tests use the filter chips: keep the Filter row open.
+beforeEach(() => advanced.set('logs', true))
 
 describe('LogPanel', () => {
   it('merges the PostgreSQL log in by time while its chip is on', async () => {

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
   import { EXPORT_FORMATS, type ExportFormat } from './export'
   import {
     LEVEL_CHIP_LABELS,
     LEVEL_CHIPS,
+    ERROR_CHIPS,
+    isErrorsOnly,
     MAX_QUERY,
     SOURCE_CHIP_LABELS,
     DEFAULT_SOURCES,
@@ -30,7 +33,10 @@
     onexport,
     showSources = true,
     sourceChips = DEFAULT_SOURCES,
+    advanced = defaultAdvanced,
   }: {
+    /** Remembers whether the Filter row is open (section `logs`). */
+    advanced?: AdvancedStore
     /** Show the source chips. */
     showSources?: boolean
     /** Source chips offered. */
@@ -188,6 +194,24 @@
           : `${matches.toLocaleString()} ${matches === 1 ? 'match' : 'matches'}`,
   )
 
+  const filterId = `${uid}-filter`
+  const filterOpen = $derived(advanced.shown('logs'))
+  const errorsOnly = $derived(isErrorsOnly(levels))
+  /** Filters in effect that the closed Filter row hides. */
+  const hiddenFilters = $derived(
+    (levels.size === LEVEL_CHIPS.length || errorsOnly ? 0 : 1) +
+      (showSources && sourceChips.some((chip) => !sources.has(chip)) ? 1 : 0) +
+      (loggers.trim() === '' ? 0 : 1) +
+      (regex ? 1 : 0) +
+      (caseSensitive ? 1 : 0),
+  )
+  /** The search toggles show with the Filter row, or while one is on. */
+  const searchToggles = $derived(filterOpen || regex || caseSensitive)
+
+  function toggleErrorsOnly(): void {
+    levels = new Set(errorsOnly ? LEVEL_CHIPS : ERROR_CHIPS)
+  }
+
   const toggleClass = (on: boolean): string =>
     `inline-flex min-h-8 min-w-8 items-center justify-center rounded px-1.5 font-mono text-xs ${
       on ? 'bg-accent text-accent-fg' : 'text-fg-muted hover:bg-surface-sunken'
@@ -195,53 +219,6 @@
 </script>
 
 <div class="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="log-toolbar">
-  <div class="flex flex-wrap gap-1" role="group" aria-label="Levels">
-    {#each LEVEL_CHIPS as chip (chip)}
-      {@const on = levels.has(chip)}
-      <button
-        type="button"
-        class={`inline-flex min-h-8 items-center rounded-full border px-2.5 font-mono text-xs ${
-          on ? `border-line bg-surface-raised ${CHIP_CLASSES[chip]}` : 'border-dashed border-line text-fg-muted line-through'
-        }`}
-        aria-pressed={on}
-        onclick={() => toggle(chip)}
-      >
-        {LEVEL_CHIP_LABELS[chip]}
-      </button>
-    {/each}
-  </div>
-
-  {#if showSources}
-    <div class="flex flex-wrap gap-1" role="group" aria-label="Sources">
-      {#each sourceChips as chip (chip)}
-        {@const on = sources.has(chip)}
-        <button
-          type="button"
-          class={`inline-flex min-h-8 items-center rounded-full border px-2.5 text-xs ${
-            on ? 'border-line bg-surface-raised text-fg' : 'border-dashed border-line text-fg-muted line-through'
-          }`}
-          aria-pressed={on}
-          title={SOURCE_TITLES[chip]}
-          onclick={() => toggleSource(chip)}
-        >
-          {SOURCE_CHIP_LABELS[chip]}
-        </button>
-      {/each}
-    </div>
-  {/if}
-
-  <label class="flex min-w-0 flex-1 basis-40 items-center gap-1.5 text-sm">
-    <span class="text-fg-muted">Logger</span>
-    <input
-      bind:value={loggers}
-      type="text"
-      class="min-h-8 w-full min-w-0 rounded border border-line bg-surface-raised px-2 font-mono text-xs"
-      placeholder="odoo.addons.sale, -werkzeug"
-      autocomplete="off"
-      spellcheck="false"
-    />
-  </label>
-
   <div class="flex min-w-0 flex-[2] basis-64 items-center gap-1" role="search">
     <div
       class={`flex min-w-0 flex-1 items-center rounded border bg-surface-raised has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-focus ${error ? 'border-level-error' : 'border-line'}`}
@@ -260,6 +237,7 @@
         spellcheck="false"
         {onkeydown}
       />
+      {#if searchToggles}
       <button
         type="button"
         class={toggleClass(caseSensitive)}
@@ -276,6 +254,7 @@
         title="Regular expression"
         onclick={() => (regex = !regex)}>.*</button
       >
+      {/if}
     </div>
     <span class="min-w-16 text-center text-xs text-fg-muted tabular-nums" aria-live="polite" data-testid="log-search-status"
       >{status}</span
@@ -295,6 +274,30 @@
       title="Next match (Enter)"
       disabled={matches === 0}
       onclick={onnext}><span aria-hidden="true">↓</span></button
+    >
+  </div>
+  <div class="flex items-center gap-1">
+    <button
+      type="button"
+      class={`inline-flex min-h-8 items-center rounded border px-2 text-xs ${
+        errorsOnly ? 'border-transparent bg-accent text-accent-fg' : 'border-line text-fg-muted hover:bg-surface-sunken hover:text-fg'
+      }`}
+      aria-pressed={errorsOnly}
+      title="Show only ERROR and CRITICAL entries"
+      onclick={toggleErrorsOnly}>Errors only</button
+    >
+    <button
+      type="button"
+      class="inline-flex min-h-8 items-center gap-1 rounded border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg"
+      aria-expanded={filterOpen}
+      aria-controls={filterId}
+      title="Levels, sources, loggers, match case and regular expressions"
+      onclick={() => advanced.toggle('logs')}
+      >Filter{#if hiddenFilters > 0 && !filterOpen}<span
+          class="rounded-full bg-accent-soft px-1.5 text-fg"
+          data-testid="log-filter-count"
+          ><span class="sr-only">,&nbsp;</span>{hiddenFilters}<span class="sr-only">&nbsp;on</span></span
+        >{/if}<span aria-hidden="true">{filterOpen ? '▴' : '▾'}</span></button
     >
   </div>
   <div class="flex items-center gap-1" role="group" aria-label="Copy and export">
@@ -357,6 +360,55 @@
       </div>
     {/if}
   </div>
+  {#if filterOpen}
+    <div id={filterId} class="flex w-full flex-wrap items-center gap-x-3 gap-y-2" data-testid="log-filter-row">
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Levels">
+      {#each LEVEL_CHIPS as chip (chip)}
+        {@const on = levels.has(chip)}
+        <button
+          type="button"
+          class={`inline-flex min-h-8 items-center rounded-full border px-2.5 font-mono text-xs ${
+            on ? `border-line bg-surface-raised ${CHIP_CLASSES[chip]}` : 'border-dashed border-line text-fg-muted line-through'
+          }`}
+          aria-pressed={on}
+          onclick={() => toggle(chip)}
+        >
+          {LEVEL_CHIP_LABELS[chip]}
+        </button>
+      {/each}
+    </div>
+  
+    {#if showSources}
+      <div class="flex flex-wrap gap-1" role="group" aria-label="Sources">
+        {#each sourceChips as chip (chip)}
+          {@const on = sources.has(chip)}
+          <button
+            type="button"
+            class={`inline-flex min-h-8 items-center rounded-full border px-2.5 text-xs ${
+              on ? 'border-line bg-surface-raised text-fg' : 'border-dashed border-line text-fg-muted line-through'
+            }`}
+            aria-pressed={on}
+            title={SOURCE_TITLES[chip]}
+            onclick={() => toggleSource(chip)}
+          >
+            {SOURCE_CHIP_LABELS[chip]}
+          </button>
+        {/each}
+      </div>
+    {/if}
+    <label class="flex min-w-0 flex-1 basis-40 items-center gap-1.5 text-sm">
+      <span class="text-fg-muted">Logger</span>
+      <input
+        bind:value={loggers}
+        type="text"
+        class="min-h-8 w-full min-w-0 rounded border border-line bg-surface-raised px-2 font-mono text-xs"
+        placeholder="odoo.addons.sale, -werkzeug"
+        autocomplete="off"
+        spellcheck="false"
+      />
+    </label>
+    </div>
+  {/if}
   {#if error}
     <p id={errorId} class="w-full text-xs text-level-error" role="alert">Invalid search: {error}</p>
   {/if}

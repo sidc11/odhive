@@ -3,7 +3,7 @@ import { expect, seriousViolations, test } from './fixtures'
 const pages = [
   { name: 'dashboard', path: '/', heading: 'Dashboard' },
   { name: 'wizard', path: '/new', heading: 'New project' },
-  { name: 'instance page', path: '/projects/shop/instances/main', heading: 'main' },
+  { name: 'instance page', path: '/projects/shop/instances/main', heading: 'shop — Odoo' },
   { name: 'project page', path: '/projects/shop', heading: 'shop' },
 ]
 

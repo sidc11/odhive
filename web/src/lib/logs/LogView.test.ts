@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte'
 import { tick, type ComponentProps } from 'svelte'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { download } from './export'
+import { advanced } from '../advanced/advanced.svelte'
 import LogView from './LogView.svelte'
 import { LogStream } from './stream.svelte'
 import { FakeConnection, marked, msg, record, records } from './test-fixtures'
@@ -38,6 +39,9 @@ function scrollTo(scroller: HTMLElement, top: number, { height = 200, content = 
   scroller.scrollTop = top
   void fireEvent.scroll(scroller)
 }
+
+// These tests use the filter chips: keep the Filter row open.
+beforeEach(() => advanced.set('logs', true))
 
 describe('LogView', () => {
   it('says what it waits for while empty', async () => {
