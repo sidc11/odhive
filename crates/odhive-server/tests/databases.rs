@@ -1554,3 +1554,102 @@ async fn a_snapshot_is_taken_restored_and_undoes_a_delete() {
         ["2"]
     );
 }
+
+#[tokio::test]
+async fn activity_reports_an_unusable_server_without_the_password() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .expect("bind")
+        .port();
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/options",
+            json!({
+                "options": { "db_host": "127.0.0.1", "db_port": port.to_string() },
+                "secrets": { "db_password": "pg-s3cret-value" },
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = api.get("/api/v1/projects/shop/postgres/activity").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(!body.to_string().contains("pg-s3cret-value"), "{body}");
+    assert_eq!(body["error"]["status"], "error", "{body}");
+    assert_eq!(body["sessions"], json!([]));
+    assert_eq!(body["settings"]["port"], port);
+
+    let (status, _) = api.get("/api/v1/projects/nope/postgres/activity").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn activity_lists_queries_on_the_projects_databases_only() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_379).await;
+    pg.psql("postgres", "CREATE DATABASE shop_main");
+    pg.psql("postgres", "CREATE DATABASE elsewhere");
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/options",
+            json!({ "options": { "dbfilter": "^shop_" } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let sleep = |db: &str, app: &str| {
+        pg.tool("psql")
+            .env("PGAPPNAME", app)
+            .args(["-X", "-q", "-d", db, "-c", "SELECT pg_sleep(60)"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("psql")
+    };
+    let mut ours = sleep("shop_main", "odoo-4242");
+    let mut theirs = sleep("elsewhere", "not-the-project");
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    let body = loop {
+        let (status, body) = api.get("/api/v1/projects/shop/postgres/activity").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body["error"].is_null(), "{body}");
+        let running = body["sessions"]
+            .as_array()
+            .expect("sessions")
+            .iter()
+            .any(|s| s["application"] == "odoo-4242" && s["state"] == "active");
+        if running {
+            break body;
+        }
+        assert!(std::time::Instant::now() < deadline, "{body}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let _ = ours.kill();
+    let _ = theirs.kill();
+    let _ = ours.wait();
+    let _ = theirs.wait();
+
+    assert_eq!(body["databases"], json!(["shop_main"]), "{body}");
+    assert_eq!(body["long_query_ms"], 5000);
+    let sessions = body["sessions"].as_array().expect("sessions");
+    assert_eq!(sessions.len(), 1, "{body}");
+    let s = &sessions[0];
+    assert_eq!(s["database"], "shop_main");
+    assert_eq!(s["query"], "SELECT pg_sleep(60)");
+    assert_eq!(s["instances"], json!(["main"]));
+    assert_eq!(s["wait_event"], "PgSleep");
+    assert_eq!(s["waiting_on_lock"], false);
+    assert!(s["pid"].as_i64().is_some_and(|p| p > 0), "{s}");
+    assert!(s["query_ms"].as_i64().is_some(), "{s}");
+}

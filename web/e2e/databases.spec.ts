@@ -44,6 +44,67 @@ async function mockDatabases(page: Page): Promise<void> {
   await page.route('**/api/v1/projects/shop/snapshots', (route) => route.fulfill(json(snapshots)))
   await page.route('**/api/v1/projects/shop/backups', (route) => route.fulfill(json(backups)))
   await page.route('**/api/v1/projects/shop/postgres/log*', (route) => route.fulfill(json(pgLog)))
+  await page.route('**/api/v1/projects/shop/postgres/activity', (route) => route.fulfill(json(pgActivity)))
+}
+
+const pgSession = {
+  user: 'dev',
+  client: null,
+  query_truncated: false,
+  hidden: false,
+  connected_ms: 600_000,
+  wait_event_type: null,
+  wait_event: null,
+  waiting_on_lock: false,
+  blocked_by: [],
+  long: false,
+  instances: ['main'],
+  database: 'shop_main',
+}
+const pgActivity = {
+  sessions: [
+    {
+      ...pgSession,
+      pid: 501,
+      application: 'odoo-4242',
+      state: 'active',
+      query: 'SELECT pg_sleep(60) /* a very long report query that goes on and on past the width of a phone screen */',
+      query_ms: 65_000,
+      transaction_ms: 65_000,
+      state_ms: 65_000,
+      long: true,
+    },
+    {
+      ...pgSession,
+      pid: 502,
+      application: 'odoo-4243',
+      state: 'active',
+      query: 'UPDATE res_partner SET name = name WHERE id = 1',
+      query_ms: 1200,
+      transaction_ms: 1200,
+      state_ms: 1200,
+      wait_event_type: 'Lock',
+      wait_event: 'transactionid',
+      waiting_on_lock: true,
+      blocked_by: [503],
+    },
+    {
+      ...pgSession,
+      pid: 503,
+      application: 'odoo-4244',
+      state: 'idle in transaction',
+      query: 'UPDATE res_partner SET name = name WHERE id = 1',
+      query_ms: 3000,
+      transaction_ms: 3000,
+      state_ms: 2900,
+    },
+    { ...pgSession, pid: 504, application: 'odoo-4245', state: 'idle', query: 'COMMIT', query_ms: 10, transaction_ms: null, state_ms: 9000 },
+  ],
+  omitted: 0,
+  databases: ['shop_main', 'scratch'],
+  long_query_ms: 5000,
+  error: null,
+  settings,
 }
 
 const pgLog = {
@@ -135,6 +196,25 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`live activity shows long queries and locks without serious accessibility violations (${scheme})`, async ({ page, signIn }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await mockDatabases(page)
+    await signIn()
+    await page.goto('/projects/shop/databases')
+    await page.getByRole('button', { name: 'Show activity' }).click()
+    await expect(page.getByTestId('activity-summary')).toContainText('1 waiting for a lock')
+    const rows = page.getByTestId('activity-session')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.first()).toHaveAttribute('data-long', 'true')
+    await expect(page.getByText('Waiting for a lock held by PID 503')).toBeVisible()
+    await page.getByLabel('Show idle connections').check()
+    await expect(rows).toHaveCount(4)
+    await rows.first().locator('summary').click()
+    expect(await seriousViolations(page)).toEqual([])
+  })
+}
+
 test('the database page fits a phone screen', async ({ page, signIn }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await mockDatabases(page)
@@ -145,6 +225,10 @@ test('the database page fits a phone screen', async ({ page, signIn }) => {
   expect(overflow).toBeLessThanOrEqual(0)
   await page.getByRole('button', { name: 'Show log' }).click()
   await expect(page.getByTestId('postgres-log-path')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
+  await page.getByRole('button', { name: 'Show activity' }).click()
+  await page.getByTestId('activity-session').first().locator('summary').click()
+  await expect(page.getByTestId('activity-session').first().locator('pre')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0)
   await page.getByRole('button', { name: 'Restore a backup…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Restore a backup' })

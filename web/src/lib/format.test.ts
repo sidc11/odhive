@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatBytes, formatCpu, formatTime, formatUptime } from './format'
+import { formatBytes, formatCpu, formatDuration, formatTime, formatUptime } from './format'
 
 describe('formatBytes', () => {
   it('picks a binary unit', () => {
@@ -47,5 +47,17 @@ describe('formatTime', () => {
 
   it('shows an unreadable value as is', () => {
     expect(formatTime('yesterday')).toBe('yesterday')
+  })
+})
+
+describe('formatDuration', () => {
+  it('uses the unit that reads best', () => {
+    expect(formatDuration(-5)).toBe('0 ms')
+    expect(formatDuration(350.7)).toBe('350 ms')
+    expect(formatDuration(4_260)).toBe('4.2 s')
+    expect(formatDuration(9_999)).toBe('9.9 s')
+    expect(formatDuration(12_900)).toBe('12 s')
+    expect(formatDuration(185_000)).toBe('3m 05s')
+    expect(formatDuration(7_500_000)).toBe('2h 05m')
   })
 })

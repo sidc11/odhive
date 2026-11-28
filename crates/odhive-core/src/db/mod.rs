@@ -8,8 +8,10 @@
 //! [`delete()`] drops one with its filestore. [`duplicate()`] copies one
 //! with its filestore. [`backup()`] backs one up into the project's
 //! `backups/` folder; [`list_backups`] lists that folder. [`Snapshots`]
-//! takes, lists, restores and deletes instant restore points.
+//! takes, lists, restores and deletes instant restore points. [`activity()`]
+//! shows what the server is doing on the project's databases.
 
+mod activity;
 pub mod archive;
 mod backup;
 mod create;
@@ -24,6 +26,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+pub use activity::{Activity, LONG_QUERY_MS, MAX_QUERY_LEN, MAX_SESSIONS, Session, activity};
 pub use backup::{
     Backup, BackupError, BackupEvent, BackupFormat, BackupRequest, BackupStep, MAX_BACKUP_NAME_LEN,
     backup, backup_file_name, delete_backup, list_backups, open_backup, validate_backup_name,

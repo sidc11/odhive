@@ -332,6 +332,10 @@ export class ApiClient {
     return this.call('PUT', `${this.projectPath(project)}/postgres/log`, { body })
   }
 
+  postgresActivity(project: string): Promise<Ok<'get_project_postgres_activity', 200>> {
+    return this.get(`${this.projectPath(project)}/postgres/activity`)
+  }
+
   listDatabases(project: string): Promise<Ok<'list_project_databases', 200>> {
     return this.get(`${this.projectPath(project)}/databases`)
   }

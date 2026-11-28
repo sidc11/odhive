@@ -52,6 +52,8 @@ export type LogPage = Schemas['LogPage']
 export type LogRecord = Schemas['Record']
 /** The PostgreSQL server log of a project's server. */
 export type PostgresLog = Schemas['PostgresLog']
+export type PostgresActivity = Schemas['Activity']
+export type PostgresSession = Schemas['Session']
 export type PostgresLogStatus = Schemas['PostgresLogStatus']
 export type PostgresLogSource = Schemas['PostgresLogSource']
 
