@@ -43,6 +43,14 @@ export const appPages: AppPage[] = [
   { name: 'help', path: '/help', heading: 'Help' },
   { name: 'help topic', path: '/help/getting-started', heading: 'Getting started' },
   { name: 'troubleshooting', path: '/help/troubleshooting', heading: 'Troubleshooting' },
+  {
+    name: 'about',
+    path: '/help/about',
+    heading: 'About OdHive',
+    ready: async (page) => {
+      await expect(page.getByTestId('about-version')).not.toHaveText('Checking…')
+    },
+  },
   { name: 'not found', path: '/no/such/page/here', heading: 'Page not found' },
 ]
 

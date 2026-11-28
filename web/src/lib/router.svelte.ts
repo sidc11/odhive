@@ -13,6 +13,7 @@ export type Route =
   | { name: 'logs'; panes: LogPane[] }
   /** `topic: null` = the list of help topics. */
   | { name: 'help'; topic: HelpTopicId | null }
+  | { name: 'about' }
   | { name: 'not_found'; path: string }
 
 /** One log of the split view. */
@@ -42,6 +43,8 @@ export function parseRoute(path: string): Route {
   if (parts.length === 1 && parts[0] === 'environment') return { name: 'environment' }
   if (parts[0] === 'help') {
     if (parts.length === 1) return { name: 'help', topic: null }
+    // Not a topic: About has its own page.
+    if (parts.length === 2 && parts[1] === 'about') return { name: 'about' }
     const topic = parts.length === 2 ? segment(parts[1] ?? '') : null
     return topic !== null && isHelpTopicId(topic) ? { name: 'help', topic } : notFound
   }
@@ -91,6 +94,8 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
       return `/projects/${encodeURIComponent(route.project)}/databases`
     case 'help':
       return route.topic === null ? '/help' : `/help/${route.topic}`
+    case 'about':
+      return '/help/about'
     case 'logs':
       return ['/logs', ...route.panes.flatMap((pane) => [pane.project, pane.instance].map(encodeURIComponent))].join(
         '/',

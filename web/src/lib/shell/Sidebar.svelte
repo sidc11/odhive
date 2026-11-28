@@ -131,7 +131,7 @@
     <a
       href={routeHref({ name: 'help', topic: null })}
       class="{item} mt-auto"
-      aria-current={route.name === 'help' ? 'page' : undefined}
+      aria-current={route.name === 'help' || route.name === 'about' ? 'page' : undefined}
       onclick={follow}
     >
       Help
