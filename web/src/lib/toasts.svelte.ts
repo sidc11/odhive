@@ -12,6 +12,8 @@ export interface ToastInput {
   kind: ToastKind
   title: string
   body?: string
+  /** The raw message, folded behind "Details". */
+  details?: string
   actions?: ToastAction[]
   /** A new toast with the same key replaces the old one. */
   key?: string

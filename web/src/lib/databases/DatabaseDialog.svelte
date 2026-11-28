@@ -1,6 +1,7 @@
 <script lang="ts">
   import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
   import AdvancedToggle from '../advanced/AdvancedToggle.svelte'
+  import FriendlyError from '../errors/FriendlyError.svelte'
   import Modal from '../shell/Modal.svelte'
   import { formatBytes, formatTime } from '../format'
   import type { DatabasesStore, Dialog } from './databases.svelte'
@@ -213,6 +214,16 @@
   const label = 'text-sm font-medium'
   const help = 'text-sm text-fg-muted'
   const problem = 'text-sm text-state-crashed'
+  const hasName = $derived(dialog.kind === 'create' || dialog.kind === 'restore' || dialog.kind === 'duplicate')
+
+  /** "Choose another name": back to the name field, its text selected. */
+  function rename(): void {
+    const field = document.getElementById('db-name')
+    if (field instanceof HTMLInputElement) {
+      field.focus()
+      field.select()
+    }
+  }
 </script>
 
 <Modal {title} {subtitle} onclose={() => store.close()} testid="database-dialog">
@@ -225,7 +236,7 @@
     {:else}
       <p class="text-sm text-fg-muted">This job is no longer known; the OdHive service may have restarted.</p>
     {/if}
-    {#if error}<p class="{problem} mt-2" role="alert">{error.message}</p>{/if}
+    {#if error}<FriendlyError failure={error} project={store.project} class="mt-2" />{/if}
   {:else}
     <form id={formId} class="flex flex-col gap-4" onsubmit={submit} novalidate>
       {#if dialog.kind === 'create' || dialog.kind === 'restore' || dialog.kind === 'duplicate'}
@@ -456,7 +467,7 @@
         </label>
       {/if}
 
-      {#if error}<p class={problem} role="alert">{error.message}</p>{/if}
+      {#if error}<FriendlyError failure={error} project={store.project} onrename={hasName ? rename : undefined} />{/if}
     </form>
   {/if}
 

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FriendlyError from '../errors/FriendlyError.svelte'
+  import { explain } from '../errors/friendly'
   import { databaseOutcome, databaseStages, type DatabaseJob, type StageState } from './progress'
 
   let { job }: { job: DatabaseJob } = $props()
@@ -8,6 +10,8 @@
   /** Lines of tool output shown (the job keeps more). */
   const TAIL = 40
   const tail = $derived(job.output.slice(-TAIL))
+  /** A failure OdHive recognises gets its plain words and fix too. */
+  const known = $derived(job.state === 'failed' && job.error && explain(job.error).problem !== null ? job.error : null)
 
   const LABEL: Record<StageState, string> = { active: 'In progress', done: 'Done', failed: 'Failed' }
   const DOT: Record<StageState, string> = {
@@ -33,6 +37,9 @@
   </ol>
 {/if}
 
+{#if known}
+  <div class="mt-4" data-testid="job-outcome"><FriendlyError failure={known} /></div>
+{:else}
 <p
   class="mt-4 text-sm break-words {job.state === 'failed'
     ? 'text-state-crashed'
@@ -44,6 +51,7 @@
 >
   {outcome}
 </p>
+{/if}
 
 {#if tail.length > 0}
   <details class="mt-4" open={job.state === 'failed'}>

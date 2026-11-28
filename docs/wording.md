@@ -27,6 +27,13 @@ the Advanced sections.
    on a database saves an Odoo backup here", not "No backups." Name the
    button to press, in bold, with its exact label.
 
+9. **Known problems go through `web/src/lib/errors/friendly.ts`.** Every
+   refusal or failure is shown with `explain`: one sentence ("PostgreSQL
+   isn't running, or OdHive can't sign in to it."), what to do (a fix
+   button, or exact steps with the command in monospace), and the raw
+   message folded behind "Details". A new error code the UI can meet gets a
+   case there and a Vitest.
+
 ## Terms
 
 | Say (default views) | Not | Technical (tooltip / Advanced) |

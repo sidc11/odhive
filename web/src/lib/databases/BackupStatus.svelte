@@ -1,5 +1,6 @@
 <script lang="ts">
   // The outcome of a one-click backup, inside the database's row.
+  import FriendlyError from '../errors/FriendlyError.svelte'
   import { formatBytes } from '../format'
   import type { DatabasesStore } from './databases.svelte'
   import { databaseStages, isDatabaseJob } from './progress'
@@ -20,11 +21,11 @@
 </script>
 
 {#if quick}
-  <span class="mt-0.5 block text-xs font-normal" data-testid="backup-status" data-database={database}>
+  <div class="mt-0.5 text-xs font-normal" data-testid="backup-status" data-database={database}>
     {#if quick.status === 'sending'}
       <span class="text-state-starting" role="status">Starting the backup…</span>
     {:else if quick.status === 'refused'}
-      <span class="text-state-crashed" role="alert">Couldn't back up: {quick.message}</span>
+      <FriendlyError failure={quick.failure} project={store.project} lead="Couldn't back up: " class="text-xs" />
       <button type="button" class={dismiss} onclick={() => store.dismissBackup(database)}>Dismiss</button>
     {:else if !job}
       <span class="text-fg-muted">The backup is no longer known; the OdHive service may have restarted.</span>
@@ -42,9 +43,9 @@
       <span class="text-fg-muted" role="status">Backup cancelled.</span>
       <button type="button" class={dismiss} onclick={() => store.dismissBackup(database)}>Dismiss</button>
     {:else}
-      <span class="text-state-crashed" role="alert">The backup failed.</span>
+      <FriendlyError failure={job.error ?? 'The backup failed.'} project={store.project} lead="Couldn't back up: " class="text-xs" />
       <button type="button" class={dismiss} onclick={() => store.open({ kind: 'job', id: job.id })}>See why</button>
       <button type="button" class={dismiss} onclick={() => store.dismissBackup(database)}>Dismiss</button>
     {/if}
-  </span>
+  </div>
 {/if}

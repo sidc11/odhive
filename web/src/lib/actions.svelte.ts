@@ -1,6 +1,8 @@
 // Start, stop and restart from the UI. The card shows the outcome through
 // the live state; failures become toasts.
 import { ApiRequestError, type ApiClient } from './api/client'
+import { explain, summary } from './errors/friendly'
+import type { FixRunner } from './errors/fixes.svelte'
 import { instanceKey, type ProjectsStore } from './projects.svelte'
 import type { ToastStore } from './toasts.svelte'
 
@@ -19,11 +21,13 @@ export class InstanceActions {
   private readonly api: ApiClient
   private readonly projects: ProjectsStore
   private readonly toasts: ToastStore
+  private readonly fixes: FixRunner | null
 
-  constructor(api: ApiClient, projects: ProjectsStore, toasts: ToastStore) {
+  constructor(api: ApiClient, projects: ProjectsStore, toasts: ToastStore, fixes: FixRunner | null = null) {
     this.api = api
     this.projects = projects
     this.toasts = toasts
+    this.fixes = fixes
   }
 
   busy(project: string, instance: string): InstanceAction | undefined {
@@ -64,10 +68,13 @@ export class InstanceActions {
       }
       return true
     } catch (error) {
+      const friendly = explain(error instanceof Error ? error : String(error), { project })
       this.toasts.push({
         kind: 'error',
         title: `Could not ${VERB[action]} ${key}`,
-        body: error instanceof ApiRequestError ? error.message : String(error),
+        body: summary(friendly),
+        details: friendly.details ?? undefined,
+        actions: this.fixes?.toastActions(friendly) ?? [],
         key: `action:${key}`,
       })
       // Our view was out of date (e.g. it was started elsewhere).

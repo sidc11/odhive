@@ -59,6 +59,12 @@
             {#if toast.body}
               <p class="mt-1 text-sm break-words whitespace-pre-line text-fg-muted">{toast.body}</p>
             {/if}
+            {#if toast.details}
+              <details class="mt-1 text-sm">
+                <summary class="cursor-pointer text-fg-muted hover:text-fg">Details</summary>
+                <pre class="mt-1 max-h-40 overflow-auto rounded bg-surface-sunken p-2 font-mono text-xs break-words whitespace-pre-wrap">{toast.details}</pre>
+              </details>
+            {/if}
           </div>
           <button
             type="button"

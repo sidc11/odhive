@@ -4,6 +4,7 @@
   import { DatabasesStore, type DatabasesApi, type Dialog } from '../lib/databases/databases.svelte'
   import BackupStatus from '../lib/databases/BackupStatus.svelte'
   import DatabaseDialog from '../lib/databases/DatabaseDialog.svelte'
+  import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import { isDatabaseJob, TITLES } from '../lib/databases/progress'
   import { formatBytes, formatTime } from '../lib/format'
   import ActivityPanel, { type ActivityApi } from '../lib/databases/ActivityPanel.svelte'
@@ -97,7 +98,7 @@
   <p class="mt-6 text-sm text-fg-muted">Loading databases…</p>
 {:else if store.databases.status === 'error'}
   <div class="mt-6 flex flex-col items-start gap-3">
-    <p class="text-sm text-state-crashed" role="alert">{store.databases.message}</p>
+    <FriendlyError failure={store.databases.failure} project={store.project} />
     <button type="button" class={button} onclick={() => store.load()}>Try again</button>
   </div>
 {:else if list}
@@ -216,7 +217,7 @@
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Instant copies to go back to (snapshots), kept on the PostgreSQL server.</p>
     {#if store.snapshots.status === 'error'}
-      <p class="mt-2 text-sm text-state-crashed">{store.snapshots.message}</p>
+      <FriendlyError failure={store.snapshots.failure} project={store.project} class="mt-2" />
     {:else if store.snapshots.status === 'ready'}
       {#if store.snapshots.value.length === 0}
         <p class="mt-2 text-sm text-fg-muted">
@@ -265,7 +266,7 @@
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Files in the project's backups folder.</p>
     {#if store.backups.status === 'error'}
-      <p class="mt-2 text-sm text-state-crashed">{store.backups.message}</p>
+      <FriendlyError failure={store.backups.failure} project={store.project} class="mt-2" />
     {:else if store.backups.status === 'ready'}
       {#if store.backups.value.length === 0}
         <p class="mt-2 text-sm text-fg-muted">

@@ -2,6 +2,7 @@
 // and API calls live here so they can be tested without a DOM.
 import type { CreateProject, Job, Project, PythonList, SourceEntry } from '../api'
 import { ApiRequestError, type ApiClient } from '../api/client'
+import type { Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
 import type { ProjectsStore } from '../projects.svelte'
 
@@ -57,6 +58,10 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+function failure(error: unknown): Failure {
+  return error instanceof Error ? error : String(error)
+}
+
 /** The step a create error belongs to. */
 export function stepOfError(code: string): StepId {
   switch (code) {
@@ -83,7 +88,7 @@ export type Phase =
   /** Created; `job` = the setup that ran, if any. */
   | { name: 'done'; project: Project; job: number | null }
   /** The project exists but its setup did not finish. */
-  | { name: 'setup_failed'; project: Project; job: number | null; message: string }
+  | { name: 'setup_failed'; project: Project; job: number | null; message: string; failure: Failure }
 
 type Loadable<T> = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; value: T } | { status: 'error'; message: string }
 
@@ -390,7 +395,7 @@ export class ProjectWizard {
     try {
       job = await this.api.setupProject(project.name, { skip_requirements: !this.installRequirements })
     } catch (error) {
-      this.phase = { name: 'setup_failed', project, job: null, message: message(error) }
+      this.phase = { name: 'setup_failed', project, job: null, message: message(error), failure: failure(error) }
       return
     }
     this.jobs.upsert(job)
@@ -402,10 +407,11 @@ export class ProjectWizard {
         void this.projects.load()
       } else {
         const why = done.state === 'cancelled' ? 'The setup was cancelled.' : (done.error?.message ?? 'The setup failed.')
-        this.phase = { name: 'setup_failed', project, job: job.id, message: why }
+        const cause = done.state === 'failed' && done.error ? done.error : why
+        this.phase = { name: 'setup_failed', project, job: job.id, message: why, failure: cause }
       }
     } catch (error) {
-      this.phase = { name: 'setup_failed', project, job: job.id, message: message(error) }
+      this.phase = { name: 'setup_failed', project, job: job.id, message: message(error), failure: failure(error) }
     }
   }
 

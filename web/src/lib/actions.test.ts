@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { instanceView, live, project, routedFetch } from '../test-fixtures'
 import { InstanceActions } from './actions.svelte'
 import { ApiClient } from './api/client'
+import type { FixRunner } from './errors/fixes.svelte'
 import { ProjectsStore } from './projects.svelte'
 import { ToastStore } from './toasts.svelte'
 
@@ -72,6 +73,23 @@ describe('InstanceActions', () => {
       body: 'shop/main runs in another OdHive',
     })
     expect(calls.filter((c) => c.path === '/projects')).toHaveLength(2)
+  })
+
+  it('explains a known problem and offers its fix', async () => {
+    const { fetcher } = routedFetch({
+      'GET /projects': [200, [SHOP]],
+      [`POST ${BASE}/start`]: [409, { error: 'no_venv', message: 'shop has no Python environment' }],
+    })
+    const api = new ApiClient(fetcher)
+    const toasts = new ToastStore()
+    const fixes = { toastActions: () => [{ label: 'Set up Python', run: () => {} }] } as unknown as FixRunner
+    await new InstanceActions(api, new ProjectsStore(api), toasts, fixes).run('start', 'shop', 'main')
+    expect(toasts.items[0]).toMatchObject({
+      title: 'Could not start shop/main',
+      body: "This project's Python isn't set up yet.",
+      details: 'shop has no Python environment',
+    })
+    expect(toasts.items[0]?.actions?.map((a) => a.label)).toEqual(['Set up Python'])
   })
 
   it('warns when a stop had to kill, and reloads after stopping an external instance', async () => {
