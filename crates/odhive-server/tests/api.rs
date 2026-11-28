@@ -1215,3 +1215,76 @@ async fn open_file_starts_the_editor_only_inside_allowed_roots() {
         format!("--goto\n{}:1\nEND\n", odoo_file.display())
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn update_module_restarts_with_u_once_and_lists_modules() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable("shop", 19_140, 19_141);
+    for dir in [
+        env.project_dir("shop").join("addons/shop_custom"),
+        env.source_dir().join("addons/sale"),
+    ] {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), "{}").expect("manifest");
+    }
+
+    let (status, list) = api.get("/api/v1/projects/shop/modules").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let modules = list["modules"].as_array().expect("modules");
+    assert_eq!(modules[0], json!({ "name": "shop_custom", "custom": true }));
+    assert!(
+        modules.contains(&json!({ "name": "sale", "custom": false })),
+        "{list}"
+    );
+
+    // Names are checked before anything runs: no option or list smuggling.
+    let update = "/api/v1/projects/shop/instances/main/update";
+    for (body, code) in [
+        (json!({ "modules": [] }), "invalid_modules"),
+        (json!({ "modules": ["--init=base"] }), "invalid_modules"),
+        (json!({ "modules": ["sale,stock"] }), "invalid_modules"),
+        (json!({ "modules": ["nope"] }), "unknown_modules"),
+    ] {
+        let (status, err) = api.post(update, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {err}");
+        assert_eq!(err["error"], code, "{body}");
+    }
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert_eq!(list, json!([]));
+    let (status, _) = api
+        .post(
+            "/api/v1/projects/shop/instances/nope/update",
+            Some(json!({ "modules": ["sale"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A stopped instance starts with `-u`.
+    let (status, info) = api
+        .post(update, Some(json!({ "modules": ["shop_custom", "sale"] })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    wait_main(&api, "shop", "running", |m| state(m) == "running").await;
+    let loaded = async |module: &str| {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, page) = api.get("/api/v1/projects/shop/instances/main/logs").await;
+            let text = page.to_string();
+            if text.contains("Registry loaded") {
+                return text.contains(&format!("Loading module {module} "));
+            }
+            assert!(Instant::now() < deadline, "no registry: {page}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    assert!(loaded("shop_custom").await);
+    assert!(loaded("sale").await);
+
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

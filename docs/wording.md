@@ -33,6 +33,8 @@ the Advanced sections.
 | Open Odoo | Open | `http://127.0.0.1:<port>` |
 | Debug mode | Debug | `?debug=assets` |
 | Update module | upgrade | restart with `-u <module>` |
+| Show details | Advanced (on the dashboard) | port, database, branch, uptime, CPU, memory |
+| More | ⋯, Actions | — |
 | Stopped unexpectedly | Crashed | exit code, signal |
 | Couldn't start | Failed to start | — |
 | Running outside OdHive | external | — |

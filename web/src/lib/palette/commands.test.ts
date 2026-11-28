@@ -39,15 +39,17 @@ describe('buildCommands', () => {
       'instance:crm/main',
       'new-project',
       // Odoo options per project, then per instance. Running: stop and
-      // restart, no start. Stopped: start only. No venv: nothing to run.
-      // Settings: always.
+      // restart, no start. Stopped: start only. Both: update modules.
+      // No venv: nothing to run. Settings: always.
       'config:shop',
       'databases:shop',
       'stop:shop/main',
       'restart:shop/main',
+      'update:shop/main',
       'logs:shop/main',
       'settings:shop/main',
       'start:shop/test',
+      'update:shop/test',
       'logs:shop/test',
       'settings:shop/test',
       'config:crm',

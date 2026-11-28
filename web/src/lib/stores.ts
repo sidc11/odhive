@@ -11,6 +11,7 @@ import { PaletteStore } from './palette/palette.svelte'
 import { ProjectsStore } from './projects.svelte'
 import { SettingsDrawerStore } from './settings/settings.svelte'
 import { ToastStore } from './toasts.svelte'
+import { UpdateDialogStore } from './update/update.svelte'
 import { UsageStore } from './usage.svelte'
 
 export const api = new ApiClient()
@@ -25,6 +26,7 @@ export const actions = new InstanceActions(api, projects, toasts)
 export const environment = new EnvironmentStore(api)
 export const palette = new PaletteStore()
 export const settingsDrawer = new SettingsDrawerStore()
+export const updateDialog = new UpdateDialogStore()
 
 /** Wait after a stale event before asking for a snapshot (events come in bursts). */
 export const RESYNC_DELAY_MS = 200

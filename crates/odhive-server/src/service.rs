@@ -4,6 +4,7 @@
 //! a lock and written back at once.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -11,6 +12,7 @@ use odhive_core::config::{AppPaths, GlobalConfig};
 use odhive_core::envcheck::CheckOptions;
 use odhive_core::launch::{self, LoadedProject, Target};
 use odhive_core::manager::{InstanceInfo, Manager, StopOutcome};
+use odhive_core::modules::{ModuleEntry, list_modules};
 use odhive_core::pglog::{self, SearchDir};
 use odhive_core::pidfile::{self, PidRecord, RecordState, RunDir};
 use odhive_core::ports::PortOwner;
@@ -435,6 +437,20 @@ impl Service {
         Ok((cfg, project))
     }
 
+    /// The modules project `name` can load: its own module folders first,
+    /// then Odoo's and Enterprise's.
+    pub(crate) fn modules(&self, name: &str) -> ApiResult<Vec<ModuleEntry>> {
+        let (cfg, project) = self.project(name)?;
+        let (community, enterprise) = project.config.resolve_sources(&cfg)?;
+        let custom = project.config.resolved_addons_paths(project.dir());
+        let mut source = vec![
+            community.path.join("addons"),
+            community.path.join("odoo").join("addons"),
+        ];
+        source.extend(enterprise.map(|e| e.path.clone()));
+        Ok(list_modules(&custom, &source))
+    }
+
     /// The root process of every running instance this service knows of:
     /// its own and, through their PID files, those run elsewhere.
     pub(crate) fn running_pids(&self) -> ApiResult<Vec<(PortOwner, u32)>> {
@@ -491,11 +507,13 @@ impl Service {
 
     /// Starts instance `id` of project `name`, or, with `replace`, restarts
     /// it with the current project settings (starting it if it is stopped).
+    /// `once` is appended to that process's arguments only (e.g. `-u sale`).
     pub(crate) async fn start(
         &self,
         name: &str,
         id: &str,
         replace: bool,
+        once: Vec<OsString>,
     ) -> ApiResult<InstanceInfo> {
         self.ensure_not_setting_up(name)?;
         let (cfg, project) = self.project(name)?;
@@ -519,9 +537,10 @@ impl Service {
         let mut reservations = Vec::new();
         let others = launch::running_records(&self.run_dir())?;
         let prepared = launch::prepare(&cfg, &self.inner.paths, &project, &selected).await?;
-        let Some(plan) = prepared.plans.into_iter().next() else {
+        let Some(mut plan) = prepared.plans.into_iter().next() else {
             return Err(ApiError::internal(format!("no plan for {owner}")));
         };
+        plan.once = once;
         for rec in others {
             let other = rec.owner();
             if other == owner || manager.get(&other).is_some() {

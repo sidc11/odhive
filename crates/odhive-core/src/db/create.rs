@@ -303,7 +303,10 @@ fn is_language(s: &str) -> bool {
         })
 }
 
-fn is_module_name(s: &str) -> bool {
+/// An Odoo module technical name: lowercase letters, digits and `_`, up to
+/// [`MAX_MODULE_LEN`].
+#[must_use]
+pub fn is_module_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_MODULE_LEN
         && s.bytes()

@@ -19,7 +19,7 @@ function setup(view: InstanceView = instanceView('main'), advanced = advancedSto
   }
   const shop = project('shop', [view], { has_venv: true })
   const projects = { find: vi.fn((name: string) => (name === 'shop' ? shop : undefined)), load: vi.fn(() => Promise.resolve()) }
-  const actions = { run: vi.fn(() => Promise.resolve()), busy: vi.fn(() => undefined) }
+  const actions = { run: vi.fn(() => Promise.resolve(true)), busy: vi.fn(() => undefined) }
   const drawer = new SettingsDrawerStore()
   render(SettingsDrawer, { drawer, api, projects, actions, advanced })
   return { drawer, api, projects, actions, advanced }

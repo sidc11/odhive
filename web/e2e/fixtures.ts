@@ -34,9 +34,9 @@ export const test = base.extend<Fixtures>({
 
 export { expect }
 
-/** The dashboard card of `project/instance`. */
+/** The row of Odoo server `instance` in the dashboard card of `project` (it carries `data-state`). */
 export function card(page: Page, project: string, instance = 'main') {
-  return page.getByRole('article', { name: `${project} / ${instance}`, exact: true })
+  return page.getByRole('article', { name: project, exact: true }).locator(`[data-instance="${instance}"]`)
 }
 
 

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import InstanceCard from '../lib/dashboard/InstanceCard.svelte'
-  import { actions, projects, settingsDrawer, usage } from '../lib/stores'
+  import { advanced } from '../lib/advanced/advanced.svelte'
+  import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
+  import ProjectCard from '../lib/dashboard/ProjectCard.svelte'
+  import { actions, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import { routeHref, router } from '../lib/router.svelte'
   import { instanceState, isUp } from '../lib/status'
 
@@ -13,6 +15,7 @@
       up: instances.filter((view) => isUp(instanceState(view))).length,
     }
   })
+  const details = $derived(advanced.shown('dashboard'))
 
   // CPU, memory and uptime are polled while the dashboard is open.
   $effect(() => usage.start())
@@ -36,36 +39,30 @@
       <p class="flex-1 text-sm text-fg-muted">
         {totals.projects}
         {totals.projects === 1 ? 'project' : 'projects'} · {totals.up} of {totals.instances}
-        {totals.instances === 1 ? 'instance' : 'instances'} running
+        {totals.instances === 1 ? 'Odoo server' : 'Odoo servers'} running
       </p>
+      <AdvancedToggle section="dashboard" {advanced} label="Show details" />
       <a
         href={routeHref({ name: 'new_project' })}
         class="inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken"
         onclick={router.link}>New project</a
       >
     </div>
-    <h2 class="sr-only">Odoo servers</h2>
+    <h2 class="sr-only">Projects</h2>
     <ul class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
       {#each projects.state.projects as project (project.name)}
-        {#if project.error}
-          <li class="rounded-lg border border-line bg-surface-raised p-4">
-            <p class="font-semibold">{project.name}</p>
-            <p class="mt-1 text-sm break-words text-state-crashed" role="alert">{project.error}</p>
-          </li>
-        {/if}
-        {#each project.instances as view (view.id)}
-          <li class="flex">
-            <InstanceCard
-              {project}
-              {view}
-              usage={usage.get(project.name, view.id)}
-              now={usage.now}
-              busy={actions.busy(project.name, view.id)}
-              onaction={(action) => void actions.run(action, project.name, view.id)}
-              onsettings={() => settingsDrawer.show(project.name, view.id)}
-            />
-          </li>
-        {/each}
+        <li class="flex">
+          <ProjectCard
+            {project}
+            usage={(instance) => usage.get(project.name, instance)}
+            now={usage.now}
+            busy={(instance) => actions.busy(project.name, instance)}
+            {details}
+            onaction={(action, instance) => void actions.run(action, project.name, instance)}
+            onupdate={(instance) => updateDialog.show(project.name, instance)}
+            onsettings={(instance) => settingsDrawer.show(project.name, instance)}
+          />
+        </li>
       {/each}
     </ul>
   {/if}

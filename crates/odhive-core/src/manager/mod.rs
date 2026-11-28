@@ -42,6 +42,7 @@
 //! attached ones running; [`Manager::shutdown`] stops all of them gracefully.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -162,6 +163,9 @@ pub struct InstancePlan {
     pub autofix: Option<AutoFix>,
     /// Smart Reload; `None` = off.
     pub reload: Option<Reload>,
+    /// Arguments for the first process of this start only (e.g. `-u sale`);
+    /// a later restart doesn't repeat them.
+    pub once: Vec<OsString>,
 }
 
 impl InstancePlan {
@@ -206,6 +210,7 @@ impl InstancePlan {
             log_settings: project.logs,
             autofix: None,
             reload: None,
+            once: Vec::new(),
         })
     }
 
@@ -1152,6 +1157,7 @@ impl Inner {
         let opts = SuperviseOptions {
             stop_timeout: self.opts.stop_timeout,
             run_dir: self.opts.run_dir.clone(),
+            once: plan.once.clone(),
         };
         let handle = supervisor::start(plan.spec.clone(), ports, opts, on_event)?;
         let reload = reload.or_else(|| {

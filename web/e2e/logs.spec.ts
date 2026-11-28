@@ -439,7 +439,8 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
   try {
     await signIn()
     await page.goto('/')
-    await page.getByRole('button', { name: 'Settings of shop / main' }).click()
+    await page.getByRole('button', { name: 'More for shop / main' }).click()
+    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click()
     const drawer = page.getByRole('dialog', { name: 'Settings' })
     await expect(drawer.getByRole('checkbox', { name: /^Show database queries in the log/ })).toHaveCount(0)
     await drawer.getByRole('switch', { name: 'Show advanced options' }).click()

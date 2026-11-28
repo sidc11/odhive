@@ -711,7 +711,7 @@ async fn restart_users(
 ) -> Vec<String> {
     let mut restarted = Vec::new();
     for id in ids {
-        match svc.start(project, &id, false).await {
+        match svc.start(project, &id, false, Vec::new()).await {
             Ok(_) => {
                 line(format!("started instance {project}/{id} again"));
                 restarted.push(id);

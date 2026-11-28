@@ -9,6 +9,7 @@ use odhive_core::autofix::Candidate;
 use odhive_core::launch::Target;
 use odhive_core::logs::store::Record;
 use odhive_core::manager::{InstanceInfo, StopOutcome};
+use odhive_core::modules::{ModuleEntry, UpdateError, update_args};
 use odhive_core::ports::PortOwner;
 use odhive_core::supervisor::Status;
 use odhive_core::usage::Usage;
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::error::{ApiError, ApiResult, ErrorBody};
-use super::{Params, QueryArgs};
+use super::{Body, Params, QueryArgs};
 use crate::service::{Service, Stopped};
 
 /// Signal number of `SIGKILL` (the same on Linux and macOS).
@@ -135,7 +136,7 @@ pub(super) async fn start(
     State(svc): State<Service>,
     Params((name, id)): Params<(String, String)>,
 ) -> ApiResult<Json<InstanceInfo>> {
-    Ok(Json(svc.start(&name, &id, false).await?))
+    Ok(Json(svc.start(&name, &id, false, Vec::new()).await?))
 }
 
 /// Stops an instance gracefully (SIGINT, then SIGKILL after 15 s). Works for
@@ -201,7 +202,73 @@ pub(super) async fn restart(
     State(svc): State<Service>,
     Params((name, id)): Params<(String, String)>,
 ) -> ApiResult<Json<InstanceInfo>> {
-    Ok(Json(svc.start(&name, &id, true).await?))
+    Ok(Json(svc.start(&name, &id, true, Vec::new()).await?))
+}
+
+/// Modules to update.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateModules {
+    /// Technical names, e.g. `["sale", "my_module"]`; `all` updates every
+    /// installed module. At most
+    /// [`odhive_core::modules::MAX_UPDATE_MODULES`].
+    pub modules: Vec<String>,
+}
+
+/// The modules a project can load, for choosing which to update.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ModuleList {
+    /// The project's own modules first, then Odoo's and Enterprise's; each
+    /// group sorted by name.
+    pub modules: Vec<ModuleEntry>,
+}
+
+/// The modules in the project's module folders and in Odoo (and Enterprise).
+#[utoipa::path(operation_id = "list_project_modules", get, path = "/projects/{name}/modules", tag = "instances",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success", body = ModuleList),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+    ))]
+pub(super) async fn modules(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<ModuleList>> {
+    Ok(Json(ModuleList {
+        modules: svc.modules(&name)?,
+    }))
+}
+
+/// Restarts an instance (or starts it, if stopped) with `-u <modules>` for
+/// that run only, so Odoo updates those modules. Later restarts don't repeat
+/// it.
+#[utoipa::path(operation_id = "update_modules", post, path = "/projects/{name}/instances/{id}/update", tag = "instances",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Instance id"),
+    ),
+    request_body = UpdateModules,
+    responses(
+        (status = OK, description = "Success", body = InstanceInfo),
+        (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules", body = ErrorBody),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+    ))]
+pub(super) async fn update(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+    Body(req): Body<UpdateModules>,
+) -> ApiResult<Json<InstanceInfo>> {
+    instance(&svc, &name, &id)?;
+    let known = svc.modules(&name)?;
+    let once = update_args(&req.modules, &known).map_err(|e| {
+        let code = match e {
+            UpdateError::Unknown(_) => "unknown_modules",
+            _ => "invalid_modules",
+        };
+        ApiError::bad_request(code, e.to_string())
+    })?;
+    Ok(Json(svc.start(&name, &id, true, once).await?))
 }
 
 /// Installs the missing Python package awaiting confirmation, then restarts

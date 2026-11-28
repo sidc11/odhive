@@ -14,6 +14,7 @@ pub mod git;
 pub mod launch;
 pub mod logs;
 pub mod manager;
+pub mod modules;
 pub mod names;
 pub mod paths;
 pub mod pglog;
