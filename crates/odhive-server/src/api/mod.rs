@@ -7,6 +7,7 @@
 //! request without a CORS preflight, which OdHive never answers. The `Origin`
 //! check, body and time limits are applied app-wide ([`crate::security`]).
 
+pub mod bundle;
 pub mod databases;
 pub mod editor;
 pub mod environment;
@@ -96,6 +97,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(databases::restore_snapshot))
         .routes(routes!(databases::delete_snapshot))
         .routes(routes!(postgres_log::get, postgres_log::put))
+        .routes(routes!(bundle::download))
         .routes(routes!(jobs::list))
         .routes(routes!(jobs::get))
         .routes(routes!(jobs::cancel))

@@ -1238,6 +1238,90 @@
         }
       }
     },
+    "/api/v1/projects/{name}/debug-bundle": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Downloads a debug bundle of the project: `README.txt`, `odhive.toml`,\n`odoo.conf`, `env.json` (OdHive, OS, sources, instances, environment\nchecks), `logs/<instance>.log` for the chosen instances (newest 20000\nlines) and `logs/postgresql.log`. Secrets are masked in every file.",
+        "operationId": "project_debug_bundle",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "instances",
+            "in": "query",
+            "description": "Instance ids whose logs are added, comma-separated; omitted = every\ninstance, empty = none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sql",
+            "in": "query",
+            "description": "Keep Odoo's SQL query lines (they can hold parameter values such as\npassword hashes; masked where recognised). Default false.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "postgres",
+            "in": "query",
+            "description": "Add the PostgreSQL server log (newest 5000 entries). Default true.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances/{id}/fix/confirm": {
       "post": {
         "tags": [

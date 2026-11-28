@@ -126,7 +126,7 @@ fn failed(status: PostgresLogStatus, message: String, hint: Option<String>) -> P
     }
 }
 
-fn read(svc: &Service, configured: Option<&Path>, q: &PostgresLogQuery) -> PostgresLog {
+pub(super) fn read(svc: &Service, configured: Option<&Path>, q: &PostgresLogQuery) -> PostgresLog {
     let found = pglog::detect(svc.pg_log_dirs());
     let path = match configured {
         Some(p) => match pglog::check_log_path(p) {

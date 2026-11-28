@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { projects } from '../lib/stores'
+  import { api, projects } from '../lib/stores'
+  import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import { routeHref, router } from '../lib/router.svelte'
   import { instanceState, STATE_LABELS } from '../lib/status'
   import StatusDot from '../lib/shell/StatusDot.svelte'
@@ -49,6 +50,7 @@
       {/each}
     </ul>
   {/if}
+  <DebugBundle project={name} instances={project.instances.map((instance) => instance.id)} {api} />
 {:else if projects.state.status === 'ready'}
   <p class="mt-2 text-sm text-fg-muted">No project named “{name}”.</p>
 {/if}

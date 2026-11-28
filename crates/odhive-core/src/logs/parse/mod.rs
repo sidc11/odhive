@@ -502,6 +502,12 @@ impl Builder {
 }
 
 /// Splits `asctime pid level db logger: message` into header and message.
+/// The header of `line` when it starts an Odoo record (ANSI colors removed).
+#[must_use]
+pub fn header_of(line: &str) -> Option<Header> {
+    parse_header(&clean(line)).map(|(h, _)| h)
+}
+
 fn parse_header(line: &str) -> Option<(Header, &str)> {
     let timestamp = Timestamp::parse(line.get(..23)?)?;
     let rest = line.get(23..)?.strip_prefix(' ')?;

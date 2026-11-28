@@ -418,6 +418,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/debug-bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads a debug bundle of the project: `README.txt`, `odhive.toml`,
+         *     `odoo.conf`, `env.json` (OdHive, OS, sources, instances, environment
+         *     checks), `logs/<instance>.log` for the chosen instances (newest 20000
+         *     lines) and `logs/postgresql.log`. Secrets are masked in every file.
+         */
+        get: operations["project_debug_bundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/fix/confirm": {
         parameters: {
             query?: never;
@@ -4147,6 +4169,60 @@ export interface operations {
             };
             /** @description PostgreSQL cannot be used */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    project_debug_bundle: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Instance ids whose logs are added, comma-separated; omitted = every
+                 *     instance, empty = none.
+                 */
+                instances?: string;
+                /**
+                 * @description Keep Odoo's SQL query lines (they can hold parameter values such as
+                 *     password hashes; masked where recognised). Default false.
+                 */
+                sql?: boolean;
+                /** @description Add the PostgreSQL server log (newest 5000 entries). Default true. */
+                postgres?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The zip */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": number[];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or instance */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

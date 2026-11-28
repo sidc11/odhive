@@ -4,6 +4,7 @@ const pages = [
   { name: 'dashboard', path: '/', heading: 'Dashboard' },
   { name: 'wizard', path: '/new', heading: 'New project' },
   { name: 'instance page', path: '/projects/shop/instances/main', heading: 'main' },
+  { name: 'project page', path: '/projects/shop', heading: 'shop' },
 ]
 
 for (const scheme of ['light', 'dark'] as const) {
