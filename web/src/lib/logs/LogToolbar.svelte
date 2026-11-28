@@ -5,7 +5,7 @@
     LEVEL_CHIPS,
     MAX_QUERY,
     SOURCE_CHIP_LABELS,
-    SOURCE_CHIPS,
+    DEFAULT_SOURCES,
     type LevelChip,
     type SourceChip,
   } from './filter'
@@ -29,9 +29,12 @@
     oncopyselection,
     onexport,
     showSources = true,
+    sourceChips = DEFAULT_SOURCES,
   }: {
     /** Show the source chips. */
     showSources?: boolean
+    /** Source chips offered. */
+    sourceChips?: readonly SourceChip[]
     levels: Set<LevelChip>
     sources: Set<SourceChip>
     loggers: string
@@ -141,6 +144,12 @@
     }
   }
 
+  const SOURCE_TITLES: Record<SourceChip, string | undefined> = {
+    odoo: undefined,
+    sql: 'SQL queries: turn on “Log SQL queries” in the instance settings',
+    postgres: "The project's PostgreSQL server log, merged in by time",
+  }
+
   const CHIP_CLASSES: Record<LevelChip, string> = {
     debug: 'text-level-debug',
     info: 'text-level-info',
@@ -204,7 +213,7 @@
 
   {#if showSources}
     <div class="flex flex-wrap gap-1" role="group" aria-label="Sources">
-      {#each SOURCE_CHIPS as chip (chip)}
+      {#each sourceChips as chip (chip)}
         {@const on = sources.has(chip)}
         <button
           type="button"
@@ -212,7 +221,7 @@
             on ? 'border-line bg-surface-raised text-fg' : 'border-dashed border-line text-fg-muted line-through'
           }`}
           aria-pressed={on}
-          title={chip === 'sql' ? 'SQL queries: turn on “Log SQL queries” in the instance settings' : undefined}
+          title={SOURCE_TITLES[chip]}
           onclick={() => toggleSource(chip)}
         >
           {SOURCE_CHIP_LABELS[chip]}

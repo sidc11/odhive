@@ -464,7 +464,7 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
     // Hiding DEBUG keeps the queries; the SQL chip hides them.
     await page.getByRole('button', { name: 'DEBUG' }).click()
     await expect(query).toBeVisible()
-    const sql = page.getByRole('group', { name: 'Sources' }).getByRole('button', { name: 'SQL' })
+    const sql = page.getByRole('group', { name: 'Sources' }).getByRole('button', { name: 'SQL', exact: true })
     await sql.click()
     await expect(sql).toHaveAttribute('aria-pressed', 'false')
     await expect(query).toHaveCount(0)
@@ -476,5 +476,79 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
   } finally {
     await client.post('/api/v1/projects/shop/instances/main/stop')
     await client.put(SETTINGS, saved.settings)
+  }
+})
+
+test('the PostgreSQL log merges into an instance log by time', async ({ page, signIn, request, e2e }) => {
+  const client = api(request, e2e)
+  // The e2e service has no PostgreSQL: the page gets its log from here.
+  const pgRecord = (seq: number, at: number, message: string) => ({
+    seq,
+    timestamp: new Date(at).toISOString(),
+    pid: 42,
+    level: 'info',
+    db: null,
+    logger: 'postgresql',
+    message,
+    locations: [],
+    exceptions: [],
+    truncated: false,
+  })
+  const before = Date.now() - 3_600_000
+  const pgLog = {
+    source: 'file',
+    unit: null,
+    path: '/var/log/postgresql/postgresql-18-main.log',
+    configured: null,
+    found: ['/var/log/postgresql/postgresql-18-main.log'],
+    status: 'ok',
+    message: null,
+    hint: null,
+    stream: 1,
+    records: [pgRecord(1, before, 'database system is ready to accept connections')],
+    skipped: 0,
+    next: 2,
+  }
+  const asked: string[] = []
+  await page.route('**/api/v1/projects/shop/postgres/log*', (route) => {
+    asked.push(route.request().url())
+    const from = new URL(route.request().url()).searchParams.get('from')
+    const body = from === null ? pgLog : { ...pgLog, records: [], next: 2 }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+  })
+
+  try {
+    await signIn()
+    await page.goto('/projects/shop/instances/main')
+    const log = page.getByRole('region', { name: 'Log of shop/main' })
+    const start = await client.post('/api/v1/projects/shop/instances/main/start')
+    expect(start.status(), await start.text()).toBe(200)
+    await expect(log.getByText('Registry loaded', { exact: false })).toBeVisible({ timeout: 30_000 })
+
+    const chip = page.getByRole('group', { name: 'Sources' }).getByRole('button', { name: 'PostgreSQL' })
+    await expect(chip).toHaveAttribute('aria-pressed', 'false')
+    expect(asked).toEqual([])
+    await chip.click()
+    await expect(chip).toHaveAttribute('aria-pressed', 'true')
+
+    // An hour older than the instance's lines: it goes first.
+    const pgLine = log.locator('[data-origin="postgres"]')
+    await expect(pgLine).toHaveCount(1)
+    await expect(pgLine).toContainText('database system is ready to accept connections')
+    await log.evaluate((element) => {
+      element.scrollTop = 0
+    })
+    await expect(log.locator('[data-row-id]').first()).toHaveAttribute('data-origin', 'postgres')
+    await expect(log.getByText('Registry loaded', { exact: false })).toHaveCount(1)
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      expect(await seriousViolations(page), `merged, ${scheme}`).toEqual([])
+    }
+
+    await chip.click()
+    await expect(pgLine).toHaveCount(0)
+    await expect(log.getByText('Registry loaded', { exact: false })).toHaveCount(1)
+  } finally {
+    await client.post('/api/v1/projects/shop/instances/main/stop')
   }
 })

@@ -2,7 +2,7 @@
 // loggers) and which shown rows match the search (text or regex).
 import type { LogRecord } from '../api'
 import { alwaysShown, shownMessage } from './marks'
-import type { LogRow } from './rows'
+import type { LogRow, RowOrigin } from './rows'
 
 /** Level chips; RUNBOT entries and lines without a header go with INFO. */
 export const LEVEL_CHIPS = ['debug', 'info', 'warning', 'error', 'critical'] as const
@@ -25,21 +25,27 @@ export function chipOf(level: LogRecord['level']): LevelChip {
 }
 
 /**
- * Source chips: Odoo's own log and its SQL query log (DEBUG entries of
- * `odoo.sql_db`, written when the instance's SQL log is on).
+ * Source chips: Odoo's own log, its SQL query log (DEBUG entries of
+ * `odoo.sql_db`, written when the instance's SQL log is on) and the
+ * project's PostgreSQL server log, merged in by time.
  */
-export const SOURCE_CHIPS = ['odoo', 'sql'] as const
+export const SOURCE_CHIPS = ['odoo', 'sql', 'postgres'] as const
 export type SourceChip = (typeof SOURCE_CHIPS)[number]
+
+/** Sources of an instance log; PostgreSQL is merged in only when asked. */
+export const DEFAULT_SOURCES: readonly SourceChip[] = ['odoo', 'sql']
 
 export const SOURCE_CHIP_LABELS: Record<SourceChip, string> = {
   odoo: 'Odoo',
   sql: 'SQL',
+  postgres: 'PostgreSQL',
 }
 
 /** Logger of Odoo's SQL query log. */
 export const SQL_LOGGER = 'odoo.sql_db'
 
-export function sourceOf(record: Pick<LogRecord, 'level' | 'logger'>): SourceChip {
+export function sourceOf(record: Pick<LogRecord, 'level' | 'logger'>, origin?: RowOrigin): SourceChip {
+  if (origin === 'postgres') return 'postgres'
   return record.logger === SQL_LOGGER && record.level === 'debug' ? 'sql' : 'odoo'
 }
 
@@ -68,8 +74,8 @@ export function parseLoggers(text: string): LoggerFilter {
 
 /**
  * Rows shown with these levels, logger filter and sources; markers and
- * OdHive's events always are. Level chips apply to the Odoo source only (SQL
- * queries are all DEBUG).
+ * OdHive's events always are. Level chips apply to every source but SQL
+ * (its queries are all DEBUG).
  */
 export function rowFilter(
   levels: ReadonlySet<LevelChip>,
@@ -82,9 +88,9 @@ export function rowFilter(
   return (row) => {
     if (row.kind !== 'entry' || alwaysShown(row.record)) return true
     const { level, logger } = row.record
-    const source = sourceOf(row.record)
+    const source = sourceOf(row.record, row.origin)
     if (!allSources && !sources.has(source)) return false
-    if (!all && source === 'odoo' && !levels.has(chipOf(level))) return false
+    if (!all && source !== 'sql' && !levels.has(chipOf(level))) return false
     const name = (logger ?? '').toLowerCase()
     if (loggers.exclude.some((word) => name.includes(word))) return false
     return loggers.include.length === 0 || loggers.include.some((word) => name.includes(word))

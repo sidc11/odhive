@@ -3,7 +3,16 @@
 // or `.json` (the records themselves).
 import type { LogRecord } from '../api'
 import { entryText } from './copy'
-import { LEVEL_CHIP_LABELS, LEVEL_CHIPS, SOURCE_CHIP_LABELS, SOURCE_CHIPS, type LevelChip, type SourceChip } from './filter'
+import {
+  DEFAULT_SOURCES,
+  LEVEL_CHIP_LABELS,
+  LEVEL_CHIPS,
+  SOURCE_CHIP_LABELS,
+  SOURCE_CHIPS,
+  sourceOf,
+  type LevelChip,
+  type SourceChip,
+} from './filter'
 import { eventOf } from './marks'
 import { LEVEL_LABELS, type LogRow } from './rows'
 
@@ -19,7 +28,7 @@ const MIME: Record<ExportFormat, string> = {
 /** What the view filtered by, as the user set it. */
 export interface ExportFilter {
   levels: ReadonlySet<LevelChip>
-  /** Shown sources; left out = all. */
+  /** Shown sources; left out = Odoo and SQL (an instance log as it opens). */
   sources?: ReadonlySet<SourceChip>
   loggers: string
   /** The applied search; `''` for none. */
@@ -77,6 +86,11 @@ export function localTime(timestamp: string | null | undefined): string {
   return `${day} ${time}.${pad(date.getMilliseconds(), 3)}`
 }
 
+function shownSourcesOf(filter: ExportFilter): SourceChip[] {
+  const sources = filter.sources
+  return sources ? SOURCE_CHIPS.filter((chip) => sources.has(chip)) : [...DEFAULT_SOURCES]
+}
+
 /** Lines saying what the view filtered by (none when it shows everything). */
 export function filterLines(filter: ExportFilter): string[] {
   const lines: string[] = []
@@ -84,9 +98,10 @@ export function filterLines(filter: ExportFilter): string[] {
     const shown = LEVEL_CHIPS.filter((chip) => filter.levels.has(chip)).map((chip) => LEVEL_CHIP_LABELS[chip])
     lines.push(`Levels: ${shown.length > 0 ? shown.join(' ') : 'none'}`)
   }
-  const sources = filter.sources
-  if (sources && !SOURCE_CHIPS.every((chip) => sources.has(chip))) {
-    const shown = SOURCE_CHIPS.filter((chip) => sources.has(chip)).map((chip) => SOURCE_CHIP_LABELS[chip])
+  const shownSources = shownSourcesOf(filter)
+  const usual = shownSources.length === DEFAULT_SOURCES.length && DEFAULT_SOURCES.every((chip) => shownSources.includes(chip))
+  if (!usual) {
+    const shown = shownSources.map((chip) => SOURCE_CHIP_LABELS[chip])
     lines.push(`Sources: ${shown.length > 0 ? shown.join(' ') : 'none'}`)
   }
   if (filter.loggers.trim() !== '') lines.push(`Loggers: ${filter.loggers.trim()}`)
@@ -127,6 +142,13 @@ function entriesOf(rows: readonly LogRow[]): LogRecord[] {
   return out
 }
 
+/** Records with the source each came from (`odoo`, `sql` or `postgres`). */
+function sourcedEntries(rows: readonly LogRow[]): (LogRecord & { source: SourceChip })[] {
+  const out: (LogRecord & { source: SourceChip })[] = []
+  for (const row of rows) if (row.kind === 'entry') out.push({ ...row.record, source: sourceOf(row.record, row.origin) })
+  return out
+}
+
 /** Builds the export file of `input` in `format`. */
 export function buildExport(input: ExportInput, format: ExportFormat): ExportFile {
   const { project, instance, rows, filter, now } = input
@@ -150,14 +172,14 @@ export function buildExport(input: ExportInput, format: ExportFormat): ExportFil
       exported_at: now.toISOString(),
       filter: {
         levels: LEVEL_CHIPS.filter((chip) => filter.levels.has(chip)),
-        sources: SOURCE_CHIPS.filter((chip) => filter.sources?.has(chip) ?? true),
+        sources: shownSourcesOf(filter),
         loggers: filter.loggers.trim(),
         search: filter.search,
         regex: filter.regex,
         case_sensitive: filter.caseSensitive,
         only_matching: filter.onlyMatching,
       },
-      entries: records,
+      entries: sourcedEntries(rows),
     }
     text = JSON.stringify(document, null, 2)
   }

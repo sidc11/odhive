@@ -4,6 +4,9 @@ import { LEVEL_CHIPS, type LevelChip } from './filter'
 import type { LogRow } from './rows'
 import { marked, record, type MarkFields } from './test-fixtures'
 
+/** The row as merged in from the PostgreSQL log. */
+const fromPostgres = (row: LogRow): LogRow => (row.kind === 'entry' ? { ...row, origin: 'postgres' } : row)
+
 const entry = (id: number, message = `entry ${id}`, extra = {}): LogRow => ({
   id,
   kind: 'entry',
@@ -77,6 +80,7 @@ describe('filterLines', () => {
       'Search (regex, match case, matching entries only): sale\\.order',
     ])
     expect(filterLines({ ...NO_FILTER, sources: new Set(['odoo', 'sql']) })).toEqual([])
+    expect(filterLines({ ...NO_FILTER, sources: new Set(['odoo', 'postgres']) })).toEqual(['Sources: Odoo PostgreSQL'])
     expect(filterLines({ ...NO_FILTER, levels: new Set(), search: 'x' })).toEqual([
       'Levels: none',
       'Search (text): x',
@@ -135,8 +139,25 @@ describe('buildExport', () => {
         case_sensitive: false,
         only_matching: true,
       },
-      entries: ROWS.flatMap((row) => (row.kind === 'entry' ? [row.record] : [])),
+      entries: ROWS.flatMap((row) => (row.kind === 'entry' ? [{ ...row.record, source: 'odoo' }] : [])),
     })
+  })
+
+  it('names the source of every .json entry and lists a merged PostgreSQL log', () => {
+    const rows: LogRow[] = [
+      entry(1),
+      entry(2, 'SELECT 1', { level: 'debug', logger: 'odoo.sql_db' }),
+      fromPostgres(entry(3, 'checkpoint starting: time', { logger: 'postgresql' })),
+    ]
+    const sources = new Set(['odoo', 'sql', 'postgres'] as const)
+    const json = JSON.parse(buildExport(input(rows, { sources }), 'json').text) as {
+      filter: { sources: string[] }
+      entries: { source: string }[]
+    }
+    expect(json.entries.map((e) => e.source)).toEqual(['odoo', 'sql', 'postgres'])
+    expect(json.filter.sources).toEqual(['odoo', 'sql', 'postgres'])
+    expect(buildExport(input(rows, { sources }), 'txt').text).toContain('Sources: Odoo SQL PostgreSQL\n')
+    expect(buildExport(input(rows), 'txt').text).not.toContain('Sources:')
   })
 
   it("writes OdHive's events as file lines (.log), as shown (.txt) and with their mark (.json)", () => {
