@@ -286,6 +286,15 @@ export class ApiClient {
     return this.post(`${this.instancePath(project, instance)}/restart`)
   }
 
+  /** Restarts (or starts) the instance with `-u <modules>` for that run. */
+  updateModules(project: string, instance: string, body: Body<'update_modules'>): Promise<Ok<'update_modules', 200>> {
+    return this.post(`${this.instancePath(project, instance)}/update`, body)
+  }
+
+  projectModules(project: string): Promise<Ok<'list_project_modules', 200>> {
+    return this.get(`${this.projectPath(project)}/modules`)
+  }
+
   confirmFix(project: string, instance: string): Promise<Ok<'confirm_fix', 200>> {
     return this.post(`${this.instancePath(project, instance)}/fix/confirm`)
   }

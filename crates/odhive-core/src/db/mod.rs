@@ -33,8 +33,8 @@ pub use backup::{
 };
 pub use create::{
     CreateError, CreateEvent, CreateStep, CreatedDatabase, DEFAULT_LANGUAGE, DEFAULT_LOGIN,
-    FINALIZE_SCRIPT, MAX_MODULES, NewDatabase, OdooCommand, create, exists, missing_modules,
-    validate_new_db_name,
+    FINALIZE_SCRIPT, MAX_MODULE_LEN, MAX_MODULES, NewDatabase, OdooCommand, create, exists,
+    is_module_name, missing_modules, validate_new_db_name,
 };
 pub use delete::{
     DeleteError, DeleteEvent, DeleteStep, DeletedDatabase, check_confirmation, delete,

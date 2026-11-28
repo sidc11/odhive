@@ -9,6 +9,7 @@
     palette as defaultPalette,
     projects as defaultProjects,
     settingsDrawer,
+    updateDialog,
   } from '../stores'
   import { buildCommands, highlight, search, type CommandDeps, type Match } from './commands'
   import { isPaletteShortcut, type PaletteStore } from './palette.svelte'
@@ -18,7 +19,8 @@
     projects = defaultProjects,
     deps = {
       navigate: (href) => router.navigate(href),
-      act: (action, project, instance) => void defaultActions.run(action, project, instance),
+      act: (action, project, instance) =>
+        action === 'update' ? updateDialog.show(project, instance) : void defaultActions.run(action, project, instance),
       settings: (project, instance) => settingsDrawer.show(project, instance),
     },
   }: { palette?: PaletteStore; projects?: Pick<ProjectsStore, 'state'>; deps?: CommandDeps } = $props()

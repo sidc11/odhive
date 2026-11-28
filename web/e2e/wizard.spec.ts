@@ -32,9 +32,10 @@ test('sign in, create a project with the wizard, start it and stop it', async ({
   await expect(project).toHaveAttribute('data-state', 'stopped')
   await project.getByRole('button', { name: 'Start' }).click()
   await expect(project).toHaveAttribute('data-state', 'running', { timeout: 30_000 })
-  // The first detail is the port the instance runs on.
-  await expect(project.getByRole('definition').first()).toHaveText(/^\d{4,5}\b/)
-  await expect(project.getByRole('link', { name: /^Open/ }).first()).toHaveAttribute(
+  // The status says the port; no Advanced switch was needed for any of this.
+  await expect(project.getByTestId('status-sentence')).toHaveText(/^Running on port \d{4,5}$/)
+  await expect(page.getByRole('switch', { name: 'Show details' })).toHaveAttribute('aria-checked', 'false')
+  await expect(project.getByRole('link', { name: /^Open Odoo/ })).toHaveAttribute(
     'href',
     /^http:\/\/127\.0\.0\.1:\d+\/web$/,
   )

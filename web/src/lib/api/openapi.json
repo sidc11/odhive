@@ -1859,6 +1859,129 @@
         }
       }
     },
+    "/api/v1/projects/{name}/instances/{id}/update": {
+      "post": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "Restarts an instance (or starts it, if stopped) with `-u <modules>` for\nthat run only, so Odoo updates those modules. Later restarts don't repeat\nit.",
+        "operationId": "update_modules",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Instance id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateModules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No, too many, invalid or unknown modules",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Running elsewhere, no venv, database or ports taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/modules": {
+      "get": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "The modules in the project's module folders and in Odoo (and Enterprise).",
+        "operationId": "list_project_modules",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/open-file": {
       "post": {
         "tags": [
@@ -6719,6 +6842,40 @@
         ],
         "description": "What a line OdHive wrote into an instance's log reports, and when."
       },
+      "ModuleEntry": {
+        "type": "object",
+        "description": "One module the project can load.",
+        "required": [
+          "name",
+          "custom"
+        ],
+        "properties": {
+          "custom": {
+            "type": "boolean",
+            "description": "In one of the project's own module folders (not Odoo's or Enterprise's)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Technical name (the folder name)."
+          }
+        }
+      },
+      "ModuleList": {
+        "type": "object",
+        "description": "The modules a project can load, for choosing which to update.",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleEntry"
+            },
+            "description": "The project's own modules first, then Odoo's and Enterprise's; each\ngroup sorted by name."
+          }
+        }
+      },
       "NewInstance": {
         "type": "object",
         "description": "Settings of a project's first instance.",
@@ -9307,6 +9464,23 @@
           }
         ],
         "description": "Why a port could not be used."
+      },
+      "UpdateModules": {
+        "type": "object",
+        "description": "Modules to update.",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Technical names, e.g. `[\"sale\", \"my_module\"]`; `all` updates every\ninstalled module. At most\n[`odhive_core::modules::MAX_UPDATE_MODULES`]."
+          }
+        },
+        "additionalProperties": false
       },
       "Usage": {
         "type": "object",

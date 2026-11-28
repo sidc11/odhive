@@ -23,12 +23,18 @@ export interface Command {
 
 export interface CommandDeps {
   navigate: (href: string) => void
+  /** `update` opens the "Update module" dialog; the others run at once. */
   act: (action: InstanceAction, project: string, instance: string) => void
   settings: (project: string, instance: string) => void
 }
 
-const ACTION_TITLE: Record<InstanceAction, string> = { start: 'Start', stop: 'Stop', restart: 'Restart' }
-const ACTION_ORDER: InstanceAction[] = ['start', 'stop', 'restart']
+const ACTION_TITLE: Record<InstanceAction, string> = {
+  start: 'Start',
+  stop: 'Stop',
+  restart: 'Restart',
+  update: 'Update modules of',
+}
+const ACTION_ORDER: InstanceAction[] = ['start', 'stop', 'restart', 'update']
 
 export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[] {
   const { navigate, act, settings } = deps

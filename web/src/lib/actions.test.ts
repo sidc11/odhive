@@ -45,6 +45,20 @@ describe('InstanceActions', () => {
     expect(liveOf(projects)?.status).toEqual({ state: 'starting', pid: 5 })
   })
 
+  it('updates modules through the update route and says whether it worked', async () => {
+    const info = live('shop', 'main', { state: 'starting', pid: 6 })
+    const { actions, projects, calls, toasts } = setup({ [`POST ${BASE}/update`]: [200, info] })
+    await projects.load()
+    expect(await actions.run('update', 'shop', 'main', ['sale', 'my_module'])).toBe(true)
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: `${BASE}/update`, body: { modules: ['sale', 'my_module'] } })
+    expect(liveOf(projects)?.status).toEqual({ state: 'starting', pid: 6 })
+
+    const failing = setup({ [`POST ${BASE}/update`]: [400, { error: 'unknown_modules', message: 'no module named x' }] })
+    expect(await failing.actions.run('update', 'shop', 'main', ['x'])).toBe(false)
+    expect(failing.toasts.items[0]).toMatchObject({ title: 'Could not update the modules of shop/main', body: 'no module named x' })
+    expect(toasts.items).toHaveLength(0)
+  })
+
   it('turns failures into one error toast and reloads after a conflict', async () => {
     const { actions, toasts, calls } = setup({
       [`POST ${BASE}/start`]: [409, { error: 'running_elsewhere', message: 'shop/main runs in another OdHive' }],

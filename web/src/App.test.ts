@@ -56,17 +56,18 @@ describe('App shell', () => {
     expect(nav.getByRole('link', { name: 'Stopped test' })).toBeInTheDocument()
     expect(nav.getByRole('link', { name: 'crm' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument()
-    expect(screen.getByText(/1 of 2 instances running/)).toBeInTheDocument()
+    expect(screen.getByText(/1 of 2 Odoo servers running/)).toBeInTheDocument()
   })
 
-  it('shows a card per instance on the dashboard', async () => {
+  it('shows a card per project on the dashboard, one row per Odoo server', async () => {
     renderApp()
-    const main = await screen.findByRole('article', { name: 'shop / main' })
-    expect(main).toHaveAttribute('data-state', 'running')
+    const shop = await screen.findByRole('article', { name: 'shop' })
+    const main = within(shop).getByRole('group', { name: 'Actions for shop / main' })
     expect(within(main).getByRole('button', { name: 'Stop' })).toBeInTheDocument()
-    const test = screen.getByRole('article', { name: 'shop / test' })
+    const test = within(shop).getByRole('group', { name: 'Actions for shop / test' })
     expect(within(test).getByRole('button', { name: 'Start' })).toBeEnabled()
-    // crm has no instances, so no card.
+    // crm has no Odoo server yet: its card says so.
+    expect(within(screen.getByRole('article', { name: 'crm' })).getByText('No Odoo server set up yet.')).toBeInTheDocument()
     expect(screen.getAllByRole('article')).toHaveLength(2)
   })
 

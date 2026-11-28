@@ -578,6 +578,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances/{id}/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restarts an instance (or starts it, if stopped) with `-u <modules>` for
+         *     that run only, so Odoo updates those modules. Later restarts don't repeat
+         *     it.
+         */
+        post: operations["update_modules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The modules in the project's module folders and in Odoo (and Enterprise). */
+        get: operations["list_project_modules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/open-file": {
         parameters: {
             query?: never;
@@ -2225,6 +2263,21 @@ export interface components {
             /** @description When it was written (UTC). */
             at: string;
         };
+        /** @description One module the project can load. */
+        ModuleEntry: {
+            /** @description In one of the project's own module folders (not Odoo's or Enterprise's). */
+            custom: boolean;
+            /** @description Technical name (the folder name). */
+            name: string;
+        };
+        /** @description The modules a project can load, for choosing which to update. */
+        ModuleList: {
+            /**
+             * @description The project's own modules first, then Odoo's and Enterprise's; each
+             *     group sorted by name.
+             */
+            modules: components["schemas"]["ModuleEntry"][];
+        };
         /** @description Settings of a project's first instance. */
         NewInstance: {
             /** @description Database; omitted = `<project>_<instance>`. */
@@ -3159,6 +3212,15 @@ export interface components {
         } | {
             /** @enum {string} */
             reason: "other_port";
+        };
+        /** @description Modules to update. */
+        UpdateModules: {
+            /**
+             * @description Technical names, e.g. `["sale", "my_module"]`; `all` updates every
+             *     installed module. At most
+             *     [`odhive_core::modules::MAX_UPDATE_MODULES`].
+             */
+            modules: string[];
         };
         /** @description Resource use of one process tree. */
         Usage: {
@@ -4597,6 +4659,94 @@ export interface operations {
             };
             /** @description A stop is under way */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_modules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Instance id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateModules"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceInfo"];
+                };
+            };
+            /** @description No, too many, invalid or unknown modules */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Running elsewhere, no venv, database or ports taken */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_project_modules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleList"];
+                };
+            };
+            /** @description No such project */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

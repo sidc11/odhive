@@ -243,6 +243,9 @@ pub struct SuperviseOptions {
     pub stop_timeout: Duration,
     /// Where PID files are kept; `None` writes none.
     pub run_dir: Option<RunDir>,
+    /// Arguments appended for the first process only (e.g. `-u <module>`);
+    /// restarts don't repeat them. Separate argv entries, never a shell.
+    pub once: Vec<OsString>,
 }
 
 impl Default for SuperviseOptions {
@@ -250,6 +253,7 @@ impl Default for SuperviseOptions {
         Self {
             stop_timeout: DEFAULT_STOP_TIMEOUT,
             run_dir: None,
+            once: Vec::new(),
         }
     }
 }
@@ -412,12 +416,13 @@ pub struct Supervised {
 pub fn start(
     spec: LaunchSpec,
     ports: Reservation,
-    opts: SuperviseOptions,
+    mut opts: SuperviseOptions,
     on_event: impl FnMut(Event) + Send + 'static,
 ) -> Result<Supervised, SupervisorError> {
     spec.validate()?;
     let (http, gevent) = (ports.http(), ports.gevent());
-    let child = spec.spawn(http, gevent, &[])?;
+    let once = std::mem::take(&mut opts.once);
+    let child = spec.spawn(http, gevent, &once)?;
     let pid = child.id().unwrap_or_default();
     let me = opts.run_dir.as_ref().and_then(|_| ProcessId::current());
     let pid_file = match track(&opts, &spec, &ports, me, pid) {

@@ -857,3 +857,30 @@ async fn a_missing_wkhtmltopdf_is_reported_once_with_a_hint() {
     );
     m.shutdown().await;
 }
+
+#[tokio::test]
+async fn one_run_arguments_reach_the_first_process_only() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let m = Manager::new(options(29_300));
+    let mut rx = m.subscribe_logs();
+    let mut p = plan(dir.path(), "main", &[]);
+    p.once = vec!["-u".into(), "m1".into()];
+    m.start(p).await.expect("start");
+    wait_running(&m, "main").await;
+    let events = logs_until(&mut rx, "main", "Registry loaded").await;
+    assert_eq!(
+        output_of(&events, "main")
+            .matches("Loading module m1 ")
+            .count(),
+        1
+    );
+
+    // A restart runs without them.
+    m.restart(&owner("main")).await.expect("restart");
+    wait_running(&m, "main").await;
+    let later = logs_until(&mut rx, "main", "Registry loaded").await;
+    let text = output_of(&later, "main");
+    assert!(text.contains("HTTP service"), "{text}");
+    assert!(!text.contains("Loading module m1 "), "{text}");
+    m.stop(&owner("main")).await.expect("stop");
+}
