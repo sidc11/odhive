@@ -2230,6 +2230,48 @@
         }
       }
     },
+    "/api/v1/projects/{name}/postgres/activity": {
+      "get": {
+        "tags": [
+          "databases"
+        ],
+        "summary": "What the server is doing right now on the project's databases (the ones\n`GET /projects/{name}/databases` lists): one row per connection from\n`pg_stat_activity`, with its state, query, durations, the lock it waits\nfor and who holds it. Running queries come first, the longest first; a\nquery running (or a transaction open) for `long_query_ms` or more is\n`long`. OdHive's own connections are left out; another role's query is\n`hidden`. Meant to be polled (every 2 s by the UI). Query text may hold\nvalues the query uses.",
+        "operationId": "get_project_postgres_activity",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success (a server that cannot be used is reported in `error`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/postgres/log": {
       "get": {
         "tags": [
@@ -3156,6 +3198,58 @@
           }
         ],
         "description": "What to do about a batch of changes."
+      },
+      "Activity": {
+        "type": "object",
+        "description": "[`activity`]'s answer.",
+        "required": [
+          "sessions",
+          "omitted",
+          "databases",
+          "long_query_ms",
+          "settings"
+        ],
+        "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The project's databases looked at, by name."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnvCheck",
+                "description": "Set when the server could not be used; `sessions` is then empty."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "long_query_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Milliseconds after which a query is `long`."
+          },
+          "omitted": {
+            "type": "integer",
+            "description": "Sessions left out beyond [`MAX_SESSIONS`].",
+            "minimum": 0
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Session"
+            },
+            "description": "Sessions, running queries first, the longest first."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ConnectionSettings",
+            "description": "The connection settings used (never the password)."
+          }
+        }
       },
       "AutofixMode": {
         "type": "string",
@@ -8384,6 +8478,141 @@
           }
         ],
         "description": "A message from the server."
+      },
+      "Session": {
+        "type": "object",
+        "description": "One connection to one of the project's databases.",
+        "required": [
+          "pid",
+          "database",
+          "application",
+          "query_truncated",
+          "hidden",
+          "waiting_on_lock",
+          "blocked_by",
+          "long",
+          "instances"
+        ],
+        "properties": {
+          "application": {
+            "type": "string",
+            "description": "The client's `application_name`, e.g. `odoo-12345` (Odoo's worker\npid)."
+          },
+          "blocked_by": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Sessions holding the lock it waits for (`pg_blocking_pids`)."
+          },
+          "client": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Client address; `null` for a Unix socket."
+          },
+          "connected_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds since the connection was made."
+          },
+          "database": {
+            "type": "string",
+            "description": "Database connected to."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Whether the session belongs to a role whose queries this role may\nnot see."
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the project's instances using this database."
+          },
+          "long": {
+            "type": "boolean",
+            "description": "A query running, or a transaction open, for [`LONG_QUERY_MS`] or\nmore."
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Server process id."
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The running query, or the last one when idle; `null` when the role\nmay not see it (`hidden`)."
+          },
+          "query_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds since the query started."
+          },
+          "query_truncated": {
+            "type": "boolean",
+            "description": "Whether the query was cut at [`MAX_QUERY_LEN`] bytes."
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active`, `idle`, `idle in transaction`, `idle in transaction\n(aborted)`, `fastpath function call` or `disabled`; `null` when the\nrole may not see it."
+          },
+          "state_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds since `state` last changed."
+          },
+          "transaction_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Milliseconds since the transaction started."
+          },
+          "user": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Role logged in as."
+          },
+          "wait_event": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `transactionid`, `relation`, `ClientRead`."
+          },
+          "wait_event_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the session waits for, e.g. `Lock`, `IO`, `Client`."
+          },
+          "waiting_on_lock": {
+            "type": "boolean",
+            "description": "Whether it waits for a lock another session holds."
+          }
+        }
       },
       "SetupEvent": {
         "oneOf": [

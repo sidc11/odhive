@@ -76,7 +76,7 @@ impl TempPg {
         Some(pg)
     }
 
-    fn tool(&self, name: &str) -> Command {
+    pub fn tool(&self, name: &str) -> Command {
         let mut cmd = Command::new(self.bin.join(name));
         cmd.env("PGHOST", &self.socket_dir).env("PGPORT", "5432");
         cmd

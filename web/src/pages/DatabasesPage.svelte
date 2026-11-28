@@ -3,6 +3,7 @@
   import DatabaseDialog from '../lib/databases/DatabaseDialog.svelte'
   import { isDatabaseJob, TITLES } from '../lib/databases/progress'
   import { formatBytes, formatTime } from '../lib/format'
+  import ActivityPanel, { type ActivityApi } from '../lib/databases/ActivityPanel.svelte'
   import PostgresLogPanel, { type PostgresLogApi } from '../lib/logs/PostgresLogPanel.svelte'
   import type { JobsStore } from '../lib/jobs.svelte'
   import { routeHref, router } from '../lib/router.svelte'
@@ -14,7 +15,7 @@
     jobs = defaultJobs,
   }: {
     project: string
-    api?: DatabasesApi & PostgresLogApi
+    api?: DatabasesApi & PostgresLogApi & ActivityApi
     jobs?: Pick<JobsStore, 'jobs' | 'get' | 'upsert' | 'finished'>
   } = $props()
 
@@ -33,8 +34,9 @@
   const pgError = $derived(list?.error ?? null)
   const running = $derived(store.running)
 
-  /** The server log is read only while it is shown. */
+  /** The server log and the activity are read only while shown. */
   let showLog = $state(false)
+  let showActivity = $state(false)
 
   function open(dialog: Dialog): void {
     store.open(dialog)
@@ -248,6 +250,23 @@
     {/if}
   </section>
 {/if}
+
+<section aria-labelledby="activity-heading" class="mt-8">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div>
+      <h2 id="activity-heading" class="text-lg font-semibold">Live activity</h2>
+      <p class="text-sm text-fg-muted">What PostgreSQL is doing on this project’s databases now, every 2 seconds.</p>
+    </div>
+    <button type="button" class={button} aria-expanded={showActivity} onclick={() => (showActivity = !showActivity)}>
+      {showActivity ? 'Hide activity' : 'Show activity'}
+    </button>
+  </div>
+  {#if showActivity}
+    <div class="mt-2">
+      <ActivityPanel {project} {api} />
+    </div>
+  {/if}
+</section>
 
 <section aria-labelledby="pglog-heading" class="mt-8 pb-4">
   <div class="flex flex-wrap items-center justify-between gap-2">

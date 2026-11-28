@@ -224,7 +224,7 @@ pub async fn list(
 /// Odoo's `list_dbs`: databases the role owns that accept connections,
 /// without templates and the maintenance databases. Size is `None` where
 /// the role may not connect.
-async fn owned_databases(
+pub(super) async fn owned_databases(
     client: &Client,
 ) -> Result<Vec<(String, Option<i64>)>, tokio_postgres::Error> {
     let rows = client

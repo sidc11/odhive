@@ -1983,3 +1983,191 @@ async fn failed_snapshots_and_restores_leave_things_as_they_were() {
         .collect();
     assert_eq!(staging, ["shop"]);
 }
+
+/// A connection to `db` as `user` named `app`, kept open by the caller.
+async fn session_as(pg: &TempPg, db: &str, user: &str, app: &str) -> tokio_postgres::Client {
+    let (client, conn) = tokio_postgres::Config::new()
+        .host_path(&pg.socket_dir)
+        .port(5432)
+        .dbname(db)
+        .user(user)
+        .application_name(app)
+        .connect(tokio_postgres::NoTls)
+        .await
+        .expect("connect");
+    tokio::spawn(conn);
+    client
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn activity_shows_the_projects_sessions_and_locks() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    for stmt in [
+        "CREATE ROLE dev LOGIN CREATEDB",
+        "CREATE ROLE other LOGIN",
+        "CREATE DATABASE acme_main OWNER dev",
+        "CREATE DATABASE acme_test OWNER dev",
+        "CREATE DATABASE theirs OWNER other",
+    ] {
+        pg.sql(stmt).await;
+    }
+    sql_in(
+        &pg,
+        "acme_main",
+        "SET ROLE dev; CREATE TABLE t (id int PRIMARY KEY); INSERT INTO t VALUES (1)",
+    )
+    .await;
+
+    let target = pg.target(Some("dev"));
+    let uses = [("main".to_owned(), "acme_main".to_owned())];
+    let empty = activity(&target, None, &uses, None, TIMEOUT).await;
+    assert!(empty.error.is_none(), "{:?}", empty.error);
+    assert_eq!(empty.databases, ["acme_main", "acme_test"]);
+    // OdHive's own connection is not shown.
+    assert!(empty.sessions.is_empty(), "{:?}", empty.sessions);
+    assert_eq!(empty.long_query_ms, LONG_QUERY_MS);
+
+    // A transaction holding a row lock, left idle.
+    let holder = session_as(&pg, "acme_main", "dev", "odoo-1001").await;
+    holder
+        .batch_execute("BEGIN; UPDATE t SET id = 1 WHERE id = 1")
+        .await
+        .expect("lock");
+    // A session waiting for that lock.
+    let waiter = session_as(&pg, "acme_main", "dev", "odoo-1002").await;
+    let waiting = tokio::spawn(async move {
+        let _ = waiter
+            .batch_execute("SET statement_timeout = '60s'; UPDATE t SET id = 1 WHERE id = 1")
+            .await;
+        waiter
+    });
+    // A long query on the other database, and one on a database that is
+    // not the project's.
+    let sleeper = session_as(&pg, "acme_test", "dev", "odoo-1003").await;
+    let sleeping = tokio::spawn(async move {
+        let _ = sleeper.batch_execute("SELECT pg_sleep(60)").await;
+    });
+    let stranger = session_as(&pg, "theirs", "other", "stranger").await;
+    let strange = tokio::spawn(async move {
+        let _ = stranger.batch_execute("SELECT pg_sleep(60)").await;
+    });
+    let idle = session_as(&pg, "acme_test", "dev", "idle-one").await;
+    idle.batch_execute("SELECT 42").await.expect("idle");
+    // Another role on a project database: its query is not ours to see.
+    let foreign = session_as(&pg, "acme_main", "other", "foreign").await;
+    foreign
+        .batch_execute("SELECT 'private'")
+        .await
+        .expect("foreign");
+
+    // Wait until the waiter is blocked and the sleeper is long.
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    let seen = loop {
+        let a = activity(&target, None, &uses, None, TIMEOUT).await;
+        assert!(a.error.is_none(), "{:?}", a.error);
+        let ready = a.sessions.iter().any(|s| s.waiting_on_lock)
+            && a.sessions
+                .iter()
+                .any(|s| s.application == "odoo-1003" && s.long);
+        if ready {
+            break a;
+        }
+        assert!(std::time::Instant::now() < deadline, "{:?}", a.sessions);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    let by = |app: &str| {
+        seen.sessions
+            .iter()
+            .find(|s| s.application == app)
+            .unwrap_or_else(|| panic!("{app}: {:?}", seen.sessions))
+    };
+    assert_eq!(seen.sessions.len(), 5, "{:?}", seen.sessions);
+    assert!(!seen.sessions.iter().any(|s| s.application == "stranger"));
+
+    let sleeper = by("odoo-1003");
+    assert_eq!(sleeper.state.as_deref(), Some("active"));
+    assert_eq!(sleeper.query.as_deref(), Some("SELECT pg_sleep(60)"));
+    assert!(sleeper.query_ms.is_some_and(|ms| ms >= LONG_QUERY_MS));
+    assert_eq!(sleeper.database, "acme_test");
+    assert!(sleeper.instances.is_empty());
+    assert_eq!(sleeper.user.as_deref(), Some("dev"));
+    assert_eq!(sleeper.client, None);
+
+    let holder_s = by("odoo-1001");
+    assert_eq!(holder_s.state.as_deref(), Some("idle in transaction"));
+    assert_eq!(holder_s.instances, ["main"]);
+    assert!(holder_s.long, "{holder_s:?}");
+
+    let waiter_s = by("odoo-1002");
+    assert!(waiter_s.waiting_on_lock);
+    assert_eq!(waiter_s.wait_event_type.as_deref(), Some("Lock"));
+    assert_eq!(waiter_s.blocked_by, [holder_s.pid]);
+    assert!(waiter_s.long);
+
+    let idle_s = by("idle-one");
+    assert_eq!(idle_s.state.as_deref(), Some("idle"));
+    assert_eq!(idle_s.query.as_deref(), Some("SELECT 42"));
+    assert!(!idle_s.long);
+
+    let foreign_s = by("foreign");
+    assert!(
+        foreign_s.hidden && foreign_s.query.is_none(),
+        "{foreign_s:?}"
+    );
+    assert!(!serde_json::to_string(&seen).unwrap().contains("private"));
+
+    // Running first (longest first), then the open transaction, then idle.
+    let order: Vec<&str> = seen
+        .sessions
+        .iter()
+        .map(|s| s.application.as_str())
+        .collect();
+    assert_eq!(order[2], "odoo-1001");
+    assert!(order[3..].contains(&"idle-one"), "{order:?}");
+
+    // The filter limits the databases, like the list.
+    let only_main = activity(&target, Some("^acme_main$"), &uses, None, TIMEOUT).await;
+    assert_eq!(only_main.databases, ["acme_main"]);
+    assert!(only_main.sessions.iter().all(|s| s.database == "acme_main"));
+    assert_eq!(only_main.sessions.len(), 3);
+
+    // A role owning nothing looks at nothing.
+    let none = activity(
+        &pg.target(Some("other")),
+        Some("^nomatch$"),
+        &[],
+        None,
+        TIMEOUT,
+    )
+    .await;
+    assert!(none.error.is_none() && none.databases.is_empty() && none.sessions.is_empty());
+
+    holder.batch_execute("ROLLBACK").await.expect("rollback");
+    drop(waiting.await);
+    sleeping.abort();
+    strange.abort();
+}
+
+#[tokio::test]
+async fn activity_of_an_unreachable_server_is_a_finding() {
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .and_then(|l| l.local_addr())
+        .expect("bind")
+        .port()
+        .to_string();
+    let t = PgTarget::for_project(
+        &options(&[
+            ("db_host", "127.0.0.1"),
+            ("db_port", &port),
+            ("db_password", "s3cret"),
+        ]),
+        &EnvVars::default(),
+    );
+    let a = activity(&t, None, &[], None, Duration::from_secs(5)).await;
+    assert_eq!(a.error.as_ref().expect("error").status, Status::Error);
+    assert!(a.sessions.is_empty() && a.databases.is_empty());
+    assert!(!serde_json::to_string(&a).unwrap().contains("s3cret"));
+}

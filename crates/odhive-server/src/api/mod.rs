@@ -80,6 +80,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(pythons::list))
         .routes(routes!(environment::check))
         .routes(routes!(databases::health))
+        .routes(routes!(databases::activity))
         .routes(routes!(databases::list, databases::create))
         .routes(routes!(databases::restore))
         .routes(routes!(databases::delete))

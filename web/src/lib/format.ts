@@ -52,3 +52,15 @@ export function formatTime(
   const { seconds = false, locale, timeZone } = options
   return date.toLocaleString(locale, { dateStyle: 'medium', timeStyle: seconds ? 'medium' : 'short', timeZone })
 }
+
+/**
+ * A duration in milliseconds, short: `350 ms`, `4.2 s`, `12 s`, `3m 05s`,
+ * `2h 05m`.
+ */
+export function formatDuration(ms: number): string {
+  const value = Math.max(Math.floor(ms), 0)
+  if (value < 1000) return `${value} ms`
+  if (value < 10_000) return `${(Math.floor(value / 100) / 10).toFixed(1)} s`
+  if (value < 60_000) return `${Math.floor(value / 1000)} s`
+  return formatUptime(0, value)
+}

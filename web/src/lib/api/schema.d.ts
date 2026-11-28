@@ -687,6 +687,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/postgres/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the server is doing right now on the project's databases (the ones
+         *     `GET /projects/{name}/databases` lists): one row per connection from
+         *     `pg_stat_activity`, with its state, query, durations, the lock it waits
+         *     for and who holds it. Running queries come first, the longest first; a
+         *     query running (or a transaction open) for `long_query_ms` or more is
+         *     `long`. OdHive's own connections are left out; another role's query is
+         *     `hidden`. Meant to be polled (every 2 s by the UI). Query text may hold
+         *     values the query uses.
+         */
+        get: operations["get_project_postgres_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/postgres/log": {
         parameters: {
             query?: never;
@@ -984,6 +1010,23 @@ export interface components {
             kind: "refresh_browser";
             /** @description Modules whose static files changed, sorted. */
             modules: string[];
+        };
+        /** @description [`activity`]'s answer. */
+        Activity: {
+            /** @description The project's databases looked at, by name. */
+            databases: string[];
+            error?: components["schemas"]["EnvCheck"] | null;
+            /**
+             * Format: int64
+             * @description Milliseconds after which a query is `long`.
+             */
+            long_query_ms: number;
+            /** @description Sessions left out beyond [`MAX_SESSIONS`]. */
+            omitted: number;
+            /** @description Sessions, running queries first, the longest first. */
+            sessions: components["schemas"]["Session"][];
+            /** @description The connection settings used (never the password). */
+            settings: components["schemas"]["ConnectionSettings"];
         };
         /**
          * @description What happens on `ModuleNotFoundError`.
@@ -2819,6 +2862,78 @@ export interface components {
             /** @enum {string} */
             type: "error";
         });
+        /** @description One connection to one of the project's databases. */
+        Session: {
+            /**
+             * @description The client's `application_name`, e.g. `odoo-12345` (Odoo's worker
+             *     pid).
+             */
+            application: string;
+            /** @description Sessions holding the lock it waits for (`pg_blocking_pids`). */
+            blocked_by: number[];
+            /** @description Client address; `null` for a Unix socket. */
+            client?: string | null;
+            /**
+             * Format: int64
+             * @description Milliseconds since the connection was made.
+             */
+            connected_ms?: number | null;
+            /** @description Database connected to. */
+            database: string;
+            /**
+             * @description Whether the session belongs to a role whose queries this role may
+             *     not see.
+             */
+            hidden: boolean;
+            /** @description Ids of the project's instances using this database. */
+            instances: string[];
+            /**
+             * @description A query running, or a transaction open, for [`LONG_QUERY_MS`] or
+             *     more.
+             */
+            long: boolean;
+            /**
+             * Format: int32
+             * @description Server process id.
+             */
+            pid: number;
+            /**
+             * @description The running query, or the last one when idle; `null` when the role
+             *     may not see it (`hidden`).
+             */
+            query?: string | null;
+            /**
+             * Format: int64
+             * @description Milliseconds since the query started.
+             */
+            query_ms?: number | null;
+            /** @description Whether the query was cut at [`MAX_QUERY_LEN`] bytes. */
+            query_truncated: boolean;
+            /**
+             * @description `active`, `idle`, `idle in transaction`, `idle in transaction
+             *     (aborted)`, `fastpath function call` or `disabled`; `null` when the
+             *     role may not see it.
+             */
+            state?: string | null;
+            /**
+             * Format: int64
+             * @description Milliseconds since `state` last changed.
+             */
+            state_ms?: number | null;
+            /**
+             * Format: int64
+             * @description Milliseconds since the transaction started.
+             */
+            transaction_ms?: number | null;
+            /** @description Role logged in as. */
+            user?: string | null;
+            /** @description e.g. `transactionid`, `relation`, `ClientRead`. */
+            wait_event?: string | null;
+            /** @description What the session waits for, e.g. `Lock`, `IO`, `Client`. */
+            wait_event_type?: string | null;
+            /** @description Whether it waits for a lock another session holds. */
+            waiting_on_lock: boolean;
+        };
         /** @description Progress of [`setup_env`]. */
         SetupEvent: {
             /** @description How it relates to what Odoo supports. */
@@ -4752,6 +4867,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DbHealth"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_postgres_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success (a server that cannot be used is reported in `error`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
                 };
             };
             /** @description No such project */

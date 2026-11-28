@@ -14,10 +14,11 @@ use axum::response::{IntoResponse, Response};
 use odhive_core::conf::{DATA_DIR, MASK};
 use odhive_core::db::archive::{self, ExtractLimits};
 use odhive_core::db::{
-    self, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE, DEFAULT_LOGIN,
-    DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError, DuplicateEvent,
-    DuplicateRequest, DuplicateStep, NewDatabase, OdooCommand, PgTarget, PgTools, RestoreError,
-    RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent, SnapshotStep, Snapshots,
+    self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
+    DEFAULT_LOGIN, DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError,
+    DuplicateEvent, DuplicateRequest, DuplicateStep, NewDatabase, OdooCommand, PgTarget, PgTools,
+    RestoreError, RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent, SnapshotStep,
+    Snapshots,
 };
 use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
@@ -99,6 +100,45 @@ pub(super) async fn list(
     let opts = svc.env_options();
     Ok(Json(
         db::list(
+            &target,
+            config.odoo_options.get("dbfilter"),
+            &uses,
+            opts.package_manager,
+            opts.timeout,
+        )
+        .await,
+    ))
+}
+
+/// What the server is doing right now on the project's databases (the ones
+/// `GET /projects/{name}/databases` lists): one row per connection from
+/// `pg_stat_activity`, with its state, query, durations, the lock it waits
+/// for and who holds it. Running queries come first, the longest first; a
+/// query running (or a transaction open) for `long_query_ms` or more is
+/// `long`. OdHive's own connections are left out; another role's query is
+/// `hidden`. Meant to be polled (every 2 s by the UI). Query text may hold
+/// values the query uses.
+#[utoipa::path(operation_id = "get_project_postgres_activity", get, path = "/projects/{name}/postgres/activity", tag = "databases",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success (a server that cannot be used is reported in `error`)", body = Activity),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+    ))]
+pub(super) async fn activity(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<Activity>> {
+    let (_, project) = svc.project(&name)?;
+    let config = &project.config;
+    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let uses: Vec<(String, String)> = config
+        .instances
+        .iter()
+        .map(|i| (i.id.clone(), i.db_name(&config.name)))
+        .collect();
+    let opts = svc.env_options();
+    Ok(Json(
+        db::activity(
             &target,
             config.odoo_options.get("dbfilter"),
             &uses,
