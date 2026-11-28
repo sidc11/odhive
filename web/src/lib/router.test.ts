@@ -73,8 +73,16 @@ describe('help routes', () => {
     expect(parseRoute('/help/troubleshooting')).toEqual({ name: 'help', topic: 'troubleshooting' })
   })
 
+  it('maps /help/about to the About page', () => {
+    expect(parseRoute('/help/about')).toEqual({ name: 'about' })
+    expect(parseRoute('/help/about/')).toEqual({ name: 'about' })
+    expect(parseRoute(routeHref({ name: 'about' }))).toEqual({ name: 'about' })
+    expect(parseRoute('/help/about/x')).toEqual({ name: 'not_found', path: '/help/about/x' })
+    expect(parseRoute('/about')).toEqual({ name: 'not_found', path: '/about' })
+  })
+
   it('rejects unknown topics and deeper paths', () => {
-    for (const path of ['/help/nope', '/help/about', '/help/logs/x', '/help/%E0', '/helps']) {
+    for (const path of ['/help/nope', '/help/logs/x', '/help/%E0', '/helps']) {
       expect(parseRoute(path)).toEqual({ name: 'not_found', path })
     }
   })

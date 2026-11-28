@@ -46,6 +46,8 @@
         return route.topic === null
           ? [{ label: 'Help' }]
           : [{ label: 'Help', href: routeHref({ name: 'help', topic: null }) }, { label: helpTopic(route.topic).title }]
+      case 'about':
+        return [{ label: 'Help', href: routeHref({ name: 'help', topic: null }) }, { label: 'About' }]
       case 'not_found':
         return [{ label: 'Not found' }]
     }
@@ -60,6 +62,7 @@
     { label: 'Troubleshooting', href: routeHref({ name: 'help', topic: 'troubleshooting' }) },
     { label: 'Keyboard shortcuts', onselect: () => shortcuts.show(), title: 'Press ? anywhere' },
     { label: 'Report a problem', href: ISSUES_URL, external: true },
+    { label: 'About OdHive', href: routeHref({ name: 'about' }) },
   ]
 </script>
 

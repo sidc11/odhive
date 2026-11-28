@@ -52,3 +52,54 @@ test('the palette and the top bar lead to Help', async ({ page, signIn }) => {
   await expect(page).toHaveURL(/\/help$/)
   await expect(page.getByRole('heading', { level: 1, name: 'Help' })).toBeVisible()
 })
+
+test('About works with no internet: version, developer credit, safe links', async ({ page, signIn, e2e }) => {
+  await signIn()
+  const outside: string[] = []
+  const origin = new URL(e2e.baseURL).origin
+  await page.route(
+    (url) => url.origin !== origin,
+    async (route) => {
+      outside.push(route.request().url())
+      await route.abort('internetdisconnected')
+    },
+  )
+
+  await page.getByRole('button', { name: 'Help', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'About OdHive' }).click()
+  await expect(page).toHaveURL(/\/help\/about$/)
+  await expect(page.getByRole('heading', { level: 1, name: 'About OdHive' })).toBeVisible()
+  // The version the service reports.
+  const health = await page.request.get(`${e2e.baseURL}/api/v1/health`)
+  const { version } = (await health.json()) as { version: string }
+  await expect(page.getByTestId('about-version')).toHaveText(version)
+  await expect(page.getByTestId('about-credit')).toHaveText(/^Siddharth Chaudhari \(@sidc11/)
+  await expect(page.getByRole('link', { name: /^@sidc11/ })).toHaveAttribute('href', 'https://github.com/sidc11')
+  await expect(page.getByTestId('about-logo').locator('img:visible')).toHaveJSProperty('complete', true)
+
+  await page.getByTestId('about-crates').locator('summary').click()
+  await page.getByRole('searchbox', { name: 'Find a crate or license' }).fill('tokio')
+  await expect(page.getByRole('list', { name: 'Rust crates' }).getByRole('link', { name: /^tokio\b/ }).first()).toBeVisible()
+
+  const links = page.locator('main a[href^="https://"]')
+  expect(await links.count()).toBeGreaterThan(5)
+  for (const link of await links.all()) {
+    await expect(link).toHaveAttribute('target', '_blank')
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  }
+
+  // A reload renders from the bundle too.
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'About OdHive' })).toBeVisible()
+  expect(outside).toEqual([])
+})
+
+test('the palette opens About', async ({ page, signIn }) => {
+  await signIn()
+  await page.keyboard.press('Control+K')
+  const search = page.getByRole('combobox', { name: 'Search commands' })
+  await search.fill('about')
+  await expect(page.getByRole('option').first()).toHaveAccessibleName(/^About OdHive/)
+  await search.press('Enter')
+  await expect(page.getByRole('heading', { level: 1, name: 'About OdHive' })).toBeVisible()
+})

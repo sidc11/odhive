@@ -165,6 +165,6 @@ describe('CommandPalette', () => {
       'New project, Open the project wizard',
       'Help, Guides and troubleshooting',
     ])
-    expect(optionNames().at(-1)).toBe('Keyboard shortcuts, Press ? anywhere')
+    expect(optionNames().at(-1)).toBe('About OdHive, Version, license and credits')
   })
 })

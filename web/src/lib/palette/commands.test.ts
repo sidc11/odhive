@@ -26,6 +26,7 @@ const HELP = [
   'help:settings',
   'help:troubleshooting',
   'shortcuts',
+  'about',
 ]
 
 function deps() {
@@ -56,10 +57,19 @@ describe('buildCommands', () => {
   it('opens the keyboard shortcuts', () => {
     const d = deps()
     const commands = buildCommands(READY, d)
-    expect(commands[commands.length - 1]).toMatchObject({ id: 'shortcuts', group: 'Help', title: 'Keyboard shortcuts' })
+    expect(commands.find((command) => command.id === 'shortcuts')).toMatchObject({ group: 'Help', title: 'Keyboard shortcuts' })
     expect(search(commands, 'hotkeys')[0]?.command.id).toBe('shortcuts')
     commands.find((command) => command.id === 'shortcuts')?.run()
     expect(d.shortcuts).toHaveBeenCalledOnce()
+  })
+
+  it('opens About last', () => {
+    const d = deps()
+    const commands = buildCommands(READY, d)
+    expect(commands[commands.length - 1]).toMatchObject({ id: 'about', group: 'Help', title: 'About OdHive' })
+    expect(search(commands, 'version')[0]?.command.id).toBe('about')
+    commands[commands.length - 1]?.run()
+    expect(d.navigate).toHaveBeenCalledWith('/help/about')
   })
 
   it('lists projects, instances and the actions each instance allows', () => {

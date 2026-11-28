@@ -104,6 +104,14 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       keywords: ['keys', 'keyboard', 'help', 'hotkeys'],
       run: shortcuts,
     },
+    {
+      id: 'about',
+      group: 'Help',
+      title: 'About OdHive',
+      hint: 'Version, license and credits',
+      keywords: ['version', 'license', 'credits', 'author', 'updates'],
+      run: () => navigate(routeHref({ name: 'about' })),
+    },
   ]
   if (state.status !== 'ready') return [...commands, ...actionCommands, ...helpCommands]
 
