@@ -296,7 +296,7 @@
       >Filter{#if hiddenFilters > 0 && !filterOpen}<span
           class="rounded-full bg-accent-soft px-1.5 text-fg"
           data-testid="log-filter-count"
-          ><span class="sr-only">{', '}</span>{hiddenFilters}<span class="sr-only">{' on'}</span></span
+          ><span class="sr-only">,&nbsp;</span>{hiddenFilters}<span class="sr-only">&nbsp;on</span></span
         >{/if}<span aria-hidden="true">{filterOpen ? '▴' : '▾'}</span></button
     >
   </div>
