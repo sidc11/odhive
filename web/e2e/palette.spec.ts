@@ -48,9 +48,10 @@ test('"?" and the palette show the keyboard shortcuts', async ({ page, signIn })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Close dialog' }).click()
 
-  // The top bar button opens it and gets focus back.
-  const button = page.getByRole('button', { name: 'Keyboard shortcuts' })
+  // The top bar Help menu opens it and gets focus back.
+  const button = page.getByRole('button', { name: 'Help', exact: true })
   await button.click()
+  await page.getByRole('menuitem', { name: 'Keyboard shortcuts' }).click()
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(button).toBeFocused()

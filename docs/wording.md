@@ -34,6 +34,13 @@ the Advanced sections.
    message folded behind "Details". A new error code the UI can meet gets a
    case there and a Vitest.
 
+10. **The help names buttons by their exact label too.** The in-app help
+    lives in `web/src/lib/help/topics.ts`; when a label changes, change it
+    there. A new known problem in `friendly.ts` needs an entry in
+    `PROBLEM_HELP` (the type check refuses a missing one). Help text uses
+    only `**bold**`, `` `code` `` and `[label](/app/path)` or
+    `[label](https://…)`; it is rendered as text, never as HTML.
+
 ## Terms
 
 | Say (default views) | Not | Technical (tooltip / Advanced) |

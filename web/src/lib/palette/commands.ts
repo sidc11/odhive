@@ -1,6 +1,7 @@
 // What the command palette offers, and the fuzzy search over it. Pure
 // functions: the component only renders and runs the result.
 import type { InstanceAction } from '../actions.svelte'
+import { HELP_TOPICS } from '../help/topics'
 import type { ProjectsState } from '../projects.svelte'
 import { routeHref } from '../router.svelte'
 import { allowedActions, instanceState, type InstanceState } from '../status'
@@ -77,6 +78,24 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
     },
   ]
   const helpCommands: Command[] = [
+    {
+      id: 'help',
+      group: 'Help',
+      title: 'Help',
+      hint: 'Guides and troubleshooting',
+      keywords: ['docs', 'guide', 'how', 'faq', 'manual'],
+      run: () => navigate(routeHref({ name: 'help', topic: null })),
+    },
+    ...HELP_TOPICS.filter((topic) => topic.id !== 'shortcuts').map(
+      (topic): Command => ({
+        id: `help:${topic.id}`,
+        group: 'Help',
+        title: `Help: ${topic.title}`,
+        hint: topic.summary,
+        keywords: topic.keywords,
+        run: () => navigate(routeHref({ name: 'help', topic: topic.id })),
+      }),
+    ),
     {
       id: 'shortcuts',
       group: 'Help',

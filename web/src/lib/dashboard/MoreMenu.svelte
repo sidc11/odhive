@@ -11,10 +11,26 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, type Snippet } from 'svelte'
   import { router } from '../router.svelte'
 
-  let { label, items }: { label: string; items: MenuItem[] } = $props()
+  let {
+    label,
+    items,
+    name = `More for ${label}`,
+    button,
+    buttonClass = 'inline-flex min-h-9 items-center gap-1 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken',
+    buttonTitle,
+  }: {
+    label: string
+    items: MenuItem[]
+    /** Accessible name of the button and the menu. */
+    name?: string
+    /** What the button shows instead of "More ▾". */
+    button?: Snippet
+    buttonClass?: string
+    buttonTitle?: string
+  } = $props()
 
   let open = $state(false)
   let toggle: HTMLButtonElement | undefined = $state()
@@ -90,18 +106,23 @@
   <button
     bind:this={toggle}
     type="button"
-    class="inline-flex min-h-9 items-center gap-1 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken"
-    aria-label="More for {label}"
+    class={buttonClass}
+    title={buttonTitle}
+    aria-label={name}
     aria-haspopup="menu"
     aria-expanded={open}
     aria-controls={open ? `${uid}-menu` : undefined}
     onclick={() => (open ? close() : void show())}
     onkeydown={ontogglekey}
   >
-    More
-    <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"
-      ><path d="M6 9l6 6 6-6" /></svg
-    >
+    {#if button}
+      {@render button()}
+    {:else}
+      More
+      <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"
+        ><path d="M6 9l6 6 6-6" /></svg
+      >
+    {/if}
   </button>
   {#if open}
     <div
@@ -109,7 +130,7 @@
       id="{uid}-menu"
       role="menu"
       tabindex="-1"
-      aria-label="More for {label}"
+      aria-label={name}
       class="absolute right-0 z-30 mt-1 flex min-w-48 flex-col rounded-md border border-line bg-surface-raised p-1 shadow-lg"
       onkeydown={onmenukey}
     >

@@ -65,6 +65,27 @@ describe('parseRoute', () => {
   })
 })
 
+describe('help routes', () => {
+  it('maps /help and its topics', () => {
+    expect(parseRoute('/help')).toEqual({ name: 'help', topic: null })
+    expect(parseRoute('/help/')).toEqual({ name: 'help', topic: null })
+    expect(parseRoute('/help/getting-started')).toEqual({ name: 'help', topic: 'getting-started' })
+    expect(parseRoute('/help/troubleshooting')).toEqual({ name: 'help', topic: 'troubleshooting' })
+  })
+
+  it('rejects unknown topics and deeper paths', () => {
+    for (const path of ['/help/nope', '/help/about', '/help/logs/x', '/help/%E0', '/helps']) {
+      expect(parseRoute(path)).toEqual({ name: 'not_found', path })
+    }
+  })
+
+  it('round-trips through routeHref', () => {
+    for (const topic of [null, 'reload', 'shortcuts'] as const) {
+      expect(parseRoute(routeHref({ name: 'help', topic }))).toEqual({ name: 'help', topic })
+    }
+  })
+})
+
 describe('log split view routes', () => {
   it('maps /logs and up to four project/instance pairs', () => {
     expect(parseRoute('/logs')).toEqual({ name: 'logs', panes: [] })

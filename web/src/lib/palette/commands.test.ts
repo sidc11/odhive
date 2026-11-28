@@ -14,6 +14,20 @@ const READY: ProjectsState = {
   ],
 }
 
+/** The help entries, always last. */
+const HELP = [
+  'help',
+  'help:getting-started',
+  'help:start-stop',
+  'help:update-module',
+  'help:reload',
+  'help:databases',
+  'help:logs',
+  'help:settings',
+  'help:troubleshooting',
+  'shortcuts',
+]
+
 function deps() {
   return { navigate: vi.fn(), act: vi.fn(), settings: vi.fn(), shortcuts: vi.fn() }
 }
@@ -21,9 +35,22 @@ function deps() {
 const ids = (commands: { id: string }[]): string[] => commands.map((command) => command.id)
 
 describe('buildCommands', () => {
-  it('always offers the pages, the wizard and the shortcuts list', () => {
+  it('always offers the pages, the wizard and the help', () => {
     const commands = buildCommands({ status: 'loading' }, deps())
-    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project', 'shortcuts'])
+    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project', ...HELP])
+  })
+
+  it('opens Help and its topics', () => {
+    const d = deps()
+    const commands = buildCommands({ status: 'loading' }, d)
+    expect(search(commands, 'faq')[0]?.command.id).toBe('help')
+    expect(search(commands, 'snapshot')[0]?.command.id).toBe('help:databases')
+    const reload = commands.find((command) => command.id === 'help:reload')
+    expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
+    reload?.run()
+    expect(d.navigate).toHaveBeenCalledWith('/help/reload')
+    commands.find((command) => command.id === 'help')?.run()
+    expect(d.navigate).toHaveBeenLastCalledWith('/help')
   })
 
   it('opens the keyboard shortcuts', () => {
@@ -65,7 +92,7 @@ describe('buildCommands', () => {
       'databases:crm',
       'logs:crm/main',
       'settings:crm/main',
-      'shortcuts',
+      ...HELP,
     ])
     const main = commands.find((command) => command.id === 'instance:shop/main')
     expect(main).toMatchObject({ group: 'Instances', title: 'shop/main', state: 'running', hint: 'Database db_main' })
@@ -178,7 +205,7 @@ describe('search', () => {
   })
 
   it('finds commands by keyword and hint, below title matches', () => {
-    expect(search(commands, 'postgres').map((match) => match.command.id)).toEqual(['page-environment'])
+    expect(search(commands, 'postgres').map((match) => match.command.id)).toEqual(['page-environment', 'help:troubleshooting'])
     const create = search(commands, 'wizard')
     expect(create[0]?.command.id).toBe('new-project')
     expect(create[0]?.positions).toEqual([])

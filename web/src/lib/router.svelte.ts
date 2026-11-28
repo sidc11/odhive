@@ -1,5 +1,6 @@
 // Client-side routes on the History API. The server answers every path
 // without a file extension with the app shell, so deep links reload fine.
+import { isHelpTopicId, type HelpTopicId } from './help/topics'
 
 export type Route =
   | { name: 'dashboard' }
@@ -10,6 +11,8 @@ export type Route =
   | { name: 'config'; project: string }
   | { name: 'databases'; project: string }
   | { name: 'logs'; panes: LogPane[] }
+  /** `topic: null` = the list of help topics. */
+  | { name: 'help'; topic: HelpTopicId | null }
   | { name: 'not_found'; path: string }
 
 /** One log of the split view. */
@@ -37,6 +40,11 @@ export function parseRoute(path: string): Route {
   // Not below /projects/: "new" is a valid project name.
   if (parts.length === 1 && parts[0] === 'new') return { name: 'new_project' }
   if (parts.length === 1 && parts[0] === 'environment') return { name: 'environment' }
+  if (parts[0] === 'help') {
+    if (parts.length === 1) return { name: 'help', topic: null }
+    const topic = parts.length === 2 ? segment(parts[1] ?? '') : null
+    return topic !== null && isHelpTopicId(topic) ? { name: 'help', topic } : notFound
+  }
   // /logs/<project>/<instance>/<project>/<instance>…
   if (parts[0] === 'logs') {
     const rest = parts.slice(1).map(segment)
@@ -81,6 +89,8 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
       return `/projects/${encodeURIComponent(route.project)}/config`
     case 'databases':
       return `/projects/${encodeURIComponent(route.project)}/databases`
+    case 'help':
+      return route.topic === null ? '/help' : `/help/${route.topic}`
     case 'logs':
       return ['/logs', ...route.panes.flatMap((pane) => [pane.project, pane.instance].map(encodeURIComponent))].join(
         '/',
