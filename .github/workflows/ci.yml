@@ -98,6 +98,53 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo package -p odhive-server --locked --allow-dirty --list | grep -q '^web-dist/index.html$'
 
+  desktop:
+    name: Desktop app (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # 22.04: the oldest WebKitGTK 4.1 the .deb is built against.
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: crates/odhive-desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: WebKitGTK and friends
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: crates/odhive-desktop
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest,cargo-deny,cargo-audit
+      - name: fmt
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
+      - name: clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: test
+        run: cargo nextest run --locked
+      - name: cargo-deny
+        if: runner.os == 'Linux'
+        run: cargo deny --config deny.toml check all
+      # Ignored, all in Tauri's GTK3 stack with no fixed Tauri v2 release:
+      # 2024-0429 glib VariantStrIter (not used), 2024-0370 proc-macro-error
+      # (build-time macro), 2026-0543 chrono (unmaintained).
+      - name: cargo-audit
+        if: runner.os == 'Linux'
+        run: cargo audit --deny warnings --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2024-0370 --ignore RUSTSEC-2026-0543
+
   e2e:
     name: E2E (Playwright)
     needs: frontend

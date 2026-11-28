@@ -16,6 +16,14 @@ updates:
       cargo-fuzz:
         patterns: ["*"]
         update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directory: /crates/odhive-desktop
+    schedule:
+      interval: weekly
+    groups:
+      cargo-desktop:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: npm
     directory: /web
     schedule:

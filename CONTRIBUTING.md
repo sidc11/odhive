@@ -65,6 +65,23 @@ them; a test and a CI step fail when they are out of date:
 pnpm --dir web api:gen
 ```
 
+Desktop app (`crates/odhive-desktop`, Tauri v2) is its own Cargo workspace
+with its own lock file and `deny.toml`. On Linux it needs the WebKitGTK 4.1
+development packages (Debian/Ubuntu: `libwebkit2gtk-4.1-dev librsvg2-dev
+libayatana-appindicator3-dev`). It starts the service with the `odhive`
+binary next to it; in development point it at your build:
+
+```sh
+cd crates/odhive-desktop
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run
+cargo deny --config deny.toml check all
+cargo build -p odhive --manifest-path ../../Cargo.toml
+ODHIVE_BIN=$PWD/../../target/debug/odhive cargo run
+```
+
+Its window may only ever get the Tauri permissions listed in
+`tests/capabilities.rs` (never shell, file system or process plugins).
+
 Fuzzing (optional locally, runs in CI; needs nightly and `cargo install cargo-fuzz`):
 
 ```sh
