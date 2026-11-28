@@ -26,3 +26,32 @@ test('Ctrl+K palette starts and stops an instance', async ({ page, signIn }) => 
     await expect(shop).toHaveAttribute('data-state', state, { timeout: 30_000 })
   }
 })
+
+test('"?" and the palette show the keyboard shortcuts', async ({ page, signIn }) => {
+  await signIn()
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+
+  await page.keyboard.press('?')
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Logs' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+
+  // Typed into a field, "?" stays text.
+  await page.keyboard.press('Control+K')
+  const search = page.getByRole('combobox', { name: 'Search commands' })
+  await search.pressSequentially('keyboard?')
+  await expect(search).toHaveValue('keyboard?')
+  await expect(dialog).toBeHidden()
+  await search.fill('keyboard shortcuts')
+  await search.press('Enter')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Close dialog' }).click()
+
+  // The top bar button opens it and gets focus back.
+  const button = page.getByRole('button', { name: 'Keyboard shortcuts' })
+  await button.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(button).toBeFocused()
+})

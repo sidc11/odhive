@@ -1,7 +1,7 @@
 <script lang="ts">
   import { shortcutLabel } from '../palette/palette.svelte'
   import { routeHref, router, type Route } from '../router.svelte'
-  import { connection, palette } from '../stores'
+  import { connection, palette, shortcuts } from '../stores'
   import ConnectionStatus from './ConnectionStatus.svelte'
   import ThemeToggle from './ThemeToggle.svelte'
 
@@ -96,6 +96,20 @@
     <!-- The name includes the visible shortcut (WCAG 2.5.3, label in name). -->
     <span class="sr-only">Command palette</span>
     <kbd class="hidden font-sans text-xs sm:inline">{shortcut}</kbd>
+  </button>
+  <!-- Keys need a keyboard: hidden at phone width (the palette has it too). -->
+  <button
+    type="button"
+    class="hidden size-9 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg sm:inline-flex"
+    aria-haspopup="dialog"
+    aria-keyshortcuts="?"
+    aria-label="Keyboard shortcuts"
+    title="Keyboard shortcuts (?)"
+    onclick={() => shortcuts.show()}
+  >
+    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+      ><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg
+    >
   </button>
   <ThemeToggle />
 </header>

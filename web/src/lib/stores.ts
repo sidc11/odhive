@@ -12,6 +12,7 @@ import { PaletteStore } from './palette/palette.svelte'
 import { ProjectsStore } from './projects.svelte'
 import { router } from './router.svelte'
 import { SettingsDrawerStore } from './settings/settings.svelte'
+import { ShortcutsStore } from './shortcuts/shortcuts.svelte'
 import { ToastStore } from './toasts.svelte'
 import { UpdateDialogStore } from './update/update.svelte'
 import { UsageStore } from './usage.svelte'
@@ -30,6 +31,7 @@ export const environment = new EnvironmentStore(api)
 export const palette = new PaletteStore()
 export const settingsDrawer = new SettingsDrawerStore()
 export const updateDialog = new UpdateDialogStore()
+export const shortcuts = new ShortcutsStore()
 
 /** Wait after a stale event before asking for a snapshot (events come in bursts). */
 export const RESYNC_DELAY_MS = 200
