@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from './Skeleton.svelte'
   import { worstStatus } from '../environment.svelte'
   import { environment, projects } from '../stores'
   import { routeHref, router } from '../router.svelte'
@@ -77,7 +78,7 @@
       </div>
 
       {#if projects.state.status === 'loading'}
-        <p class="px-2 text-sm text-fg-muted">Loading…</p>
+        <Skeleton label="Loading projects…" count={2} class="px-2 py-1" />
       {:else if projects.state.status === 'error'}
         <p class="px-2 text-sm text-state-crashed" role="alert">{projects.state.message}</p>
       {:else if projects.state.projects.length === 0}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import { onDestroy, tick } from 'svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
@@ -133,7 +134,7 @@
 </div>
 
 {#if form.status === 'loading'}
-  <p class="mt-6 text-sm text-fg-muted">Loading options…</p>
+  <Skeleton label="Loading options…" count={8} class="mt-6 max-w-2xl" />
 {:else if form.status === 'error'}
   <div class="mt-6 flex flex-col items-start gap-3">
     <p class="text-sm text-state-crashed" role="alert">{form.loadError}</p>
