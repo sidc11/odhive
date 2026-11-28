@@ -106,7 +106,9 @@ describe('DatabasesPage', () => {
       advancedStore(),
     )
     await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Back up now' }))
-    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('alert')).toHaveTextContent("Couldn't back up: PostgreSQL is down"))
+    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('alert')).toHaveTextContent("Couldn't back up: PostgreSQL isn't running, or OdHive can't sign in to it."))
+    expect(within(row('shop_main')).getByRole('link', { name: 'Check this machine' })).toHaveAttribute('href', '/environment')
+    expect(within(row('shop_main')).getByText('Details')).toBeInTheDocument()
     expect(within(row('shop_main')).getByRole('button', { name: 'Back up now' })).toBeEnabled()
 
     await fireEvent.click(within(row('shop_test')).getByRole('button', { name: 'Back up now' }))
@@ -121,7 +123,7 @@ describe('DatabasesPage', () => {
         },
       ],
     })
-    await vi.waitFor(() => expect(within(row('shop_test')).getByRole('alert')).toHaveTextContent('The backup failed.'))
+    await vi.waitFor(() => expect(within(row('shop_test')).getByRole('alert')).toHaveTextContent("Couldn't back up: pg_dump: no space left"))
     await fireEvent.click(within(row('shop_test')).getByRole('button', { name: 'See why' }))
     expect(within(dialog()).getByTestId('job-outcome')).toHaveTextContent('pg_dump: no space left')
   })

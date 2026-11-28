@@ -21,6 +21,16 @@ describe('Toaster', () => {
     expect(screen.getByText('Using 8070.')).toBeInTheDocument()
   })
 
+  it('folds the raw message behind Details', async () => {
+    const toasts = new ToastStore()
+    render(Toaster, { toasts })
+    toasts.push({ kind: 'error', title: 'Could not start shop/main', body: 'Plain words.', details: 'raw text' })
+    await tick()
+    const details = screen.getByText('Details').closest('details')
+    expect(details).not.toHaveAttribute('open')
+    expect(details).toHaveTextContent('raw text')
+  })
+
   it('dismisses with the close button', async () => {
     const toasts = new ToastStore()
     render(Toaster, { toasts })

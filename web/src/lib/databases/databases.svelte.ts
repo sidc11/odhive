@@ -2,6 +2,7 @@
 // snapshots, the dialog open on it and the job it started.
 import type { Backup, Database, DatabaseList, Job, Snapshot } from '../api'
 import { ApiRequestError, type ApiClient, type UploadProgress } from '../api/client'
+import type { Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
 import { projectDatabaseJobs } from './progress'
 
@@ -42,9 +43,9 @@ export type Dialog =
   | { kind: 'job'; id: number }
 
 /** A one-click backup of a database: on its way, its job, or why it was refused. */
-export type QuickBackup = { status: 'sending' } | { status: 'job'; id: number } | { status: 'refused'; message: string }
+export type QuickBackup = { status: 'sending' } | { status: 'job'; id: number } | { status: 'refused'; message: string; failure: Failure }
 
-type Loaded<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'error'; message: string }
+type Loaded<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'error'; message: string; failure: Failure }
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -126,7 +127,7 @@ export class DatabasesStore {
       try {
         return { status: 'ready', value: await promise }
       } catch (error) {
-        return { status: 'error', message: message(error) }
+        return { status: 'error', message: message(error), failure: error instanceof Error ? error : String(error) }
       }
     }
     const [databases, backups, snapshots] = await Promise.all([
@@ -257,7 +258,7 @@ export class DatabasesStore {
       this.quickBackups = { ...this.quickBackups, [database]: { status: 'job', id: job.id } }
       return true
     } catch (error) {
-      this.quickBackups = { ...this.quickBackups, [database]: { status: 'refused', message: message(error) } }
+      this.quickBackups = { ...this.quickBackups, [database]: { status: 'refused', message: message(error), failure: error instanceof Error ? error : String(error) } }
       return false
     }
   }

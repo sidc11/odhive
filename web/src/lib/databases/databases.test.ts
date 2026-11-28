@@ -39,7 +39,7 @@ describe('DatabasesStore', () => {
     await store.load()
     expect(store.databases).toMatchObject({ status: 'ready', value: { databases: [{ name: 'shop_main' }] } })
     expect(store.backups).toMatchObject({ status: 'ready' })
-    expect(store.snapshots).toEqual({ status: 'error', message: 'down' })
+    expect(store.snapshots).toMatchObject({ status: 'error', message: 'down' })
     expect(store.find('shop_main')?.name).toBe('shop_main')
   })
 
@@ -169,6 +169,6 @@ describe('DatabasesStore', () => {
   it('keeps the reason a one-click backup was refused', async () => {
     const { store } = setup({ 'POST /projects/shop/databases/shop_main/backup': [409, { error: 'busy', message: 'A job works on it' }] })
     expect(await store.backupNow('shop_main')).toBe(false)
-    expect(store.quickBackups.shop_main).toEqual({ status: 'refused', message: 'A job works on it' })
+    expect(store.quickBackups.shop_main).toMatchObject({ status: 'refused', message: 'A job works on it' })
   })
 })

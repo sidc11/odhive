@@ -1,0 +1,192 @@
+// Known problems in plain words. Every refusal or failure the UI shows goes
+// through `explain`: a sentence a person would say, what to do about it (a
+// fix button, or exact steps), and the raw message for "Details".
+import { ApiRequestError, UNREACHABLE } from '../api/client'
+
+/** Something the UI can do to fix the problem. */
+export type Fix =
+  /** Go to a page (e.g. This machine). */
+  | { kind: 'link'; label: string; href: string }
+  /** Set up (or rebuild) the project's Python. */
+  | { kind: 'setup'; label: string; project: string; recreate: boolean }
+  /** Pick another name in the form that was refused. */
+  | { kind: 'rename'; label: string }
+
+/** A problem explained. */
+export interface Friendly {
+  /** Which known problem this is; `null` = not recognised. */
+  problem: Problem | null
+  /** What went wrong, as a sentence. */
+  sentence: string
+  /** What to do, in order; commands stay exact (shown in monospace). */
+  steps: Step[]
+  fix: Fix | null
+  /** The raw message, shown behind "Details"; `null` when it adds nothing. */
+  details: string | null
+}
+
+export interface Step {
+  text: string
+  /** A command to copy (OdHive never runs it). */
+  command?: string
+}
+
+export type Problem =
+  | 'unreachable'
+  | 'postgres_down'
+  | 'postgres_tools_missing'
+  | 'port_taken'
+  | 'python_missing'
+  | 'python_broken'
+  | 'python_package_missing'
+  | 'system_library_missing'
+  | 'name_taken'
+  | 'database_in_use'
+  | 'source_missing'
+  | 'git_missing'
+
+/** What the refused request was about, for fixes that need it. */
+export interface Context {
+  project?: string
+}
+
+/** Something that failed: an API refusal, a job's `{error, message}`, or any error. */
+export type Failure = ApiRequestError | { error: string; message: string } | Error | string
+
+export const MACHINE_HREF = '/environment'
+const checkMachine: Fix = { kind: 'link', label: 'Check this machine', href: MACHINE_HREF }
+
+function parts(failure: Failure): { code: string | null; message: string } {
+  if (failure instanceof ApiRequestError) return { code: failure.code, message: failure.message }
+  if (failure instanceof Error) return { code: null, message: failure.message }
+  if (typeof failure === 'string') return { code: null, message: failure }
+  return { code: failure.error, message: failure.message }
+}
+
+/** `hint: <library>; install with: <command>` from a failed package install. */
+const HINT = /^hint: (.+?)(?:; install with: (.+))?$/m
+/** Python's own words for a missing package. */
+const NO_MODULE = /No module named '([\w.]+)'/
+/** `no free port in range 8069..=8169`. */
+const PORT_RANGE = /port in range (\d+)\.\.=(\d+)/
+
+function known(problem: Problem, sentence: string, message: string, steps: Step[] = [], fix: Fix | null = null): Friendly {
+  return { problem, sentence, steps, fix, details: message.trim() === '' ? null : message }
+}
+
+/** Explains `failure` in plain words. */
+export function explain(failure: Failure, context: Context = {}): Friendly {
+  const { code, message } = parts(failure)
+  const project = context.project
+  switch (code) {
+    case UNREACHABLE:
+      return known('unreachable', "OdHive isn't answering. It may have stopped.", message, [
+        { text: 'Start it again in a terminal, then reload this page:', command: 'odhive' },
+      ])
+    case 'postgres_unavailable':
+      return known(
+        'postgres_down',
+        "PostgreSQL isn't running, or OdHive can't sign in to it.",
+        message,
+        [{ text: 'Start PostgreSQL, then try again. This machine shows how.' }],
+        checkMachine,
+      )
+    case 'pg_tools_missing':
+      return known(
+        'postgres_tools_missing',
+        "PostgreSQL's command-line tools aren't installed.",
+        message,
+        [{ text: 'Install the PostgreSQL client package, then try again.' }],
+        checkMachine,
+      )
+    case 'ports_unavailable': {
+      const range = PORT_RANGE.exec(message)
+      const ports = range ? `Ports ${range[1]}–${range[2]} are` : 'All the ports OdHive tries are'
+      return known('port_taken', `${ports} in use, so Odoo has nowhere to listen.`, message, [
+        { text: 'Stop an Odoo server you don’t need, or close the program using those ports, then start again.' },
+      ])
+    }
+    case 'no_venv':
+      return known(
+        'python_missing',
+        "This project's Python isn't set up yet.",
+        message,
+        [],
+        project ? { kind: 'setup', label: 'Set up Python', project, recreate: false } : null,
+      )
+    case 'broken_venv':
+      return known(
+        'python_broken',
+        "This project's Python is broken.",
+        message,
+        [],
+        project ? { kind: 'setup', label: 'Set up Python again', project, recreate: true } : null,
+      )
+    case 'database_exists':
+    case 'filestore_exists':
+    case 'snapshot_exists':
+    case 'backup_exists':
+    case 'exists': {
+      const what =
+        code === 'snapshot_exists'
+          ? 'A restore point'
+          : code === 'backup_exists'
+            ? 'A backup'
+            : code === 'filestore_exists'
+              ? 'Attachments of an old database'
+              : code === 'database_exists'
+                ? 'A database'
+                : 'Something'
+      return known(
+        'name_taken',
+        `${what} with that name already exists.`,
+        message,
+        [{ text: 'Choose another name.' }],
+        { kind: 'rename', label: 'Choose another name' },
+      )
+    }
+    case 'database_in_use':
+      return known('database_in_use', 'An Odoo server is using this database right now.', message, [
+        { text: 'Stop the Odoo servers that use it, then try again.' },
+      ])
+    case 'source_missing':
+      return known('source_missing', "The Odoo source folder of this project can't be found.", message, [
+        { text: 'Put the folder back where it was, or point the project at another Odoo source.' },
+      ])
+    case 'git_missing':
+      return known('git_missing', "Git isn't installed. OdHive needs it to download Odoo.", message, [], checkMachine)
+    default:
+      break
+  }
+  // No code (a job's output, a crash): recognise the message itself.
+  const hint = HINT.exec(message)
+  if (hint?.[1]) {
+    return known(
+      'system_library_missing',
+      `A system library is missing: ${hint[1]}.`,
+      message,
+      hint[2]
+        ? [{ text: 'Install it, then try again:', command: hint[2] }]
+        : [{ text: 'Install it with your system’s package manager, then try again.' }],
+      checkMachine,
+    )
+  }
+  const module = NO_MODULE.exec(message)
+  if (module?.[1]) {
+    return known('python_package_missing', `The Python package for “${module[1]}” is missing.`, message, [
+      {
+        text: 'Install it into the project’s Python, or set “When a Python package is missing” in the Odoo server’s Settings.',
+      },
+    ])
+  }
+  if (/^PostgreSQL: /.test(message) || /could not connect to server|Connection refused.*5432/.test(message)) {
+    return explain({ error: 'postgres_unavailable', message }, context)
+  }
+  return { problem: null, sentence: message, steps: [], fix: null, details: null }
+}
+
+/** The sentence and steps as plain text (toast bodies, copy). */
+export function summary(friendly: Friendly): string {
+  const steps = friendly.steps.map((step) => (step.command ? `${step.text}\n${step.command}` : step.text))
+  return [friendly.sentence, ...steps].join('\n')
+}

@@ -3,12 +3,14 @@
 import { InstanceActions } from './actions.svelte'
 import { ApiClient } from './api/client'
 import { EnvironmentStore } from './environment.svelte'
+import { FixRunner } from './errors/fixes.svelte'
 import { JobsStore } from './jobs.svelte'
 import { LiveConnection } from './live.svelte'
 import { StreamPool } from './logs/pool'
 import { Notifier } from './notices'
 import { PaletteStore } from './palette/palette.svelte'
 import { ProjectsStore } from './projects.svelte'
+import { router } from './router.svelte'
 import { SettingsDrawerStore } from './settings/settings.svelte'
 import { ToastStore } from './toasts.svelte'
 import { UpdateDialogStore } from './update/update.svelte'
@@ -22,7 +24,8 @@ export const connection = new LiveConnection()
 /** Live logs, one stream per instance shared by every view of it. */
 export const logStreams = new StreamPool(connection)
 export const usage = new UsageStore(api)
-export const actions = new InstanceActions(api, projects, toasts)
+export const fixes = new FixRunner(api, jobs, toasts, (href) => router.navigate(href))
+export const actions = new InstanceActions(api, projects, toasts, fixes)
 export const environment = new EnvironmentStore(api)
 export const palette = new PaletteStore()
 export const settingsDrawer = new SettingsDrawerStore()

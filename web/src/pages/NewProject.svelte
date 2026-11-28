@@ -3,6 +3,7 @@
   import { blockers, CHECK_LABELS, type EnvironmentStore } from '../lib/environment.svelte'
   import { routeHref, router } from '../lib/router.svelte'
   import { api, environment as defaultEnvironment, jobs, projects } from '../lib/stores'
+  import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import SetupProgress from '../lib/wizard/SetupProgress.svelte'
   import { cloneSummary } from '../lib/wizard/progress'
   import { CLONE_VERSIONS, isAdvancedError, nameProblem, ProjectWizard, STEP_LABELS, STEPS } from '../lib/wizard/wizard.svelte'
@@ -483,7 +484,7 @@
         {/if}
       </div>
       {#if phase.name === 'setup_failed'}
-        <p class="mt-4 text-sm break-words text-state-crashed" role="alert">{phase.message}</p>
+        <FriendlyError failure={phase.failure} project={phase.project.name} class="mt-4" />
       {/if}
       <div class="mt-6 flex flex-wrap gap-2 border-t border-line pt-4">
         {#if phase.name === 'setting_up'}

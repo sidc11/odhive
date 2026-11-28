@@ -448,7 +448,7 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
     await expect(toggle).not.toBeChecked()
     await toggle.check()
     await drawer.getByRole('button', { name: 'Save' }).click()
-    await expect(drawer.getByText(/^Saved/)).toBeVisible()
+    await expect(drawer.getByText(/^Saved\./)).toBeVisible()
     const after = (await (await client.get(SETTINGS)).json()) as { settings: { sql_log: boolean } }
     expect(after.settings.sql_log).toBe(true)
     for (const scheme of ['light', 'dark'] as const) {
