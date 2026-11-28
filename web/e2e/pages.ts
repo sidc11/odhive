@@ -1,0 +1,51 @@
+import { expect, type Page } from '@playwright/test'
+
+/** Every page of the UI, with what shows once it has loaded. */
+export interface AppPage {
+  name: string
+  path: string
+  heading: string
+  /** Waits until the page has its content (not a loading line). */
+  ready?: (page: Page) => Promise<void>
+}
+
+export const appPages: AppPage[] = [
+  { name: 'dashboard', path: '/', heading: 'Dashboard' },
+  { name: 'wizard', path: '/new', heading: 'New project' },
+  {
+    name: 'this machine',
+    path: '/environment',
+    heading: 'This machine',
+    ready: async (page) => {
+      await expect(page.getByText(/^Checking/)).toHaveCount(0)
+    },
+  },
+  { name: 'project page', path: '/projects/shop', heading: 'shop' },
+  { name: 'Odoo server page', path: '/projects/shop/instances/main', heading: 'shop — Odoo' },
+  {
+    name: 'Odoo settings',
+    path: '/projects/shop/config',
+    heading: 'Odoo settings',
+    ready: async (page) => {
+      await expect(page.getByText('Loading options…')).toHaveCount(0)
+    },
+  },
+  {
+    name: 'databases',
+    path: '/projects/shop/databases',
+    heading: 'Databases',
+    ready: async (page) => {
+      await expect(page.getByText('Loading databases…')).toHaveCount(0)
+    },
+  },
+  { name: 'logs', path: '/logs', heading: 'Logs' },
+  { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
+  { name: 'not found', path: '/no/such/page/here', heading: 'Page not found' },
+]
+
+/** Opens `target` and waits for its heading and content. */
+export async function openPage(page: Page, target: AppPage) {
+  await page.goto(target.path)
+  await expect(page.getByRole('heading', { level: 1, name: target.heading, exact: true })).toBeVisible()
+  await target.ready?.(page)
+}

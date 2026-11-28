@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import LogPanel from '../lib/logs/LogPanel.svelte'
   import { gridClass, keyedPanes, paneClass, withoutPane, withPane } from '../lib/logs/split'
   import { MAX_PANES, routeHref, router, type LogPane } from '../lib/router.svelte'
@@ -37,7 +38,7 @@
 <!-- From lg the logs share the viewport below the top bar (20rem rows at least); below, they stack. -->
 <div class="flex flex-col lg:min-h-[calc(100dvh-8.5rem)]">
   <div class="flex flex-wrap items-center gap-3">
-    <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold">Logs</h1>
+    <h1 class="flex-1 text-2xl font-semibold">Logs</h1>
     <form class="flex flex-wrap items-center gap-2" onsubmit={add}>
       <label for="add-log" class="sr-only">Odoo server to add</label>
       <select
@@ -127,7 +128,7 @@
           {:else if projects.state.status === 'ready'}
             <p class="text-sm text-fg-muted">No Odoo server “{pane.instance}” in project “{pane.project}”.</p>
           {:else}
-            <p class="text-sm text-fg-muted">Loading…</p>
+            <Skeleton label="Loading…" count={2} />
           {/if}
         </section>
       {/each}

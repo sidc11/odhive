@@ -25,6 +25,13 @@ const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${nam
 const dialog = () => screen.getByRole('dialog')
 
 describe('DatabasesPage', () => {
+  it('shows placeholder rows until the databases arrive', async () => {
+    renderPage()
+    expect(screen.getByTestId('skeleton')).toHaveTextContent('Loading databases…')
+    await vi.waitFor(() => row('shop_main'))
+    expect(screen.queryByTestId('skeleton')).toBeNull()
+  })
+
   it('keeps troubleshooting tools and backup options behind the Advanced switch', async () => {
     const advanced = advancedStore()
     const { calls } = renderPage(

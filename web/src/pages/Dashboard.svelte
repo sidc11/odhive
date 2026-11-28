@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import ProjectCard from '../lib/dashboard/ProjectCard.svelte'
@@ -64,7 +65,7 @@
     </div>
   {:else}
     <div class="mt-2 flex flex-wrap items-center gap-2">
-      <p class="flex-1 text-sm text-fg-muted">
+      <p class="min-w-56 flex-1 text-sm text-fg-muted">
         {totals.projects}
         {totals.projects === 1 ? 'project' : 'projects'} · {totals.up} of {totals.instances}
         {totals.instances === 1 ? 'Odoo server' : 'Odoo servers'} running
@@ -94,4 +95,8 @@
       {/each}
     </ul>
   {/if}
+{:else if projects.state.status === 'loading'}
+  <Skeleton label="Loading projects…" shape="cards" count={2} class="mt-4" />
+{:else if projects.state.status === 'error'}
+  <p class="mt-4 text-sm text-state-crashed">{projects.state.message}</p>
 {/if}

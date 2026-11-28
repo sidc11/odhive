@@ -38,7 +38,7 @@
 >
   <header class="flex flex-wrap items-start gap-x-3 gap-y-1">
     <div class="min-w-0 flex-1">
-      <h2 id={headingId} class="flex flex-wrap items-baseline gap-x-2 font-semibold">
+      <h2 id={headingId} class="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
         <span>{CHECK_LABELS[check.id]}</span>
         {#if check.version}
           <span class="text-sm font-normal text-fg-muted tabular-nums">{check.version}</span>
@@ -72,7 +72,7 @@
           {#each check.fix.commands as command, i (i)}
             <li class="flex items-stretch gap-2">
               <code
-                class="min-w-0 flex-1 overflow-x-auto rounded border border-line bg-surface-sunken px-2 py-1.5 font-mono text-xs whitespace-pre"
+                class="min-w-0 flex-1 rounded border border-line bg-surface-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap"
                 >{command}</code
               >
               <button

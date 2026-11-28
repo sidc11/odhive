@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
   import LogPanel from '../lib/logs/LogPanel.svelte'
@@ -18,7 +19,7 @@
 <!-- The page fills the viewport below the top bar; the log takes the rest. -->
 <div class="flex h-[calc(100dvh-7rem)] min-h-96 flex-col md:h-[calc(100dvh-8.5rem)]">
   <div class="flex flex-wrap items-center gap-3">
-    <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold" title="Instance {instance}">{title}</h1>
+    <h1 class="min-w-48 flex-1 truncate text-2xl font-semibold" title="Instance {instance}">{title}</h1>
     {#if view}
       <a
         href={routeHref({ name: 'logs', panes: [{ project, instance }] })}
@@ -53,5 +54,7 @@
     </div>
   {:else if projects.state.status === 'ready'}
     <p class="mt-2 text-sm text-fg-muted">No Odoo server “{instance}” in project “{project}”.</p>
+  {:else if projects.state.status === 'loading'}
+    <Skeleton label="Loading the Odoo server…" count={2} class="mt-3" />
   {/if}
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import { DatabasesStore, type DatabasesApi, type Dialog } from '../lib/databases/databases.svelte'
@@ -95,7 +96,7 @@
 {/if}
 
 {#if store.databases.status === 'loading'}
-  <p class="mt-6 text-sm text-fg-muted">Loading databases…</p>
+  <Skeleton label="Loading databases…" shape="rows" class="mt-6" />
 {:else if store.databases.status === 'error'}
   <div class="mt-6 flex flex-col items-start gap-3">
     <FriendlyError failure={store.databases.failure} project={store.project} />

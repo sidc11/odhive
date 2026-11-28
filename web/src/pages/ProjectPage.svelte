@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
   import { actions, api, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
@@ -65,4 +66,6 @@
   <DebugBundle project={name} instances={project.instances.map((instance) => instance.id)} {api} />
 {:else if projects.state.status === 'ready'}
   <p class="mt-2 text-sm text-fg-muted">No project named “{name}”.</p>
+{:else if projects.state.status === 'loading'}
+  <Skeleton label="Loading the project…" shape="cards" count={1} class="mt-4" />
 {/if}

@@ -1,20 +1,14 @@
 import { expect, test } from './fixtures'
+import { appPages, openPage } from './pages'
 
 const widths = [360, 768, 1440]
-const pages = [
-  { path: '/', heading: 'Dashboard' },
-  { path: '/new', heading: 'New project' },
-  { path: '/environment', heading: 'This machine' },
-  { path: '/projects/shop/instances/main', heading: 'shop — Odoo' },
-]
 
 for (const width of widths) {
   test(`pages fit ${width}px without sideways scrolling`, async ({ page, signIn }) => {
     await page.setViewportSize({ width, height: 800 })
     await signIn()
-    for (const target of pages) {
-      await page.goto(target.path)
-      await expect(page.getByRole('heading', { level: 1, name: target.heading })).toBeVisible()
+    for (const target of appPages) {
+      await openPage(page, target)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow, `${target.path} at ${width}px`).toBeLessThanOrEqual(0)
     }

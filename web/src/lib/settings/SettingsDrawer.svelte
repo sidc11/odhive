@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Skeleton from '../shell/Skeleton.svelte'
   import { tick } from 'svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
   import AdvancedToggle from '../advanced/AdvancedToggle.svelte'
@@ -162,7 +163,7 @@
       </header>
 
       {#if !form || form.status === 'loading'}
-        <p class="p-4 text-sm text-fg-muted">Loading settings…</p>
+        <Skeleton label="Loading settings…" count={6} class="p-4" />
       {:else if form.status === 'error'}
         <div class="flex flex-col items-start gap-3 p-4">
           <p class="text-sm text-state-crashed" role="alert">{form.loadError}</p>
