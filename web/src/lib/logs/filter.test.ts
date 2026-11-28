@@ -14,6 +14,9 @@ import {
 import type { LogRow } from './rows'
 import { marked, record } from './test-fixtures'
 
+/** The row as merged in from the PostgreSQL log. */
+const fromPostgres = (row: LogRow): LogRow => (row.kind === 'entry' ? { ...row, origin: 'postgres' } : row)
+
 function entry(id: number, extra: Parameters<typeof record>[2] = {}, message = `entry ${id}`): LogRow {
   return { id, kind: 'entry', record: record(id, message, extra), lines: 1 }
 }
@@ -63,6 +66,18 @@ describe('source filter', () => {
     expect(onlySql(sql(1))).toBe(true)
     expect(onlySql(entry(2))).toBe(false)
     expect(onlySql({ id: 3, kind: 'gap', skipped: 3, lines: 1 })).toBe(true)
+  })
+
+  it('puts merged-in PostgreSQL rows in their own source, levels and loggers apply', () => {
+    const pg: LogRow = fromPostgres(entry(1, { level: 'warning', logger: 'postgresql' }))
+    const sqlLike: LogRow = fromPostgres(entry(2, { level: 'debug', logger: 'odoo.sql_db' }))
+    expect(sourceOf(pg.kind === 'entry' ? pg.record : record(0), 'postgres')).toBe('postgres')
+    expect(rowFilter(ALL, NONE, new Set<SourceChip>(['odoo', 'sql']))(pg)).toBe(false)
+    expect(rowFilter(ALL, NONE, new Set<SourceChip>(['odoo', 'sql']))(sqlLike)).toBe(false)
+    expect(rowFilter(ALL, NONE, new Set<SourceChip>(['postgres']))(pg)).toBe(true)
+    expect(rowFilter(ALL, NONE, new Set<SourceChip>(['postgres']))(entry(3))).toBe(false)
+    expect(rowFilter(new Set<LevelChip>(['error']), NONE)(pg)).toBe(false)
+    expect(rowFilter(ALL, parseLoggers('-postgresql'))(pg)).toBe(false)
   })
 
   it('shows SQL queries whatever the level chips; the logger filter still applies', () => {

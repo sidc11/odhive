@@ -6,9 +6,9 @@
     compileSearch,
     LEVEL_CHIPS,
     parseLoggers,
+    DEFAULT_SOURCES,
     rowFilter,
     rowMatcher,
-    SOURCE_CHIPS,
     type LevelChip,
     type SourceChip,
   } from './filter'
@@ -24,12 +24,21 @@
     source,
     onopen,
     showSources = true,
+    sourceChips = DEFAULT_SOURCES,
+    sources = $bindable(new Set<SourceChip>(DEFAULT_SOURCES)),
+    notice = null,
     idle = 'No log yet. Entries appear here when the instance runs in OdHive.',
   }: {
     stream: LogFeed
     label: string
-    /** Show the Odoo/SQL source chips. */
+    /** Show the source chips. */
     showSources?: boolean
+    /** Source chips offered. */
+    sourceChips?: readonly SourceChip[]
+    /** Shown sources (the parent may bind it, e.g. to merge a log in). */
+    sources?: Set<SourceChip>
+    /** A line about the sources, shown above the log (e.g. why one is empty). */
+    notice?: string | null
     /** Shown while `stream.running` is false and nothing is there. */
     idle?: string
     /** Instance of the log, for export file names (no export without it). */
@@ -62,7 +71,6 @@
 
   // Filters and search, as typed and as applied (after a typing pause).
   let levels = $state.raw(new Set<LevelChip>(LEVEL_CHIPS))
-  let sources = $state.raw(new Set<SourceChip>(SOURCE_CHIPS))
   let loggers = $state('')
   let query = $state('')
   let regex = $state(false)
@@ -394,7 +402,11 @@
   oncopyselection={copySelection}
   onexport={source ? exportRows : undefined}
   {showSources}
+  {sourceChips}
 />
+{#if notice}
+  <p class="text-sm text-fg-muted" role="status" data-testid="log-notice">{notice}</p>
+{/if}
 <div class="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-line bg-surface-raised">
   <!-- Focusable so the keyboard can scroll it. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
