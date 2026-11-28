@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
+  import AdvancedToggle from '../advanced/AdvancedToggle.svelte'
   import Modal from '../shell/Modal.svelte'
   import { formatBytes, formatTime } from '../format'
   import type { DatabasesStore, Dialog } from './databases.svelte'
@@ -6,7 +8,15 @@
   import JobProgress from './JobProgress.svelte'
   import { isDatabaseJob, TITLES } from './progress'
 
-  let { store, dialog }: { store: DatabasesStore; dialog: Dialog } = $props()
+  let {
+    store,
+    dialog,
+    advanced = defaultAdvanced,
+  }: { store: DatabasesStore; dialog: Dialog; advanced?: AdvancedStore } = $props()
+
+  const showAdvanced = $derived(advanced.shown('databases'))
+  /** Dialogs with options only shown in advanced mode. */
+  const hasAdvanced = $derived(dialog.kind === 'restore' || dialog.kind === 'duplicate' || dialog.kind === 'backup')
 
   const formId = 'database-dialog-form'
   /** A submit was tried: problems of untouched fields show from then on. */
@@ -316,7 +326,24 @@
         </label>
       {/if}
 
-      {#if dialog.kind === 'restore' || dialog.kind === 'duplicate'}
+      {#if hasAdvanced && !showAdvanced}
+        <p class={help} data-testid="dialog-defaults">
+          {#if dialog.kind === 'backup'}
+            Saves {format === 'zip' ? 'an Odoo backup (.zip, with attachments)' : 'the database only (.dump)'} in the project's
+            backups folder. Odoo can keep running.
+          {:else if dialog.kind === 'restore'}
+            {neutralize ? 'Links to the outside (mail, scheduled actions) are cut' : 'Links to the outside are kept'} and
+            {copy ? 'it gets a new database id, as a copy.' : 'it keeps its database id.'}
+          {:else}
+            {neutralize ? 'Links to the outside (mail, scheduled actions) are cut in the copy.' : 'The copy keeps its links to the outside (mail, scheduled actions).'}
+          {/if}
+        </p>
+      {/if}
+      {#if hasAdvanced}
+        <AdvancedToggle section="databases" {advanced} />
+      {/if}
+
+      {#if (dialog.kind === 'restore' || dialog.kind === 'duplicate') && showAdvanced}
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={neutralize} disabled={store.busy} />
           <span>
@@ -325,7 +352,7 @@
           </span>
         </label>
       {/if}
-      {#if dialog.kind === 'restore'}
+      {#if dialog.kind === 'restore' && showAdvanced}
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={copy} disabled={store.busy} />
           <span>
@@ -333,6 +360,8 @@
             <span class="block text-fg-muted">Gives it a new database UUID. Clear this only for a database that was moved here.</span>
           </span>
         </label>
+      {/if}
+      {#if dialog.kind === 'restore'}
         {#if store.upload}
           <div class={field}>
             <label for="db-upload" class={label}>Uploading</label>
@@ -367,7 +396,7 @@
         </div>
       {/if}
 
-      {#if dialog.kind === 'backup'}
+      {#if dialog.kind === 'backup' && showAdvanced}
         <fieldset class="flex flex-col gap-2">
           <legend class="mb-2 text-sm font-medium">Format</legend>
           <label class="flex items-start gap-2 text-sm">
