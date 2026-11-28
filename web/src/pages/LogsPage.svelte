@@ -65,9 +65,27 @@
   </div>
 
   {#if panes.length === 0}
-    <p class="mt-4 text-sm text-fg-muted">
-      Choose up to {MAX_PANES} Odoo servers to follow their logs side by side.
-    </p>
+    {#if projects.state.status === 'ready' && choices.length === 0}
+      <div class="mt-6 rounded-lg border border-dashed border-line bg-surface-raised p-6 text-center">
+        <p class="font-medium">No Odoo logs yet</p>
+        <p class="mt-1 text-sm text-fg-muted">
+          {projects.state.projects.length === 0
+            ? 'Logs show up here once you have a project. Create one to get Odoo running.'
+            : 'None of your projects has an Odoo server set up yet.'}
+        </p>
+        {#if projects.state.projects.length === 0}
+          <a
+            href={routeHref({ name: 'new_project' })}
+            class="mt-4 inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-fg hover:opacity-90"
+            onclick={router.link}>New project</a
+          >
+        {/if}
+      </div>
+    {:else}
+      <p class="mt-4 text-sm text-fg-muted">
+        Choose an Odoo server above to follow its log. You can follow up to {MAX_PANES} side by side.
+      </p>
+    {/if}
   {:else}
     <div class="mt-4 grid flex-1 grid-cols-1 gap-3 {gridClass(panes.length)}">
       {#each keyed as pane, index (pane.key)}

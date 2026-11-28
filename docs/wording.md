@@ -23,6 +23,9 @@ the Advanced sections.
    the raw message is one click away.
 7. **Paths, commands, module and option names stay exact** and in
    monospace — never translate `odoo.conf`, `-u`, `admin_passwd`.
+8. **An empty list says what to do next.** "No backups yet. Back up now
+   on a database saves an Odoo backup here", not "No backups." Name the
+   button to press, in bold, with its exact label.
 
 ## Terms
 

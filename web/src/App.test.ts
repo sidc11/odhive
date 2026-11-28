@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.svelte'
 import { router } from './lib/router.svelte'
-import { connection, toasts } from './lib/stores'
-import { FakeSocket, instanceView, live, project, projectsFetch } from './test-fixtures'
+import { connection, environment, toasts } from './lib/stores'
+import { envReport, FakeSocket, instanceView, live, project, projectsFetch } from './test-fixtures'
 
 const PROJECTS = [
   project('shop', [
@@ -15,8 +15,8 @@ const PROJECTS = [
 
 let sockets: FakeSocket[] = []
 
-function renderApp(body: unknown = PROJECTS, status = 200) {
-  vi.stubGlobal('fetch', vi.fn(projectsFetch(body, status)))
+function renderApp(body: unknown = PROJECTS, status = 200, env = envReport()) {
+  vi.stubGlobal('fetch', vi.fn(projectsFetch(body, status, env)))
   sockets = []
   vi.stubGlobal(
     'WebSocket',
@@ -39,7 +39,10 @@ function socket(): FakeSocket {
 const sidebar = () => within(screen.getByTestId('sidebar'))
 
 describe('App shell', () => {
-  beforeEach(() => router.navigate('/', { replace: true }))
+  beforeEach(() => {
+    router.navigate('/', { replace: true })
+    environment.state = { status: 'idle' }
+  })
   afterEach(() => {
     toasts.clear()
     vi.unstubAllGlobals()
@@ -93,6 +96,36 @@ describe('App shell', () => {
 
     renderApp({ error: 'unauthorized', message: 'sign in' }, 401)
     expect(await sidebar().findByRole('alert')).toHaveTextContent('Not signed in')
+  })
+
+  it('points to the machine check before the first project when something is missing', async () => {
+    renderApp([], 200, envReport({ postgresql: { status: 'error' }, wkhtmltopdf: { status: 'warning' } }))
+    const hint = await screen.findByTestId('machine-hint')
+    expect(hint).toHaveTextContent("This machine isn't ready for Odoo yet: PostgreSQL needs fixing first.")
+    expect(within(hint).getByRole('link', { name: 'Check this machine' })).toHaveAttribute('href', '/environment')
+  })
+
+  it('says only "needs a look" for warnings, and nothing once all checks pass', async () => {
+    const { unmount } = renderApp([], 200, envReport({ wkhtmltopdf: { status: 'warning' } }))
+    expect(await screen.findByTestId('machine-hint')).toHaveTextContent('Something on this machine needs a look: wkhtmltopdf.')
+    unmount()
+
+    environment.state = { status: 'idle' }
+    renderApp([])
+    expect(await screen.findByText('No projects yet')).toBeInTheDocument()
+    await waitFor(() => expect(environment.state.status).toBe('ready'))
+    expect(screen.queryByTestId('machine-hint')).toBeNull()
+  })
+
+  it('says what to do on the logs page when there is nothing to follow', async () => {
+    router.navigate('/logs')
+    const { unmount } = renderApp([])
+    expect(await screen.findByText('No Odoo logs yet')).toBeInTheDocument()
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'New project' })).toHaveAttribute('href', '/new')
+    unmount()
+
+    renderApp([project('crm')])
+    expect(await screen.findByText('None of your projects has an Odoo server set up yet.')).toBeInTheDocument()
   })
 
   it('renders unknown paths as not found', () => {

@@ -303,10 +303,30 @@ describe('DatabasesPage', () => {
     })
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('PostgreSQL is not reachable')
-    expect(within(alert).getByRole('link', { name: 'Open the environment check' })).toHaveAttribute('href', '/environment')
+    expect(within(alert).getByRole('link', { name: 'Check this machine' })).toHaveAttribute('href', '/environment')
     expect(screen.getByRole('button', { name: 'New database…' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Restore a backup…' })).toBeDisabled()
     expect(screen.queryByText(/No databases yet/)).toBeNull()
+  })
+
+  it('says what to do when there are no databases, restore points or backups yet', async () => {
+    renderPage({
+      'GET /projects/shop/databases': [200, databaseList([])],
+      'GET /projects/shop/backups': [200, []],
+      'GET /projects/shop/snapshots': [200, []],
+    })
+    expect(await screen.findByText('No databases yet')).toBeInTheDocument()
+    expect(screen.getByText(/Make an empty one with/)).toHaveTextContent('New database…')
+    const snapshots = screen.getByTestId('snapshots-section')
+    await vi.waitFor(() => expect(snapshots).toHaveTextContent('No restore points yet.'))
+    expect(snapshots).toHaveTextContent('Save restore point')
+    expect(screen.getByTestId('backups-section')).toHaveTextContent('No backups yet. Back up now on a database')
+  })
+
+  it('says the database filter hides every database instead of "none yet"', async () => {
+    renderPage({ 'GET /projects/shop/databases': [200, databaseList([], { filter: '^shop_.*$', hidden: 2 })] })
+    expect(await screen.findByText('No databases this project can use')).toBeInTheDocument()
+    expect(screen.getByText(/hides 2/)).toBeInTheDocument()
   })
 
   it('restores an uploaded file with a name taken from it', async () => {
