@@ -9,6 +9,7 @@
     palette as defaultPalette,
     projects as defaultProjects,
     settingsDrawer,
+    shortcuts,
     updateDialog,
   } from '../stores'
   import { buildCommands, highlight, search, type CommandDeps, type Match } from './commands'
@@ -22,6 +23,7 @@
       act: (action, project, instance) =>
         action === 'update' ? updateDialog.show(project, instance) : void defaultActions.run(action, project, instance),
       settings: (project, instance) => settingsDrawer.show(project, instance),
+      shortcuts: () => shortcuts.show(),
     },
   }: { palette?: PaletteStore; projects?: Pick<ProjectsStore, 'state'>; deps?: CommandDeps } = $props()
 

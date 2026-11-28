@@ -5,7 +5,7 @@ import type { ProjectsState } from '../projects.svelte'
 import { routeHref } from '../router.svelte'
 import { allowedActions, instanceState, type InstanceState } from '../status'
 
-export type CommandGroup = 'Pages' | 'Projects' | 'Instances' | 'Actions'
+export type CommandGroup = 'Pages' | 'Projects' | 'Instances' | 'Actions' | 'Help'
 
 export interface Command {
   /** Stable and unique; also the option's DOM id suffix. */
@@ -26,6 +26,8 @@ export interface CommandDeps {
   /** `update` opens the "Update module" dialog; the others run at once. */
   act: (action: InstanceAction, project: string, instance: string) => void
   settings: (project: string, instance: string) => void
+  /** Opens the keyboard shortcuts list. */
+  shortcuts: () => void
 }
 
 const ACTION_TITLE: Record<InstanceAction, string> = {
@@ -37,7 +39,7 @@ const ACTION_TITLE: Record<InstanceAction, string> = {
 const ACTION_ORDER: InstanceAction[] = ['start', 'stop', 'restart', 'update']
 
 export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[] {
-  const { navigate, act, settings } = deps
+  const { navigate, act, settings, shortcuts } = deps
   const commands: Command[] = [
     {
       id: 'page-dashboard',
@@ -63,7 +65,7 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       run: () => navigate(routeHref({ name: 'logs', panes: [] })),
     },
   ]
-  // Groups stay together: pages, projects, instances, then actions.
+  // Groups stay together: pages, projects, instances, actions, then help.
   const actionCommands: Command[] = [
     {
       id: 'new-project',
@@ -74,7 +76,17 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       run: () => navigate(routeHref({ name: 'new_project' })),
     },
   ]
-  if (state.status !== 'ready') return [...commands, ...actionCommands]
+  const helpCommands: Command[] = [
+    {
+      id: 'shortcuts',
+      group: 'Help',
+      title: 'Keyboard shortcuts',
+      hint: 'Press ? anywhere',
+      keywords: ['keys', 'keyboard', 'help', 'hotkeys'],
+      run: shortcuts,
+    },
+  ]
+  if (state.status !== 'ready') return [...commands, ...actionCommands, ...helpCommands]
 
   const instanceCommands: Command[] = []
   for (const project of state.projects) {
@@ -142,7 +154,7 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       })
     }
   }
-  return [...commands, ...instanceCommands, ...actionCommands]
+  return [...commands, ...instanceCommands, ...actionCommands, ...helpCommands]
 }
 
 export interface Match {

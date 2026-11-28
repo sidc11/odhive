@@ -18,7 +18,7 @@ const READY: ProjectsState = {
 
 function setup(state: ProjectsState = READY) {
   const palette = new PaletteStore()
-  const deps = { navigate: vi.fn(), act: vi.fn(), settings: vi.fn() }
+  const deps = { navigate: vi.fn(), act: vi.fn(), settings: vi.fn(), shortcuts: vi.fn() }
   render(CommandPalette, { palette, projects: { state }, deps })
   return { palette, deps }
 }
@@ -72,7 +72,7 @@ describe('CommandPalette', () => {
     setup()
     await open()
     const groups = screen.getAllByRole('group').map((group) => group.getAttribute('aria-label'))
-    expect(groups).toEqual(['Pages', 'Projects', 'Instances', 'Actions'])
+    expect(groups).toEqual(['Pages', 'Projects', 'Instances', 'Actions', 'Help'])
     expect(optionNames()).toContain('Stop shop/main, Running')
     expect(optionNames()).toContain('Start shop/test, Stopped')
     expect(optionNames()).toContain('shop/main, Running, Database db_main')
@@ -163,6 +163,7 @@ describe('CommandPalette', () => {
       'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv',
       'Logs, Up to 4 instance logs side by side',
       'New project, Open the project wizard',
+      'Keyboard shortcuts, Press ? anywhere',
     ])
   })
 })

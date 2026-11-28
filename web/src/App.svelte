@@ -6,6 +6,7 @@
   import AppShell from './lib/shell/AppShell.svelte'
   import Toaster from './lib/shell/Toaster.svelte'
   import { actions, api, connectStores, projects, toasts, updateDialog } from './lib/stores'
+  import ShortcutsDialog from './lib/shortcuts/ShortcutsDialog.svelte'
   import UpdateModuleDialog from './lib/update/UpdateModuleDialog.svelte'
   import ConfigPage from './pages/ConfigPage.svelte'
   import Dashboard from './pages/Dashboard.svelte'
@@ -77,6 +78,7 @@
 
 <CommandPalette />
 <SettingsDrawer />
+<ShortcutsDialog />
 {#if updateDialog.target}
   {#key updateDialog.target}
     <UpdateModuleDialog server={updateDialog.target} onclose={() => updateDialog.hide()} {api} {projects} {actions} />

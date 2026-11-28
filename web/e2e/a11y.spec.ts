@@ -20,3 +20,14 @@ for (const { scheme, width } of looks) {
     })
   }
 }
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`keyboard shortcuts dialog has no serious accessibility violations (${scheme})`, async ({ page, signIn }) => {
+    await page.emulateMedia({ colorScheme: scheme })
+    await signIn()
+    await page.keyboard.press('?')
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
+
+    expect(await seriousViolations(page)).toEqual([])
+  })
+}

@@ -15,15 +15,24 @@ const READY: ProjectsState = {
 }
 
 function deps() {
-  return { navigate: vi.fn(), act: vi.fn(), settings: vi.fn() }
+  return { navigate: vi.fn(), act: vi.fn(), settings: vi.fn(), shortcuts: vi.fn() }
 }
 
 const ids = (commands: { id: string }[]): string[] => commands.map((command) => command.id)
 
 describe('buildCommands', () => {
-  it('always offers the pages and the wizard', () => {
+  it('always offers the pages, the wizard and the shortcuts list', () => {
     const commands = buildCommands({ status: 'loading' }, deps())
-    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project'])
+    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project', 'shortcuts'])
+  })
+
+  it('opens the keyboard shortcuts', () => {
+    const d = deps()
+    const commands = buildCommands(READY, d)
+    expect(commands[commands.length - 1]).toMatchObject({ id: 'shortcuts', group: 'Help', title: 'Keyboard shortcuts' })
+    expect(search(commands, 'hotkeys')[0]?.command.id).toBe('shortcuts')
+    commands.find((command) => command.id === 'shortcuts')?.run()
+    expect(d.shortcuts).toHaveBeenCalledOnce()
   })
 
   it('lists projects, instances and the actions each instance allows', () => {
@@ -56,6 +65,7 @@ describe('buildCommands', () => {
       'databases:crm',
       'logs:crm/main',
       'settings:crm/main',
+      'shortcuts',
     ])
     const main = commands.find((command) => command.id === 'instance:shop/main')
     expect(main).toMatchObject({ group: 'Instances', title: 'shop/main', state: 'running', hint: 'Database db_main' })
@@ -71,7 +81,7 @@ describe('buildCommands', () => {
 
   it('keeps each group together, whatever the number of projects', () => {
     const groups = buildCommands(READY, deps()).map((command) => command.group)
-    expect(groups.filter((group, i) => group !== groups[i - 1])).toEqual(['Pages', 'Projects', 'Instances', 'Actions'])
+    expect(groups.filter((group, i) => group !== groups[i - 1])).toEqual(['Pages', 'Projects', 'Instances', 'Actions', 'Help'])
   })
 
   it('a project that failed to load cannot be started', () => {
