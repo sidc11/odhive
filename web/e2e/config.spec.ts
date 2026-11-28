@@ -30,6 +30,17 @@ test('the config builder edits options from the schema and keeps secrets hidden'
     await expect(page).toHaveURL(/\/projects\/shop\/config$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Odoo settings' })).toBeVisible()
 
+    // By default a short list with plain labels; every option behind a switch that is remembered.
+    const common = page.getByTestId('common-options')
+    await expect(common.getByLabel('How much Odoo writes to the log')).toBeVisible()
+    await expect(page.getByRole('searchbox', { name: 'Search options' })).toHaveCount(0)
+    const showAll = page.getByRole('switch', { name: 'Show all options' })
+    await expect(showAll).toHaveAttribute('aria-checked', 'false')
+    await showAll.click()
+    await expect(common).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByRole('switch', { name: 'Show all options' })).toHaveAttribute('aria-checked', 'true')
+
     // Search narrows the form to matching options, in their sections.
     const search = page.getByRole('searchbox', { name: 'Search options' })
     await search.fill('log level')
@@ -100,6 +111,7 @@ test('editing an option updates the preview, and saving writes that odoo.conf', 
   try {
     await signIn()
     await page.goto('/projects/shop/config')
+    await page.getByRole('switch', { name: 'Show all options' }).click()
     const preview = page.getByRole('region', { name: 'odoo.conf preview' })
     await expect(preview).toContainText('addons_path = ')
     await expect(preview).not.toContainText('log_level')
@@ -157,6 +169,7 @@ test('markup in option values and imported files renders as text', async ({ page
   try {
     await signIn()
     await page.goto('/projects/shop/config')
+    await page.getByRole('switch', { name: 'Show all options' }).click()
     const main = page.locator('main')
     const preview = page.getByRole('region', { name: 'odoo.conf preview' })
     await expect(preview).toContainText('addons_path = ')

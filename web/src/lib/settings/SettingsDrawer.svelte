@@ -1,5 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
+  import AdvancedToggle from '../advanced/AdvancedToggle.svelte'
   import type { ApiClient } from '../api/client'
   import type { InstanceActions } from '../actions.svelte'
   import { trapTab } from '../focus'
@@ -20,11 +22,13 @@
     api = defaultApi,
     projects = defaultProjects,
     actions = defaultActions,
+    advanced = defaultAdvanced,
   }: {
     drawer?: SettingsDrawerStore
     api?: Pick<ApiClient, 'getInstanceSettings' | 'putInstanceSettings'>
     projects?: Pick<ProjectsStore, 'find' | 'load'>
     actions?: Pick<InstanceActions, 'run' | 'busy'>
+    advanced?: AdvancedStore
   } = $props()
 
   let form: SettingsForm | null = $state(null)
@@ -37,6 +41,17 @@
   const status = $derived(view ? instanceState(view) : 'stopped')
   const canRestart = $derived(project && view ? allowedActions(project, view).restart : false)
   const busy = $derived(target ? actions.busy(target.project, target.instance) : undefined)
+
+  const showAdvanced = $derived(advanced.shown('settings'))
+  /** "Only restart" is an advanced choice, unless it is the one in use. */
+  const reloadModes = $derived(
+    RELOAD_MODES.filter((mode) => mode.value !== 'restart' || showAdvanced || form?.reloadMode === 'restart'),
+  )
+  /** How many advanced settings have a value while they are hidden. */
+  const hiddenInUse = $derived.by(() => {
+    if (!form || showAdvanced) return 0
+    return [form.sqlLog, form.argsText.trim() !== '', form.envRows.length > 0].filter(Boolean).length
+  })
 
   // A fresh form for each instance the drawer opens on.
   $effect(() => {
@@ -81,7 +96,14 @@
     event.preventDefault()
     if (!form) return
     confirmingClose = false
-    if (await form.save()) void projects.load()
+    if (await form.save()) {
+      void projects.load()
+      return
+    }
+    // Problems are only in the advanced fields: show them.
+    if (form.argNotes.some((n) => n.blocking) || Object.keys(form.envProblems).length > 0) {
+      advanced.set('settings', true)
+    }
   }
 
   function onkeydown(event: KeyboardEvent): void {
@@ -152,7 +174,7 @@
           <div class="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
             <fieldset class="flex flex-col gap-2">
               <legend class="mb-2 text-sm font-medium" title="Smart Reload">When you save a file</legend>
-              {#each RELOAD_MODES as mode (mode.value)}
+              {#each reloadModes as mode (mode.value)}
                 <label class={option}>
                   <input type="radio" name="reload_mode" class="mt-1 accent-accent" value={mode.value} bind:group={f.reloadMode} />
                   <span class="min-w-0">
@@ -176,6 +198,14 @@
               {/each}
             </fieldset>
 
+            <AdvancedToggle
+              section="settings"
+              {advanced}
+              controls="settings-advanced"
+              hint={hiddenInUse > 0 ? `${hiddenInUse} in use` : undefined}
+            />
+
+            <div id="settings-advanced" class="flex flex-col gap-6" hidden={!showAdvanced}>
             <fieldset class="flex flex-col gap-2">
               <legend class="mb-2 text-sm font-medium">Database queries</legend>
               <label class={option}>
@@ -285,6 +315,7 @@
                 }}>Add variable</button
               >
             </fieldset>
+            </div>
           </div>
 
           <footer class="flex flex-col gap-3 border-t border-line p-4">

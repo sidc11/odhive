@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../lib/api/client'
-import { configSchema, projectOptions, routedFetch } from '../test-fixtures'
+import { advancedStore, configSchema, projectOptions, routedFetch } from '../test-fixtures'
 import ConfigPage from './ConfigPage.svelte'
 
 const SAVED_CONF = '[options]\naddons_path = /src/addons\nlog_level = debug\nadmin_passwd = ********\n'
@@ -12,7 +12,7 @@ const IMPORTED = {
   warnings: ['http_port = 8070: set per instance by OdHive, not imported'],
 }
 
-function renderPage(put: [number, unknown?] = [200, projectOptions()]) {
+function renderPage(put: [number, unknown?] = [200, projectOptions()], advanced = advancedStore('config')) {
   const { fetcher, calls } = routedFetch({
     'GET /projects/shop/schema': [200, configSchema],
     'GET /projects/shop/options': [200, projectOptions()],
@@ -21,8 +21,8 @@ function renderPage(put: [number, unknown?] = [200, projectOptions()]) {
     'POST /projects/shop/options/import': [200, IMPORTED],
     'POST /projects/shop/options/reveal': [200, { key: 'admin_passwd', value: 's3cret-<b>' }],
   })
-  render(ConfigPage, { project: 'shop', api: new ApiClient(fetcher) })
-  return { calls }
+  render(ConfigPage, { project: 'shop', api: new ApiClient(fetcher), advanced })
+  return { calls, advanced }
 }
 
 async function loaded(): Promise<void> {
@@ -30,6 +30,25 @@ async function loaded(): Promise<void> {
 }
 
 describe('ConfigPage', () => {
+  it('shows the common settings with plain labels until all options are asked for', async () => {
+    const { advanced } = renderPage(undefined, advancedStore())
+    const common = await screen.findByTestId('common-options')
+    expect(screen.queryByRole('searchbox', { name: 'Search options' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Other options' })).toBeNull()
+    const keys = [...common.querySelectorAll('[data-option]')].map((el) => el.getAttribute('data-option'))
+    expect(keys).toEqual(['admin_passwd', 'list_db', 'limit_time_cpu', 'log_level'])
+    expect(within(common).getByLabelText('How much Odoo writes to the log')).toHaveValue('debug')
+    expect(within(common).getByText('log_level')).toBeInTheDocument()
+
+    // x_module (a custom option) is set but only shown with every option.
+    const toggle = screen.getByRole('switch', { name: 'Show all options' })
+    expect(toggle).toHaveAccessibleDescription('1 more option is set')
+    await fireEvent.click(toggle)
+    expect(advanced.shown('config')).toBe(true)
+    expect(screen.getByRole('searchbox', { name: 'Search options' })).toBeInTheDocument()
+    expect(screen.queryByTestId('common-options')).toBeNull()
+  })
+
   it('says when the bundled option list is shown, with the reason folded', async () => {
     const { fetcher } = routedFetch({
       'GET /projects/shop/schema': [200, { ...configSchema, source: 'bundled', reason: 'no venv yet' }],

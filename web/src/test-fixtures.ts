@@ -1,4 +1,5 @@
 // Shapes the API sends, for component and store tests.
+import { ADVANCED_SECTIONS, AdvancedStore, type AdvancedSection } from './lib/advanced/advanced.svelte'
 import type {
   Backup,
   ClientMessage,
@@ -266,4 +267,11 @@ export function databaseJob(
     ...(kind === 'restore_snapshot' ? { snapshot: `${database}__snap_20261126090500` } : {}),
   }
   return { ...base, ...extra } as DatabaseJob
+}
+
+/** An "Advanced" store with exactly `shown` sections switched on. */
+export function advancedStore(...shown: AdvancedSection[]): AdvancedStore {
+  const store = new AdvancedStore()
+  for (const section of ADVANCED_SECTIONS) store.set(section, shown.includes(section))
+  return store
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
+  import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import { DatabasesStore, type DatabasesApi, type Dialog } from '../lib/databases/databases.svelte'
   import DatabaseDialog from '../lib/databases/DatabaseDialog.svelte'
   import { isDatabaseJob, TITLES } from '../lib/databases/progress'
@@ -13,8 +15,10 @@
     project,
     api = defaultApi,
     jobs = defaultJobs,
+    advanced = defaultAdvanced,
   }: {
     project: string
+    advanced?: AdvancedStore
     api?: DatabasesApi & PostgresLogApi & ActivityApi
     jobs?: Pick<JobsStore, 'jobs' | 'get' | 'upsert' | 'finished'>
   } = $props()
@@ -37,6 +41,7 @@
   /** The server log and the activity are read only while shown. */
   let showLog = $state(false)
   let showActivity = $state(false)
+  const showAdvanced = $derived(advanced.shown('databases'))
 
   function open(dialog: Dialog): void {
     store.open(dialog)
@@ -251,7 +256,14 @@
   </section>
 {/if}
 
-<section aria-labelledby="activity-heading" class="mt-8">
+<div class="mt-8 border-t border-line pt-4 pb-4">
+  <AdvancedToggle section="databases" {advanced} controls="databases-advanced" />
+  <p class="mt-1 text-sm text-fg-muted">Backup formats, restore options and troubleshooting tools.</p>
+</div>
+
+<div id="databases-advanced" hidden={!showAdvanced}>
+{#if showAdvanced}
+<section aria-labelledby="activity-heading" class="mt-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
       <h2 id="activity-heading" class="text-lg font-semibold">Live activity</h2>
@@ -284,9 +296,11 @@
     </div>
   {/if}
 </section>
+{/if}
+</div>
 
 {#if store.dialog}
   {#key store.dialog}
-    <DatabaseDialog {store} dialog={store.dialog} />
+    <DatabaseDialog {store} dialog={store.dialog} {advanced} />
   {/key}
 {/if}

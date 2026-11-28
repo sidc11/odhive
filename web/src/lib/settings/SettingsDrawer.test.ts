@@ -1,13 +1,13 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
-import { instanceView, live, project } from '../../test-fixtures'
+import { advancedStore, instanceView, live, project } from '../../test-fixtures'
 import type { InstanceSettings, InstanceSettingsInfo, InstanceView } from '../api'
 import SettingsDrawer from './SettingsDrawer.svelte'
 import { SettingsDrawerStore } from './settings.svelte'
 
 const SAVED: InstanceSettings = { reload_mode: 'auto', autofix_mode: 'auto', extra_args: [], env: {} }
 
-function setup(view: InstanceView = instanceView('main')) {
+function setup(view: InstanceView = instanceView('main'), advanced = advancedStore('settings')) {
   const info = (settings: InstanceSettings): InstanceSettingsInfo => ({
     settings,
     project_env: ['PGHOST'],
@@ -21,8 +21,8 @@ function setup(view: InstanceView = instanceView('main')) {
   const projects = { find: vi.fn((name: string) => (name === 'shop' ? shop : undefined)), load: vi.fn(() => Promise.resolve()) }
   const actions = { run: vi.fn(() => Promise.resolve()), busy: vi.fn(() => undefined) }
   const drawer = new SettingsDrawerStore()
-  render(SettingsDrawer, { drawer, api, projects, actions })
-  return { drawer, api, projects, actions }
+  render(SettingsDrawer, { drawer, api, projects, actions, advanced })
+  return { drawer, api, projects, actions, advanced }
 }
 
 async function open(drawer: SettingsDrawerStore): Promise<HTMLElement> {
@@ -33,6 +33,37 @@ async function open(drawer: SettingsDrawerStore): Promise<HTMLElement> {
 }
 
 describe('SettingsDrawer', () => {
+  it('keeps the technical settings behind the Advanced switch, remembered', async () => {
+    const advanced = advancedStore()
+    const { drawer } = setup(instanceView('main'), advanced)
+    const dialog = await open(drawer)
+    expect(within(dialog).queryByRole('checkbox', { name: /^Show database queries/ })).toBeNull()
+    expect(within(dialog).queryByRole('textbox', { name: 'Extra Odoo command-line arguments' })).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'Add variable' })).toBeNull()
+    expect(within(dialog).queryByRole('radio', { name: /^Only restart/ })).toBeNull()
+    expect(within(dialog).getByRole('radio', { name: /^Reload Odoo for me/ })).toBeChecked()
+
+    await fireEvent.click(within(dialog).getByRole('switch', { name: 'Show advanced options' }))
+    expect(advanced.shown('settings')).toBe(true)
+    expect(within(dialog).getByRole('radio', { name: /^Only restart/ })).toBeInTheDocument()
+    expect(within(dialog).getByRole('textbox', { name: 'Extra Odoo command-line arguments' })).toBeInTheDocument()
+  })
+
+  it('says how many hidden settings are in use and shows a mode in use', async () => {
+    const advanced = advancedStore()
+    const { drawer, api } = setup(instanceView('main'), advanced)
+    api.getInstanceSettings.mockResolvedValueOnce({
+      settings: { reload_mode: 'restart', autofix_mode: 'auto', sql_log: true, extra_args: ['--dev=xml'], env: {} },
+      project_env: [],
+      managed_options: [],
+    })
+    drawer.show('shop', 'main')
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    const toggle = await within(dialog).findByRole('switch', { name: 'Show advanced options' })
+    expect(toggle).toHaveAccessibleDescription('2 in use')
+    expect(within(dialog).getByRole('radio', { name: /^Only restart/ })).toBeChecked()
+  })
+
   it('shows the saved settings of the instance it opens on', async () => {
     const { drawer, api } = setup()
     expect(screen.queryByRole('dialog')).toBeNull()

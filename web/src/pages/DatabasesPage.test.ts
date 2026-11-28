@@ -2,12 +2,12 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../lib/api/client'
 import { JobsStore } from '../lib/jobs.svelte'
-import { backup, database, databaseJob, databaseList, envReport, routedFetch, snapshot } from '../test-fixtures'
+import { advancedStore, backup, database, databaseJob, databaseList, envReport, routedFetch, snapshot } from '../test-fixtures'
 import DatabasesPage from './DatabasesPage.svelte'
 
 const SNAP = 'shop_main__snap_20261126090500'
 
-function renderPage(routes: Record<string, [number, unknown?]> = {}, jobs = new JobsStore()) {
+function renderPage(routes: Record<string, [number, unknown?]> = {}, jobs = new JobsStore(), advanced = advancedStore('databases')) {
   const { fetcher, calls } = routedFetch({
     'GET /projects/shop/databases': [
       200,
@@ -17,14 +17,43 @@ function renderPage(routes: Record<string, [number, unknown?]> = {}, jobs = new 
     'GET /projects/shop/snapshots': [200, [snapshot(SNAP), snapshot('shop_old__snap_20261101000000', { broken: true })]],
     ...routes,
   })
-  render(DatabasesPage, { project: 'shop', api: new ApiClient(fetcher), jobs })
-  return { calls, jobs }
+  render(DatabasesPage, { project: 'shop', api: new ApiClient(fetcher), jobs, advanced })
+  return { calls, jobs, advanced }
 }
 
 const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${name}`) })
 const dialog = () => screen.getByRole('dialog')
 
 describe('DatabasesPage', () => {
+  it('keeps troubleshooting tools and backup options behind the Advanced switch', async () => {
+    const advanced = advancedStore()
+    const { calls } = renderPage(
+      { 'POST /projects/shop/databases/shop_main/backup': [202, databaseJob(9, 'backup_database', 'shop_main')] },
+      new JobsStore(),
+      advanced,
+    )
+    expect(screen.queryByRole('button', { name: 'Show log' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Show activity' })).toBeNull()
+
+    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Back up' }))
+    expect(within(dialog()).queryByRole('radio')).toBeNull()
+    expect(within(dialog()).getByTestId('dialog-defaults')).toHaveTextContent('Saves an Odoo backup (.zip, with attachments)')
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Back up' }))
+    await vi.waitFor(() => expect(calls.at(-1)?.body).toEqual({ format: 'zip' }))
+    await fireEvent.keyDown(window, { key: 'Escape' })
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Restore a backup…' }))
+    expect(within(dialog()).queryByLabelText(/Cut links to the outside/)).toBeNull()
+    expect(within(dialog()).getByTestId('dialog-defaults')).toHaveTextContent('Links to the outside (mail, scheduled actions) are cut')
+    await fireEvent.click(within(dialog()).getByRole('switch', { name: 'Show advanced options' }))
+    expect(within(dialog()).getByLabelText(/Cut links to the outside/)).toBeChecked()
+    expect(within(dialog()).queryByTestId('dialog-defaults')).toBeNull()
+    await fireEvent.keyDown(window, { key: 'Escape' })
+
+    expect(advanced.shown('databases')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Show log' })).toBeInTheDocument()
+  })
+
   it('reads the PostgreSQL server log only while it is shown', async () => {
     const pgLog = {
       path: '/var/log/postgresql/postgresql-16-main.log',

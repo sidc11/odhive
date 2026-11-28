@@ -123,3 +123,30 @@ export function selectValues(option: OdooOption, current: string): string[] {
   if (current !== '' && !values.includes(current)) values.push(current)
   return values
 }
+
+/** Options most projects change, shown with plain labels before "Show all options". */
+export const COMMON_OPTIONS: readonly { key: string; label: string }[] = [
+  { key: 'admin_passwd', label: 'Master password (database manager)' },
+  { key: 'list_db', label: 'Show the database manager' },
+  { key: 'workers', label: 'Worker processes (0 = one process)' },
+  { key: 'limit_memory_soft', label: 'Memory limit per worker, soft (bytes)' },
+  { key: 'limit_memory_hard', label: 'Memory limit per worker, hard (bytes)' },
+  { key: 'limit_time_cpu', label: 'CPU time limit per request (seconds)' },
+  { key: 'limit_time_real', label: 'Time limit per request (seconds)' },
+  { key: 'proxy_mode', label: 'Behind a reverse proxy' },
+  { key: 'log_level', label: 'How much Odoo writes to the log' },
+]
+
+/** The common options this Odoo has, in `COMMON_OPTIONS` order, with their label. */
+export function commonOptions(options: readonly OdooOption[]): { option: OdooOption; label: string }[] {
+  const out: { option: OdooOption; label: string }[] = []
+  for (const { key, label } of COMMON_OPTIONS) {
+    const option = options.find((o) => o.key === key)
+    if (option) out.push({ option, label })
+  }
+  return out
+}
+
+export function isCommonOption(key: string): boolean {
+  return COMMON_OPTIONS.some((o) => o.key === key)
+}

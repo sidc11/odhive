@@ -4,7 +4,16 @@
   import { formatDefault, selectValues, widgetOf } from './fields'
   import type { ConfigForm } from './form.svelte'
 
-  let { form, option }: { form: ConfigForm; option: OdooOption } = $props()
+  let {
+    form,
+    option,
+    label,
+  }: {
+    form: ConfigForm
+    option: OdooOption
+    /** Plain-language name shown before the key. */
+    label?: string
+  } = $props()
 
   const id = $derived(`opt-${option.key}`)
   const secret = $derived(form.isSecret(option))
@@ -48,12 +57,19 @@
 
 <div class="flex flex-col gap-1.5 py-3" data-option={option.key}>
   <div class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-    {#if secret && !typingSecret}
+    {#if label}
+      {#if secret && !typingSecret}
+        <span id="{id}-label" class="text-sm font-medium">{label}</span>
+      {:else}
+        <label for={id} class="text-sm font-medium">{label}</label>
+      {/if}
+      <span class="font-mono text-xs break-all text-fg-muted">{option.key}</span>
+    {:else if secret && !typingSecret}
       <span id="{id}-label" class="font-mono text-sm font-medium break-all">{option.key}</span>
     {:else}
       <label for={id} class="font-mono text-sm font-medium break-all">{option.key}</label>
     {/if}
-    {#if option.flags.length > 0}
+    {#if option.flags.length > 0 && !label}
       <span class="font-mono text-xs text-fg-muted">{option.flags.join(', ')}</span>
     {/if}
     {#if form.isSet(option) && !secret}

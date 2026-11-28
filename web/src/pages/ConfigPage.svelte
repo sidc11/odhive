@@ -1,6 +1,9 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte'
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
+  import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import type { ApiClient } from '../lib/api/client'
+  import { commonOptions, isCommonOption } from '../lib/config/fields'
   import { ConfigForm } from '../lib/config/form.svelte'
   import OptionField from '../lib/config/OptionField.svelte'
   import { ConfPreview } from '../lib/config/preview.svelte'
@@ -11,8 +14,10 @@
   let {
     project,
     api = defaultApi,
+    advanced = defaultAdvanced,
   }: {
     project: string
+    advanced?: AdvancedStore
     api?: Pick<
       ApiClient,
       'projectSchema' | 'getProjectOptions' | 'putProjectOptions' | 'previewProjectOptions' | 'importProjectOptions' | 'revealProjectSecret'
@@ -54,7 +59,14 @@
   let folded: string[] = $state([])
   let customList: HTMLElement | undefined = $state()
 
-  const searching = $derived(form.query.trim() !== '' || form.onlySet)
+  const showAll = $derived(advanced.shown('config'))
+  const searching = $derived(showAll && (form.query.trim() !== '' || form.onlySet))
+  const common = $derived(commonOptions(form.options))
+  /** Options with a value that only "Show all options" shows. */
+  const hiddenSet = $derived(
+    form.options.filter((o) => !isCommonOption(o.key) && form.isSet(o)).length +
+      form.customRows.filter((r) => r.key.trim() !== '').length,
+  )
 
   function toggle(id: string): void {
     folded = folded.includes(id) ? folded.filter((f) => f !== id) : [...folded, id]
@@ -64,6 +76,10 @@
     event.preventDefault()
     if (await form.save()) return
     if (form.problemCount > 0) {
+      // A problem in an option the short list doesn't show: show them all.
+      const hidden =
+        Object.keys(form.rowProblems).length > 0 || Object.keys(form.problems).some((key) => !isCommonOption(key))
+      if (hidden) advanced.set('config', true)
       await tick()
       document.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
     }
@@ -219,6 +235,23 @@
   </aside>
 
   <form class="flex min-w-0 flex-col gap-4 xl:order-1" onsubmit={save} novalidate>
+    <AdvancedToggle
+      section="config"
+      {advanced}
+      label="Show all options"
+      hint={!showAll && hiddenSet > 0 ? `${hiddenSet} more ${hiddenSet === 1 ? 'option is' : 'options are'} set` : undefined}
+    />
+
+    {#if !showAll}
+      <section class="rounded-lg border border-line bg-surface-raised" aria-labelledby="common-options-title">
+        <h2 id="common-options-title" class="px-4 py-3 font-semibold">Common settings</h2>
+        <div class="divide-y divide-line border-t border-line px-4" data-testid="common-options">
+          {#each common as { option, label } (option.key)}
+            <OptionField {form} {option} {label} />
+          {/each}
+        </div>
+      </section>
+    {:else}
     <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
       <label for="options-search" class="sr-only">Search options</label>
       <input
@@ -332,6 +365,7 @@
         {/if}
         <button type="button" class="{button} mt-3" onclick={addRow}>Add option</button>
       </section>
+    {/if}
     {/if}
 
     <footer
