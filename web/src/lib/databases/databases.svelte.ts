@@ -41,6 +41,9 @@ export type Dialog =
   /** Progress, then the outcome, of job `id`. */
   | { kind: 'job'; id: number }
 
+/** A one-click backup of a database: on its way, its job, or why it was refused. */
+export type QuickBackup = { status: 'sending' } | { status: 'job'; id: number } | { status: 'refused'; message: string }
+
 type Loaded<T> = { status: 'loading' } | { status: 'ready'; value: T } | { status: 'error'; message: string }
 
 function message(error: unknown): string {
@@ -77,6 +80,9 @@ export class DatabasesStore {
   error = $state<ApiRequestError | null>(null)
   /** Of the restore upload, while it goes. */
   upload = $state<UploadProgress | null>(null)
+
+  /** One-click backups by database, shown in its row until dismissed. */
+  quickBackups = $state<Record<string, QuickBackup>>({})
 
   private uploadAbort: AbortController | null = null
   /** Finished jobs the lists were already reloaded for. */
@@ -236,6 +242,29 @@ export class DatabasesStore {
 
   backup(database: string, format: 'zip' | 'dump'): Promise<boolean> {
     return this.start(() => this.api.backupDatabase(this.project, database, { format }))
+  }
+
+  /**
+   * Backs `database` up at once, as an Odoo .zip with attachments under the
+   * server's default name: no dialog, the row follows the job.
+   */
+  async backupNow(database: string): Promise<boolean> {
+    if (this.quickBackups[database]?.status === 'sending' || this.jobOn(database)) return false
+    this.quickBackups = { ...this.quickBackups, [database]: { status: 'sending' } }
+    try {
+      const job = await this.api.backupDatabase(this.project, database, { format: 'zip' })
+      this.jobs.upsert(job)
+      this.quickBackups = { ...this.quickBackups, [database]: { status: 'job', id: job.id } }
+      return true
+    } catch (error) {
+      this.quickBackups = { ...this.quickBackups, [database]: { status: 'refused', message: message(error) } }
+      return false
+    }
+  }
+
+  /** Hides the row's one-click backup outcome. */
+  dismissBackup(database: string): void {
+    this.quickBackups = Object.fromEntries(Object.entries(this.quickBackups).filter(([name]) => name !== database))
   }
 
   snapshot(database: string, stopInstances: boolean): Promise<boolean> {

@@ -35,15 +35,13 @@ describe('DatabasesPage', () => {
     expect(screen.queryByRole('button', { name: 'Show log' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Show activity' })).toBeNull()
 
-    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Back up' }))
-    expect(within(dialog()).queryByRole('radio')).toBeNull()
-    expect(within(dialog()).getByTestId('dialog-defaults')).toHaveTextContent('Saves an Odoo backup (.zip, with attachments)')
-    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Back up' }))
-    await vi.waitFor(() => expect(calls.at(-1)?.body).toEqual({ format: 'zip' }))
-    await fireEvent.keyDown(window, { key: 'Escape' })
+    const main = await vi.waitFor(() => row('shop_main'))
+    expect(within(main).getByRole('button', { name: 'Back up now' })).toBeEnabled()
+    expect(within(main).queryByRole('button', { name: 'Back up…' })).toBeNull()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restore a backup…' }))
     expect(within(dialog()).queryByLabelText(/Cut links to the outside/)).toBeNull()
+    expect(within(dialog()).getByText(/An Odoo backup \(.zip\) or a database file/)).toBeInTheDocument()
     expect(within(dialog()).getByTestId('dialog-defaults')).toHaveTextContent('Links to the outside (mail, scheduled actions) are cut')
     await fireEvent.click(within(dialog()).getByRole('switch', { name: 'Show advanced options' }))
     expect(within(dialog()).getByLabelText(/Cut links to the outside/)).toBeChecked()
@@ -52,6 +50,92 @@ describe('DatabasesPage', () => {
 
     expect(advanced.shown('databases')).toBe(true)
     expect(screen.getByRole('button', { name: 'Show log' })).toBeInTheDocument()
+
+    await fireEvent.click(within(row('shop_main')).getByRole('button', { name: 'Back up…' }))
+    await fireEvent.click(within(dialog()).getByRole('radio', { name: /Database only/ }))
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Back up' }))
+    await vi.waitFor(() => expect(calls.at(-1)?.body).toEqual({ format: 'dump' }))
+  })
+
+  it('backs up in one click and follows the job in the row', async () => {
+    const job = databaseJob(9, 'backup_database', 'shop_main')
+    const file = 'shop_main_20261128-100000.zip'
+    const { calls, jobs } = renderPage(
+      { 'POST /projects/shop/databases/shop_main/backup': [202, job] },
+      new JobsStore(),
+      advancedStore(),
+    )
+    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Back up now' }))
+    await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { format: 'zip' } }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('button', { name: 'Show progress' })).toBeInTheDocument())
+
+    jobs.apply({ type: 'job_events', events: [{ event: 'step', id: 9, step: { job: 'backup_database', event: 'step', step: 'dump' } }] })
+    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('status')).toHaveTextContent('Backing up… Dump the database'))
+    expect(within(row('shop_main')).getByRole('button', { name: 'Back up now' })).toBeDisabled()
+    expect(within(row('shop_main')).queryByText('Back up database…')).toBeNull()
+
+    const listsBefore = calls.filter((c) => c.path === '/projects/shop/backups').length
+    jobs.apply({
+      type: 'job_events',
+      events: [
+        {
+          event: 'finished',
+          job: { ...job, state: 'succeeded', result: { kind: 'backup_database', backup: backup(file, { size: 4096 }) } },
+        },
+      ],
+    })
+    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('status')).toHaveTextContent('Backup saved (4.0 KiB).'))
+    expect(within(row('shop_main')).getByRole('link', { name: `Download ${file}` })).toHaveAttribute(
+      'href',
+      `/api/v1/projects/shop/backups/${file}`,
+    )
+    await vi.waitFor(() => expect(calls.filter((c) => c.path === '/projects/shop/backups').length).toBe(listsBefore + 1))
+    await fireEvent.click(within(row('shop_main')).getByRole('button', { name: 'Dismiss' }))
+    expect(within(row('shop_main')).queryByTestId('backup-status')).toBeNull()
+  })
+
+  it('says in the row why a one-click backup was refused or failed', async () => {
+    const jobs = new JobsStore()
+    const { calls } = renderPage(
+      {
+        'POST /projects/shop/databases/shop_main/backup': [503, { error: 'postgres_unavailable', message: 'PostgreSQL is down' }],
+        'POST /projects/shop/databases/shop_test/backup': [202, databaseJob(4, 'backup_database', 'shop_test')],
+      },
+      jobs,
+      advancedStore(),
+    )
+    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Back up now' }))
+    await vi.waitFor(() => expect(within(row('shop_main')).getByRole('alert')).toHaveTextContent("Couldn't back up: PostgreSQL is down"))
+    expect(within(row('shop_main')).getByRole('button', { name: 'Back up now' })).toBeEnabled()
+
+    await fireEvent.click(within(row('shop_test')).getByRole('button', { name: 'Back up now' }))
+    await vi.waitFor(() => expect(calls.some((c) => c.path === '/projects/shop/databases/shop_test/backup')).toBe(true))
+    await vi.waitFor(() => expect(within(row('shop_test')).getByRole('status')).toHaveTextContent('Backing up…'))
+    jobs.apply({
+      type: 'job_events',
+      events: [
+        {
+          event: 'finished',
+          job: { ...databaseJob(4, 'backup_database', 'shop_test'), state: 'failed', error: { error: 'tool_failed', message: 'pg_dump: no space left' } },
+        },
+      ],
+    })
+    await vi.waitFor(() => expect(within(row('shop_test')).getByRole('alert')).toHaveTextContent('The backup failed.'))
+    await fireEvent.click(within(row('shop_test')).getByRole('button', { name: 'See why' }))
+    expect(within(dialog()).getByTestId('job-outcome')).toHaveTextContent('pg_dump: no space left')
+  })
+
+  it('folds restore points and backups, with their counts', async () => {
+    renderPage()
+    await vi.waitFor(() => row('shop_main'))
+    const snapshots = screen.getByTestId('snapshots-section')
+    const backups = screen.getByTestId('backups-section')
+    expect(snapshots).not.toHaveAttribute('open')
+    expect(backups).not.toHaveAttribute('open')
+    expect(within(snapshots).getByText('(2)')).toBeInTheDocument()
+    expect(within(backups).getByText('(1)')).toBeInTheDocument()
+    expect(within(backups).getByText(/Odoo backup \(.zip\)/)).toBeInTheDocument()
   })
 
   it('reads the PostgreSQL server log only while it is shown', async () => {
@@ -194,10 +278,10 @@ describe('DatabasesPage', () => {
     renderPage({}, jobs)
     const main = await vi.waitFor(() => row('shop_main'))
     expect(within(main).getByText('Back up database…')).toBeInTheDocument()
-    for (const name of ['Back up', 'Save restore point', 'Make a copy', 'Delete']) {
+    for (const name of ['Back up now', 'Back up…', 'Save restore point', 'Make a copy', 'Delete']) {
       expect(within(main).getByRole('button', { name })).toBeDisabled()
     }
-    expect(within(row('shop_test')).getByRole('button', { name: 'Back up' })).toBeEnabled()
+    expect(within(row('shop_test')).getByRole('button', { name: 'Back up now' })).toBeEnabled()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Show progress' }))
     expect(within(dialog()).getByRole('heading', { name: 'Back up database' })).toBeInTheDocument()
