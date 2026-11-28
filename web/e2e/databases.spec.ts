@@ -145,6 +145,8 @@ test('the database page lists databases and opens dialogs that keep focus', asyn
 
   const main = page.getByRole('row', { name: /^shop_main/ })
   await expect(main.getByRole('cell', { name: '19.0.1.3' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Download' })).toBeHidden()
+  await page.getByTestId('backups-section').locator('summary').click()
   await expect(page.getByRole('link', { name: 'Download' })).toHaveAttribute(
     'href',
     '/api/v1/projects/shop/backups/shop_main_20261126-090500.zip',
@@ -163,6 +165,26 @@ test('the database page lists databases and opens dialogs that keep focus', asyn
   await page.keyboard.press('Escape')
   await expect(dialog).toBeHidden()
   await expect(del).toBeFocused()
+})
+
+test('Back up now starts an Odoo .zip backup without a dialog and shows it in the row', async ({ page, signIn }) => {
+  await mockDatabases(page)
+  let body: unknown = null
+  await page.route('**/api/v1/projects/shop/databases/shop_main/backup', (route) => {
+    body = route.request().postDataJSON()
+    const job = { id: 41, kind: 'backup_database', project: 'shop', database: 'shop_main', state: 'running', started_at: 1, steps: [], output: [], output_dropped: 0 }
+    return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify(job) })
+  })
+  await signIn()
+  await page.goto('/projects/shop/databases')
+  const main = page.getByRole('row', { name: /^shop_main/ })
+  await main.getByRole('button', { name: 'Back up now' }).click()
+  await expect(main.getByRole('status')).toHaveText(/Backing up…/)
+  expect(body).toEqual({ format: 'zip' })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(main.getByRole('button', { name: 'Back up now' })).toBeDisabled()
+  await expect(main.getByRole('button', { name: 'Back up…' })).toHaveCount(0)
+  expect(await seriousViolations(page)).toEqual([])
 })
 
 for (const scheme of ['light', 'dark'] as const) {

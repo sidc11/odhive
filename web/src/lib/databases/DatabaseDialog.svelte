@@ -243,8 +243,12 @@
               disabled={store.busy}
             />
             <p id="db-file-help" class={help}>
-              An Odoo backup (.zip with dump.sql and the filestore), a pg_dump archive or an SQL script. Restore only files
-              you trust.
+              {#if showAdvanced}
+                An Odoo backup (.zip with dump.sql and the filestore), a pg_dump archive or an SQL script. The format is found
+                from the file. Restore only files you trust.
+              {:else}
+                An Odoo backup (.zip) or a database file (.dump, .sql). Restore only files you trust.
+              {/if}
             </p>
             {#if tried && !file}<p class={problem}>Choose a file.</p>{/if}
           </div>

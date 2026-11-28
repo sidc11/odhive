@@ -148,4 +148,27 @@ describe('DatabasesStore', () => {
     const { store } = setup()
     expect(store.backupUrl('a b.zip')).toBe('/api/v1/projects/shop/backups/a%20b.zip')
   })
+
+  it('backs up in one click without a dialog, once at a time per database', async () => {
+    const job = databaseJob(3, 'backup_database', 'shop_main')
+    const { store, calls, jobs } = setup({ 'POST /projects/shop/databases/shop_main/backup': [202, job] })
+    await store.load()
+    const first = store.backupNow('shop_main')
+    expect(store.quickBackups.shop_main).toEqual({ status: 'sending' })
+    expect(await store.backupNow('shop_main')).toBe(false)
+    expect(await first).toBe(true)
+    expect(store.dialog).toBeNull()
+    expect(store.quickBackups.shop_main).toEqual({ status: 'job', id: 3 })
+    expect(jobs.get(3)?.state).toBe('running')
+    expect(await store.backupNow('shop_main')).toBe(false)
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([{ format: 'zip' }])
+    store.dismissBackup('shop_main')
+    expect(store.quickBackups).toEqual({})
+  })
+
+  it('keeps the reason a one-click backup was refused', async () => {
+    const { store } = setup({ 'POST /projects/shop/databases/shop_main/backup': [409, { error: 'busy', message: 'A job works on it' }] })
+    expect(await store.backupNow('shop_main')).toBe(false)
+    expect(store.quickBackups.shop_main).toEqual({ status: 'refused', message: 'A job works on it' })
+  })
 })

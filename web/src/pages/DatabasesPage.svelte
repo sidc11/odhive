@@ -2,6 +2,7 @@
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
   import { DatabasesStore, type DatabasesApi, type Dialog } from '../lib/databases/databases.svelte'
+  import BackupStatus from '../lib/databases/BackupStatus.svelte'
   import DatabaseDialog from '../lib/databases/DatabaseDialog.svelte'
   import { isDatabaseJob, TITLES } from '../lib/databases/progress'
   import { formatBytes, formatTime } from '../lib/format'
@@ -52,6 +53,11 @@
   const small =
     'inline-flex min-h-8 items-center justify-center rounded-md border border-line px-2 text-xs font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
   const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const summary = 'flex cursor-pointer list-none flex-wrap items-baseline gap-2 rounded-md [&::-webkit-details-marker]:hidden'
+  /** "(3)" once a list is loaded, for a collapsed section's heading. */
+  function count(loaded: { status: string; value?: readonly unknown[] }): string {
+    return loaded.status === 'ready' && loaded.value ? `(${loaded.value.length})` : ''
+  }
   const th = 'px-3 py-2 text-left text-xs font-semibold tracking-wide text-fg-muted uppercase'
   const td = 'px-3 py-2 align-top'
 </script>
@@ -138,15 +144,18 @@
             {#each list.databases as db (db.name)}
               {@const busy = store.jobOn(db.name)}
               {@const usable = db.valid_name && !busy}
+              {@const quick = store.quickBackups[db.name]}
+              {@const quickJob = quick?.status === 'job' && busy?.id === quick.id}
               <tr data-database={db.name}>
                 <th scope="row" class="{td} text-left font-medium">
                   <span class="font-mono break-words">{db.name}</span>
-                  {#if busy && isDatabaseJob(busy)}
+                  {#if busy && isDatabaseJob(busy) && !quickJob}
                     <span class="block text-xs font-normal text-state-starting">{TITLES[busy.kind]}…</span>
                   {:else if !db.valid_name}
                     <span class="block text-xs font-normal text-fg-muted">Name OdHive does not act on</span>
                   {/if}
                   {#if db.error}<span class="block text-xs font-normal text-state-crashed">{db.error}</span>{/if}
+                  <BackupStatus {store} database={db.name} />
                 </th>
                 <td class={td}>
                   {#if db.odoo}{db.odoo_version ?? db.odoo_series ?? 'Odoo'}{:else}<span class="text-fg-muted">Not Odoo</span>{/if}
@@ -164,7 +173,18 @@
                 </td>
                 <td class={td}>
                   <div class="flex flex-wrap justify-end gap-1" role="group" aria-label="Actions for {db.name}">
-                    <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'backup', database: db })}>Back up</button>
+                    <button
+                      type="button"
+                      class={small}
+                      disabled={!usable || quick?.status === 'sending'}
+                      title="Saves an Odoo backup (.zip, with attachments) in the project's backups folder"
+                      onclick={() => store.backupNow(db.name)}>Back up now</button
+                    >
+                    {#if showAdvanced}
+                      <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'backup', database: db })}
+                        >Back up…</button
+                      >
+                    {/if}
                     <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'snapshot', database: db })}>Save restore point</button>
                     <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'duplicate', database: db })}>Make a copy</button>
                     <button
@@ -184,9 +204,13 @@
     {/if}
   </section>
 
-  <section aria-labelledby="snapshots-heading" class="mt-8">
-    <h2 id="snapshots-heading" class="text-lg font-semibold" title="Snapshots">Restore points</h2>
-    <p class="text-sm text-fg-muted">Instant copies to go back to (snapshots), kept on the PostgreSQL server.</p>
+  <details class="group mt-8" data-testid="snapshots-section">
+    <summary class={summary}>
+      <span class="text-fg-muted transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
+      <h2 id="snapshots-heading" class="inline text-lg font-semibold" title="Snapshots">Restore points</h2>
+      <span class="text-sm text-fg-muted">{count(store.snapshots)}</span>
+    </summary>
+    <p class="mt-1 text-sm text-fg-muted">Instant copies to go back to (snapshots), kept on the PostgreSQL server.</p>
     {#if store.snapshots.status === 'error'}
       <p class="mt-2 text-sm text-state-crashed">{store.snapshots.message}</p>
     {:else if store.snapshots.status === 'ready'}
@@ -201,7 +225,7 @@
                 <p class="text-sm font-medium"><span class="font-mono">{snap.database}</span> · {formatTime(snap.created_at, { seconds: true })}</p>
                 <p class="text-xs text-fg-muted">
                   {#if snap.broken}<span class="text-state-crashed">Its PostgreSQL copy is gone; it can only be deleted.</span>{:else}
-                    {snap.size == null ? 'Size unknown' : formatBytes(snap.size)} · {snap.filestore ? 'with filestore' : 'no filestore'}
+                    {snap.size == null ? 'Size unknown' : formatBytes(snap.size)} · {snap.filestore ? 'with attachments' : 'no attachments'}
                   {/if}
                 </p>
               </div>
@@ -224,11 +248,15 @@
         </ul>
       {/if}
     {/if}
-  </section>
+  </details>
 
-  <section aria-labelledby="backups-heading" class="mt-8">
-    <h2 id="backups-heading" class="text-lg font-semibold">Backups</h2>
-    <p class="text-sm text-fg-muted">Files in the project's backups folder.</p>
+  <details class="group mt-6" data-testid="backups-section">
+    <summary class={summary}>
+      <span class="text-fg-muted transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
+      <h2 id="backups-heading" class="inline text-lg font-semibold">Backups</h2>
+      <span class="text-sm text-fg-muted">{count(store.backups)}</span>
+    </summary>
+    <p class="mt-1 text-sm text-fg-muted">Files in the project's backups folder.</p>
     {#if store.backups.status === 'error'}
       <p class="mt-2 text-sm text-state-crashed">{store.backups.message}</p>
     {:else if store.backups.status === 'ready'}
@@ -241,7 +269,7 @@
               <div class="min-w-0 flex-1">
                 <p class="font-mono text-sm break-all">{backup.file}</p>
                 <p class="text-xs text-fg-muted">
-                  {backup.format === 'zip' ? 'Odoo backup' : 'pg_dump archive'} · {formatBytes(backup.size)} · {formatTime(backup.modified_at)}
+                  {backup.format === 'zip' ? 'Odoo backup (.zip)' : 'Database only (.dump)'} · {formatBytes(backup.size)} · {formatTime(backup.modified_at)}
                 </p>
               </div>
               <div class="flex gap-1" role="group" aria-label="Actions for backup {backup.file}">
@@ -253,7 +281,7 @@
         </ul>
       {/if}
     {/if}
-  </section>
+  </details>
 {/if}
 
 <div class="mt-8 border-t border-line pt-4 pb-4">
