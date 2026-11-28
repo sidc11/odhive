@@ -403,6 +403,18 @@ export class ApiClient {
     return this.url(`${this.projectPath(project)}/backups/${segment(file)}`)
   }
 
+  /**
+   * Where the browser downloads a project's debug bundle (a plain link; the
+   * cookie signs it in). `instances` = whose logs go in (all when omitted).
+   */
+  debugBundleUrl(project: string, options: { instances?: string[]; sql?: boolean; postgres?: boolean } = {}): string {
+    return this.url(`${this.projectPath(project)}/debug-bundle`, {
+      instances: options.instances?.join(','),
+      sql: options.sql,
+      postgres: options.postgres,
+    })
+  }
+
   deleteBackup(project: string, file: string): Promise<void> {
     return this.call('DELETE', `${this.projectPath(project)}/backups/${segment(file)}`)
   }

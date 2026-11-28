@@ -1,0 +1,16 @@
+[options]
+admin_passwd = master pass with spaces
+db_password = pg-Secret-42
+smtp_password = s3cret-mail
+proxy_access_token = tok_ABCDEFGH1234
+db_user = odoo
+http_port = 8069
+2026-11-28 10:00:00,123 4242 INFO shop odoo.addons.base.models.res_users: Login failed for db:shop login:admin from 127.0.0.1
+2026-11-28 10:00:01,000 4242 WARNING shop odoo.http: connecting with pg-Secret-42 failed
+2026-11-28 10:00:02,000 4242 INFO shop odoo.addons.my_api: calling https://api.example.com/v1?api_key=AKIA0123456789&page=2
+2026-11-28 10:00:03,000 4242 INFO shop odoo.addons.my_api: headers {"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig", "Accept": "json"}
+2026-11-28 10:00:04,000 4242 INFO shop odoo.addons.sync: remote postgresql://odoo:hunter2pass@db.example.com:5432/shop
+2026-11-28 10:00:05,000 4242 INFO shop odoo.addons.sync: user hash $pbkdf2-sha512$600000$abcDEF$xyz123 stored
+2026-11-28 10:00:06,000 4242 INFO shop odoo.addons.sync: settings token: abcd1234efgh, secret='shh-its-secret', timeout=30
+2026-11-28 10:00:07,000 4242 INFO shop odoo.addons.sync: env MY_SERVICE_API_KEY=env-key-value-99 used
+2026-11-28 10:00:08,000 4242 INFO shop odoo.modules.loading: 42 modules loaded in 0.50s

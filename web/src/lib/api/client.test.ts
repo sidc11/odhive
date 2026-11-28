@@ -192,6 +192,11 @@ describe('ApiClient', () => {
     expect(calls[2]).toMatchObject({ headers: { 'X-OdHive': '1' }, body: { confirm: 'shop.main' } })
     expect(calls[4]?.body).toEqual({ format: 'dump' })
     expect(api.backupUrl('a b', 'x y.zip')).toBe('/api/v1/projects/a%20b/backups/x%20y.zip')
+    expect(api.debugBundleUrl('a b')).toBe('/api/v1/projects/a%20b/debug-bundle')
+    expect(api.debugBundleUrl('a b', { instances: ['main', 'test'], sql: false, postgres: true })).toBe(
+      '/api/v1/projects/a%20b/debug-bundle?instances=main%2Ctest&sql=false&postgres=true',
+    )
+    expect(api.debugBundleUrl('shop', { instances: [] })).toBe('/api/v1/projects/shop/debug-bundle?instances=')
   })
 
   it('reads the answer of an upload like any other', async () => {

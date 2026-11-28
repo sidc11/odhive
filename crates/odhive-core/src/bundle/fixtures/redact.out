@@ -1,0 +1,16 @@
+[options]
+admin_passwd = ********
+db_password = ********
+smtp_password = ********
+proxy_access_token = ********
+db_user = odoo
+http_port = 8069
+2026-11-28 10:00:00,123 4242 INFO shop odoo.addons.base.models.res_users: Login failed for db:shop login:admin from 127.0.0.1
+2026-11-28 10:00:01,000 4242 WARNING shop odoo.http: connecting with ******** failed
+2026-11-28 10:00:02,000 4242 INFO shop odoo.addons.my_api: calling https://api.example.com/v1?api_key=********&page=2
+2026-11-28 10:00:03,000 4242 INFO shop odoo.addons.my_api: headers {"Authorization": "********", "Accept": "json"}
+2026-11-28 10:00:04,000 4242 INFO shop odoo.addons.sync: remote postgresql://odoo:********@db.example.com:5432/shop
+2026-11-28 10:00:05,000 4242 INFO shop odoo.addons.sync: user hash ******** stored
+2026-11-28 10:00:06,000 4242 INFO shop odoo.addons.sync: settings token: ********, secret='********', timeout=30
+2026-11-28 10:00:07,000 4242 INFO shop odoo.addons.sync: env MY_SERVICE_API_KEY=******** used
+2026-11-28 10:00:08,000 4242 INFO shop odoo.modules.loading: 42 modules loaded in 0.50s

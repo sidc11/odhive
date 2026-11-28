@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod autofix;
+pub mod bundle;
 pub mod conf;
 pub mod config;
 pub mod db;

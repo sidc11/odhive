@@ -19,6 +19,11 @@ use crate::service::Service;
         (status = INTERNAL_SERVER_ERROR, description = "Config unreadable", body = ErrorBody),
     ))]
 pub(super) async fn check(State(svc): State<Service>) -> ApiResult<Json<Report>> {
+    Ok(Json(report(&svc).await?))
+}
+
+/// Runs the environment checks for the registered sources.
+pub(super) async fn report(svc: &Service) -> ApiResult<Report> {
     let cfg = svc.config()?;
     let mut opts = svc.env_options().clone();
     opts.discover = svc.discover_options().clone();
@@ -28,5 +33,5 @@ pub(super) async fn check(State(svc): State<Service>) -> ApiResult<Json<Report>>
         .filter(|s| s.edition == Edition::Community)
         .map(|s| Requirement::for_source(&s.id, &s.path, s.odoo_version))
         .collect();
-    Ok(Json(envcheck::run(&opts).await))
+    Ok(envcheck::run(&opts).await)
 }
