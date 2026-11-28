@@ -10,17 +10,18 @@ test('sign in, create a project with the wizard, start it and stop it', async ({
   await expect(page).toHaveURL(/\/new$/)
   await expect(page.getByRole('heading', { level: 1, name: 'New project' })).toBeVisible()
 
-  await page.getByLabel('Project name').fill(name)
-  await page.getByRole('button', { name: 'Next' }).click()
-
-  // The registered fake Odoo 19 source.
+  // Step 1: the registered fake Odoo 19 source; Enterprise stays "Community only".
   await page.getByRole('radio', { name: /Odoo 19\.0 · odoo-19\.0/ }).check()
-  // Enterprise, addons and Python keep their defaults (none, none, automatic).
+  await expect(page.getByRole('radio', { name: /Community only/ })).toBeChecked()
+  await page.getByRole('button', { name: 'Next' }).click()
+  // Step 2: no module folders of our own.
+  await expect(page.getByRole('heading', { name: /Step 2 of 3/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Next' }).click()
+  // Step 3: only the name; Python, port and database keep their defaults.
+  await page.getByLabel('Project name').fill(name)
+  await expect(page.getByTestId('wizard-summary')).toContainText(`${name}_main`)
+  await expect(page.getByRole('switch', { name: 'Change these defaults' })).toHaveAttribute('aria-checked', 'false')
   const create = page.getByRole('button', { name: 'Create project' })
-  for (let step = 0; step < 6 && !(await create.isVisible()); step += 1) {
-    await page.getByRole('button', { name: 'Next' }).click()
-  }
-  await expect(page.getByLabel('Name of this Odoo server')).toHaveValue('main')
   await create.click()
 
   // Project created, then its setup (a real venv) followed live.

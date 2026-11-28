@@ -5,16 +5,20 @@
   import { api, environment as defaultEnvironment, jobs, projects } from '../lib/stores'
   import SetupProgress from '../lib/wizard/SetupProgress.svelte'
   import { cloneSummary } from '../lib/wizard/progress'
-  import { CLONE_VERSIONS, ProjectWizard, STEP_LABELS, STEPS } from '../lib/wizard/wizard.svelte'
+  import { CLONE_VERSIONS, isAdvancedError, nameProblem, ProjectWizard, STEP_LABELS, STEPS } from '../lib/wizard/wizard.svelte'
+  import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
+  import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
 
   let {
     wizard = new ProjectWizard(api, jobs, projects),
     environment = defaultEnvironment,
-  }: { wizard?: ProjectWizard; environment?: EnvironmentStore } = $props()
+    advanced = defaultAdvanced,
+  }: { wizard?: ProjectWizard; environment?: EnvironmentStore; advanced?: AdvancedStore } = $props()
 
-  // Pre-check: what would stop Odoo from running on this machine.
   onMount(() => {
+    // Pre-check: what would stop Odoo from running on this machine.
     void environment.ensure()
+    if (wizard.sources.status === 'idle') void wizard.loadSources()
   })
   const envBlockers = $derived(environment.report ? blockers(environment.report) : [])
 
@@ -25,6 +29,14 @@
   let customPython = $state('')
   /** A step's problem is shown once Next was tried on it. */
   let tried = $state(false)
+  const showAdvanced = $derived(advanced.shown('wizard'))
+
+  // A problem in a field behind the switch opens it, so the field can be fixed.
+  $effect(() => {
+    if (wizard.stepId !== 'create') return
+    const code = wizard.createErrorCode
+    if ((tried && wizard.advancedProblem !== null) || (code !== null && isAdvancedError(code))) advanced.set('wizard', true)
+  })
 
   const phase = $derived(wizard.phase)
   const problem = $derived(wizard.problem())
@@ -142,33 +154,18 @@
           {STEP_LABELS[wizard.stepId]}
         </h2>
 
-        {#if wizard.stepId === 'name'}
-          <div class="flex flex-col gap-1.5">
-            <label for="wiz-name" class="text-sm font-medium">Project name</label>
-            <input
-              id="wiz-name"
-              class="{input} max-w-sm"
-              bind:value={wizard.name}
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="shop"
-              aria-describedby="wiz-name-help"
-              aria-invalid={tried && problem !== null}
-            />
-            <p id="wiz-name-help" class="text-sm text-fg-muted">
-              Lowercase letters, digits, - and _. The project folder and database names start with it.
-            </p>
-          </div>
-        {:else if wizard.stepId === 'source'}
+        {#if wizard.stepId === 'odoo'}
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium">Odoo Community source</legend>
+            <legend class="mb-2 text-sm font-medium">Which Odoo should this project use?</legend>
             {#if wizard.sources.status === 'loading' || wizard.sources.status === 'idle'}
-              <p class="text-sm text-fg-muted">Loading sources…</p>
+              <p class="text-sm text-fg-muted">Looking for Odoo…</p>
             {:else if wizard.sources.status === 'error'}
               <p class="text-sm text-state-crashed" role="alert">{wizard.sources.message}</p>
               <button type="button" class="{button} self-start" onclick={() => wizard.loadSources()}>Try again</button>
             {:else if wizard.communitySources.length === 0}
-              <p class="text-sm text-fg-muted">No Odoo source registered yet. Register a folder or clone Community below.</p>
+              <p class="text-sm text-fg-muted">
+                OdHive doesn't know any Odoo yet. Download Odoo Community, or use a folder where you already have it.
+              </p>
             {:else}
               {#each wizard.communitySources as source (source.id)}
                 <label class={option}>
@@ -191,7 +188,22 @@
           {#if wizard.sources.status === 'ready'}
             <div class="grid gap-4 md:grid-cols-2">
               <div class="flex flex-col gap-1.5 rounded-md border border-dashed border-line p-3">
-                <label for="wiz-community-path" class="text-sm font-medium">Use an existing folder</label>
+                <label for="wiz-clone" class="text-sm font-medium">Download Odoo Community</label>
+                <select id="wiz-clone" class={input} bind:value={cloneVersion} disabled={wizard.cloneJob !== null}>
+                  {#each CLONE_VERSIONS as version (version)}
+                    <option value={version}>Odoo {version}</option>
+                  {/each}
+                </select>
+                {#if wizard.cloneJob !== null}
+                  <p class="text-sm text-fg-muted" role="status">{cloneJob ? cloneSummary(cloneJob) : 'Starting…'}</p>
+                  <button type="button" class="{button} self-start" onclick={() => wizard.cancelClone()}>Cancel download</button>
+                {:else}
+                  <p class="text-xs text-fg-muted">From github.com/odoo/odoo into the workspace (about 1 GB).</p>
+                  <button type="button" class="{button} self-start" onclick={() => wizard.clone(cloneVersion)}>Download</button>
+                {/if}
+              </div>
+              <div class="flex flex-col gap-1.5 rounded-md border border-dashed border-line p-3">
+                <label for="wiz-community-path" class="text-sm font-medium">Use a folder you already have</label>
                 <input
                   id="wiz-community-path"
                   class={input}
@@ -201,81 +213,70 @@
                   onkeydown={onEnter(registerCommunity)}
                 />
                 <button type="button" class="{button} self-start" disabled={wizard.registering} onclick={registerCommunity}>
-                  {wizard.registering ? 'Checking…' : 'Register folder'}
+                  {wizard.registering ? 'Checking…' : 'Use this folder'}
                 </button>
-              </div>
-              <div class="flex flex-col gap-1.5 rounded-md border border-dashed border-line p-3">
-                <label for="wiz-clone" class="text-sm font-medium">Clone Odoo Community</label>
-                <select id="wiz-clone" class={input} bind:value={cloneVersion} disabled={wizard.cloneJob !== null}>
-                  {#each CLONE_VERSIONS as version (version)}
-                    <option value={version}>Odoo {version}</option>
-                  {/each}
-                </select>
-                {#if wizard.cloneJob !== null}
-                  <p class="text-sm text-fg-muted" role="status">{cloneJob ? cloneSummary(cloneJob) : 'Starting…'}</p>
-                  <button type="button" class="{button} self-start" onclick={() => wizard.cancelClone()}>Cancel clone</button>
-                {:else}
-                  <p class="text-xs text-fg-muted">Downloads Odoo Community from github.com/odoo/odoo into the workspace (about 1 GB).</p>
-                  <button type="button" class="{button} self-start" onclick={() => wizard.clone(cloneVersion)}>Clone</button>
-                {/if}
               </div>
             </div>
           {/if}
-          {#if wizard.sourceError}
-            <p class="text-sm text-state-crashed" role="alert">{wizard.sourceError}</p>
-          {/if}
-        {:else if wizard.stepId === 'enterprise'}
-          <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium">
-              Enterprise addons for Odoo {wizard.communitySource?.odoo_version} <span class="font-normal text-fg-muted">(optional)</span>
-            </legend>
-            <label class={option}>
-              <input
-                type="radio"
-                name="enterprise"
-                class="mt-1 accent-accent"
-                checked={wizard.enterprise === null}
-                onchange={() => (wizard.enterprise = null)}
-              />
-              <span class="text-sm font-medium">None (Community only)</span>
-            </label>
-            {#each wizard.enterpriseSources as source (source.id)}
+
+          {#if wizard.communitySource}
+            <fieldset class="flex flex-col gap-2">
+              <legend class="mb-2 text-sm font-medium">
+                Odoo Enterprise <span class="font-normal text-fg-muted">(optional)</span>
+              </legend>
               <label class={option}>
                 <input
                   type="radio"
                   name="enterprise"
                   class="mt-1 accent-accent"
-                  checked={wizard.enterprise === source.id}
-                  onchange={() => (wizard.enterprise = source.id)}
+                  checked={wizard.enterprise === null}
+                  onchange={() => (wizard.enterprise = null)}
                 />
-                <span class="min-w-0">
-                  <span class="block text-sm font-medium">{source.id}</span>
-                  <span class="block text-sm break-all text-fg-muted">{source.path}</span>
-                </span>
+                <span class="text-sm font-medium">No, Community only</span>
               </label>
-            {/each}
-          </fieldset>
-          <div class="flex max-w-xl flex-col gap-1.5 rounded-md border border-dashed border-line p-3">
-            <label for="wiz-enterprise-path" class="text-sm font-medium">Use an Enterprise folder</label>
-            <input
-              id="wiz-enterprise-path"
-              class={input}
-              bind:value={enterprisePath}
-              placeholder="/home/you/src/enterprise"
-              spellcheck="false"
-              onkeydown={onEnter(registerEnterprise)}
-            />
-            <button type="button" class="{button} self-start" disabled={wizard.registering} onclick={registerEnterprise}>
-              {wizard.registering ? 'Checking…' : 'Register folder'}
-            </button>
-          </div>
+              {#each wizard.enterpriseSources as source (source.id)}
+                <label class={option}>
+                  <input
+                    type="radio"
+                    name="enterprise"
+                    class="mt-1 accent-accent"
+                    checked={wizard.enterprise === source.id}
+                    onchange={() => (wizard.enterprise = source.id)}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">{source.id}</span>
+                    <span class="block text-sm break-all text-fg-muted">{source.path}</span>
+                  </span>
+                </label>
+              {/each}
+              <details class="rounded-md border border-dashed border-line p-3">
+                <summary class="cursor-pointer text-sm font-medium">
+                  Use an Enterprise folder for Odoo {wizard.communitySource.odoo_version}
+                </summary>
+                <div class="mt-2 flex max-w-xl flex-col gap-1.5">
+                  <label for="wiz-enterprise-path" class="text-sm">Enterprise folder</label>
+                  <input
+                    id="wiz-enterprise-path"
+                    class={input}
+                    bind:value={enterprisePath}
+                    placeholder="/home/you/src/enterprise"
+                    spellcheck="false"
+                    onkeydown={onEnter(registerEnterprise)}
+                  />
+                  <button type="button" class="{button} self-start" disabled={wizard.registering} onclick={registerEnterprise}>
+                    {wizard.registering ? 'Checking…' : 'Use this folder'}
+                  </button>
+                </div>
+              </details>
+            </fieldset>
+          {/if}
           {#if wizard.sourceError}
             <p class="text-sm text-state-crashed" role="alert">{wizard.sourceError}</p>
           {/if}
-        {:else if wizard.stepId === 'addons'}
+        {:else if wizard.stepId === 'modules'}
           <p class="text-sm text-fg-muted">
-            The project's own <code class="rounded bg-surface-sunken px-1">addons/</code> folder always comes first. Add folders
-            of modules you already have (absolute paths); they are used in this order.
+            Do you already have folders with your own Odoo modules? Add them here (full paths), in the order to use. You can
+            skip this: the project's own <code class="rounded bg-surface-sunken px-1">addons/</code> folder always comes first.
           </p>
           {#if wizard.addons.length > 0}
             <ul class="flex flex-col gap-2">
@@ -290,129 +291,156 @@
                     spellcheck="false"
                   />
                   <button type="button" class={button} onclick={() => wizard.removeAddons(index)}>
-                    Remove<span class="sr-only"> addons folder {index + 1}</span>
+                    Remove<span class="sr-only"> module folder {index + 1}</span>
                   </button>
                 </li>
               {/each}
             </ul>
           {/if}
           <button type="button" class="{button} self-start" onclick={() => wizard.addAddons()}>Add a folder</button>
-        {:else if wizard.stepId === 'python'}
-          <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium">Python</legend>
-            {#if wizard.pythons.status === 'loading' || wizard.pythons.status === 'idle'}
-              <p class="text-sm text-fg-muted" role="status">Looking for Python interpreters…</p>
-            {:else if wizard.pythons.status === 'error'}
-              <p class="text-sm text-state-crashed" role="alert">{wizard.pythons.message}</p>
-            {:else}
-              {@const list = wizard.pythons.value}
-              {@const recommended = list.interpreters.find((i) => i.path === list.recommended)}
-              <label class={option}>
-                <input
-                  type="radio"
-                  name="python"
-                  class="mt-1 accent-accent"
-                  checked={wizard.python === null}
-                  onchange={() => (wizard.python = null)}
-                />
-                <span class="min-w-0">
-                  <span class="block text-sm font-medium">Automatic <span class="font-normal text-fg-muted">(recommended)</span></span>
-                  <span class="block text-sm break-all text-fg-muted">
-                    {#if recommended}Python {recommended.version} · {recommended.path}{:else}{list.problem ?? 'No suitable interpreter found.'}{/if}
-                  </span>
-                </span>
-              </label>
-              {#each list.interpreters as python (python.path)}
-                {@const usable = python.compat !== 'too_old'}
-                <label class={option}>
-                  <input
-                    type="radio"
-                    name="python"
-                    class="mt-1 accent-accent"
-                    disabled={!usable}
-                    checked={wizard.python === python.path}
-                    onchange={() => (wizard.python = python.path)}
-                  />
-                  <span class="min-w-0">
-                    <span class="block text-sm font-medium">
-                      Python {python.version}
-                      {#if !python.standard}<span class="font-normal text-fg-muted">· {python.free_threaded ? 'free-threaded' : python.implementation}</span>{/if}
-                      {#if python.compat === 'too_old'}<span class="font-normal text-state-crashed">· too old for this Odoo</span>
-                      {:else if python.compat === 'too_new'}<span class="font-normal text-state-starting">· newer than Odoo supports</span>{/if}
-                    </span>
-                    <span class="block text-sm break-all text-fg-muted">{python.path}</span>
-                  </span>
-                </label>
-              {/each}
-              <label class={option}>
-                <input type="radio" name="python" class="mt-1 accent-accent" checked={otherPython} onchange={chooseOtherPython} />
-                <span class="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <span class="text-sm font-medium">Another Python</span>
-                  <input
-                    class={input}
-                    aria-label="Path to the Python program"
-                    bind:value={customPython}
-                    oninput={chooseOtherPython}
-                    placeholder="/usr/bin/python3.12"
-                    spellcheck="false"
-                  />
-                </span>
-              </label>
-              {#if list.support}
-                <p class="text-sm text-fg-muted">This Odoo supports Python {list.support.min.join('.')}–{list.support.max.join('.')}.</p>
-              {/if}
-            {/if}
-          </fieldset>
-          <fieldset class="flex flex-col gap-2">
-            <legend class="sr-only">Setup</legend>
-            <label class="flex items-center gap-2 text-sm">
-              <input type="checkbox" class="accent-accent" bind:checked={wizard.setupNow} />
-              Set up the project's Python after creating it
-            </label>
-            <label class="ml-6 flex items-center gap-2 text-sm has-disabled:opacity-50">
-              <input type="checkbox" class="accent-accent" bind:checked={wizard.installRequirements} disabled={!wizard.setupNow} />
-              Install the requirements of Odoo and the modules
-            </label>
-          </fieldset>
-        {:else if wizard.stepId === 'instance'}
-          <div class="grid max-w-xl gap-4 sm:grid-cols-2">
-            <div class="flex flex-col gap-1.5">
-              <label for="wiz-instance" class="text-sm font-medium" title="Instance id">Name of this Odoo server</label>
-              <input id="wiz-instance" class={input} bind:value={wizard.instanceId} autocomplete="off" spellcheck="false" />
-            </div>
-            <div class="flex flex-col gap-1.5">
-              <label for="wiz-port" class="text-sm font-medium">HTTP port</label>
-              <input
-                id="wiz-port"
-                class={input}
-                bind:value={wizard.httpPort}
-                inputmode="numeric"
-                placeholder="auto"
-                aria-describedby="wiz-port-help"
-              />
-            </div>
-            <div class="flex flex-col gap-1.5 sm:col-span-2">
-              <label for="wiz-db" class="text-sm font-medium">Database</label>
-              <input id="wiz-db" class={input} bind:value={wizard.db} placeholder={wizard.defaultDb} spellcheck="false" />
-            </div>
+        {:else if wizard.stepId === 'create'}
+          <div class="flex flex-col gap-1.5">
+            <label for="wiz-name" class="text-sm font-medium">Project name</label>
+            <input
+              id="wiz-name"
+              class="{input} max-w-sm"
+              bind:value={wizard.name}
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="shop"
+              aria-describedby="wiz-name-help"
+              aria-invalid={tried && nameProblem(wizard.name, wizard.takenNames) !== null}
+            />
+            <p id="wiz-name-help" class="text-sm text-fg-muted">
+              Lowercase letters, digits, - and _. The project folder and database names start with it.
+            </p>
           </div>
-          <p id="wiz-port-help" class="text-sm text-fg-muted">
-            Leave the port empty to use 8069, or the next free port when it is taken. A port you enter is kept: the start
-            fails while something else uses it.
-          </p>
 
-          <dl class="grid gap-x-4 gap-y-1 rounded-md bg-surface-sunken p-3 text-sm sm:grid-cols-[auto_1fr]">
-            <dt class="text-fg-muted">Project</dt>
-            <dd class="break-all">{wizard.name}</dd>
+          <dl class="grid gap-x-4 gap-y-1 rounded-md bg-surface-sunken p-3 text-sm sm:grid-cols-[auto_1fr]" data-testid="wizard-summary">
             <dt class="text-fg-muted">Odoo</dt>
             <dd class="break-all">{wizard.communitySource?.odoo_version} · {wizard.community}{wizard.enterprise ? ` + ${wizard.enterprise}` : ''}</dd>
-            <dt class="text-fg-muted">Addons</dt>
+            <dt class="text-fg-muted">Module folders</dt>
             <dd class="break-all">addons/{wizard.addons.filter((a) => a !== '').map((a) => `, ${a}`).join('')}</dd>
             <dt class="text-fg-muted">Python</dt>
             <dd class="break-all">
-              {wizard.python ?? 'automatic'}{wizard.setupNow ? (wizard.installRequirements ? ' · set up with requirements' : ' · set up without requirements') : ' · set up later'}
+              {wizard.python ?? 'Automatic'}{wizard.setupNow
+                ? wizard.installRequirements
+                  ? ' · set up now, with the packages Odoo needs'
+                  : ' · set up now, without installing packages'
+                : ' · set up later'}
             </dd>
+            <dt class="text-fg-muted">Port</dt>
+            <dd>{wizard.httpPort === '' ? '8069, or the next free one' : wizard.httpPort}</dd>
+            <dt class="text-fg-muted">Database</dt>
+            <dd class="break-all">{wizard.db === '' ? wizard.defaultDb : wizard.db}</dd>
           </dl>
+
+          <AdvancedToggle section="wizard" {advanced} label="Change these defaults" controls="wiz-advanced" />
+          {#if showAdvanced}
+            <div id="wiz-advanced" class="flex flex-col gap-4 rounded-md border border-line p-3">
+              <fieldset class="flex flex-col gap-2">
+                <legend class="mb-2 text-sm font-medium" title="Interpreter of the project's virtual environment">Python</legend>
+                {#if wizard.pythons.status === 'loading' || wizard.pythons.status === 'idle'}
+                  <p class="text-sm text-fg-muted" role="status">Looking for Python…</p>
+                {:else if wizard.pythons.status === 'error'}
+                  <p class="text-sm text-state-crashed" role="alert">{wizard.pythons.message}</p>
+                {:else}
+                  {@const list = wizard.pythons.value}
+                  {@const recommended = list.interpreters.find((i) => i.path === list.recommended)}
+                  <label class={option}>
+                    <input
+                      type="radio"
+                      name="python"
+                      class="mt-1 accent-accent"
+                      checked={wizard.python === null}
+                      onchange={() => (wizard.python = null)}
+                    />
+                    <span class="min-w-0">
+                      <span class="block text-sm font-medium">Automatic <span class="font-normal text-fg-muted">(recommended)</span></span>
+                      <span class="block text-sm break-all text-fg-muted">
+                        {#if recommended}Python {recommended.version} · {recommended.path}{:else}{list.problem ?? 'No suitable Python found.'}{/if}
+                      </span>
+                    </span>
+                  </label>
+                  {#each list.interpreters as python (python.path)}
+                    {@const usable = python.compat !== 'too_old'}
+                    <label class={option}>
+                      <input
+                        type="radio"
+                        name="python"
+                        class="mt-1 accent-accent"
+                        disabled={!usable}
+                        checked={wizard.python === python.path}
+                        onchange={() => (wizard.python = python.path)}
+                      />
+                      <span class="min-w-0">
+                        <span class="block text-sm font-medium">
+                          Python {python.version}
+                          {#if !python.standard}<span class="font-normal text-fg-muted">· {python.free_threaded ? 'free-threaded' : python.implementation}</span>{/if}
+                          {#if python.compat === 'too_old'}<span class="font-normal text-state-crashed">· too old for this Odoo</span>
+                          {:else if python.compat === 'too_new'}<span class="font-normal text-state-starting">· newer than Odoo supports</span>{/if}
+                        </span>
+                        <span class="block text-sm break-all text-fg-muted">{python.path}</span>
+                      </span>
+                    </label>
+                  {/each}
+                  <label class={option}>
+                    <input type="radio" name="python" class="mt-1 accent-accent" checked={otherPython} onchange={chooseOtherPython} />
+                    <span class="flex min-w-0 flex-1 flex-col gap-1.5">
+                      <span class="text-sm font-medium">Another Python</span>
+                      <input
+                        class={input}
+                        aria-label="Path to the Python program"
+                        bind:value={customPython}
+                        oninput={chooseOtherPython}
+                        placeholder="/usr/bin/python3.12"
+                        spellcheck="false"
+                      />
+                    </span>
+                  </label>
+                  {#if list.support}
+                    <p class="text-sm text-fg-muted">This Odoo supports Python {list.support.min.join('.')}–{list.support.max.join('.')}.</p>
+                  {/if}
+                {/if}
+              </fieldset>
+              <fieldset class="flex flex-col gap-2">
+                <legend class="sr-only">Setup</legend>
+                <label class="flex items-center gap-2 text-sm">
+                  <input type="checkbox" class="accent-accent" bind:checked={wizard.setupNow} />
+                  Set up the project's Python after creating it
+                </label>
+                <label class="ml-6 flex items-center gap-2 text-sm has-disabled:opacity-50">
+                  <input type="checkbox" class="accent-accent" bind:checked={wizard.installRequirements} disabled={!wizard.setupNow} />
+                  Install the Python packages Odoo and the modules need
+                </label>
+              </fieldset>
+              <div class="grid max-w-xl gap-4 sm:grid-cols-2">
+                <div class="flex flex-col gap-1.5">
+                  <label for="wiz-instance" class="text-sm font-medium" title="Instance id">Name of this Odoo server</label>
+                  <input id="wiz-instance" class={input} bind:value={wizard.instanceId} autocomplete="off" spellcheck="false" />
+                </div>
+                <div class="flex flex-col gap-1.5">
+                  <label for="wiz-port" class="text-sm font-medium" title="HTTP port">Port</label>
+                  <input
+                    id="wiz-port"
+                    class={input}
+                    bind:value={wizard.httpPort}
+                    inputmode="numeric"
+                    placeholder="auto"
+                    aria-describedby="wiz-port-help"
+                  />
+                </div>
+                <div class="flex flex-col gap-1.5 sm:col-span-2">
+                  <label for="wiz-db" class="text-sm font-medium">Database</label>
+                  <input id="wiz-db" class={input} bind:value={wizard.db} placeholder={wizard.defaultDb} spellcheck="false" />
+                </div>
+              </div>
+              <p id="wiz-port-help" class="text-sm text-fg-muted">
+                Leave the port empty to use 8069, or the next free port when it is taken. A port you enter is kept: Odoo
+                can't start while something else uses it.
+              </p>
+            </div>
+          {/if}
         {/if}
 
         {#if tried && problem}
@@ -444,7 +472,7 @@
       </h2>
       <p class="mt-1 text-sm text-fg-muted">
         {phase.name === 'setting_up'
-          ? 'Creating the virtual environment and installing requirements. This can take a few minutes.'
+          ? "Setting up the project's Python and installing the packages Odoo needs. This can take a few minutes."
           : 'You can try again, or open the project and set it up later.'}
       </p>
       <div class="mt-4">
@@ -469,8 +497,8 @@
       <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold">{phase.project.name} is ready</h2>
       <p class="mt-1 text-sm text-fg-muted">
         {phase.job !== null
-          ? 'Its Python environment is set up. Start its instance from the dashboard or the project page.'
-          : 'Set up its Python environment before starting it.'}
+          ? 'Its Python is set up. Start it from the dashboard or the project page.'
+          : 'Set up its Python before starting it.'}
       </p>
       {#if setupJob}
         <div class="mt-4"><SetupProgress job={setupJob} install={wizard.installRequirements} /></div>

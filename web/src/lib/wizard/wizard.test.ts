@@ -4,7 +4,7 @@ import type { Job, PythonList, SourceEntry } from '../api'
 import { ApiClient } from '../api/client'
 import { JobsStore } from '../jobs.svelte'
 import { ProjectsStore } from '../projects.svelte'
-import { dbProblem, nameProblem, pathProblem, portProblem, ProjectWizard, STEPS, stepOfError } from './wizard.svelte'
+import { dbProblem, isAdvancedError, nameProblem, pathProblem, portProblem, ProjectWizard, STEPS, stepOfError } from './wizard.svelte'
 
 const C19: SourceEntry = { id: 'odoo-19.0', edition: 'community', odoo_version: '19.0', path: '/src/odoo-19.0' }
 const C20: SourceEntry = { id: 'odoo-20.0', edition: 'community', odoo_version: '20.0', path: '/src/odoo-20.0' }
@@ -35,11 +35,10 @@ function setup(routes: Parameters<typeof routedFetch>[0] = {}) {
 
 /** Fills every step with valid answers, ending on the last step. */
 async function fillIn(wizard: ProjectWizard): Promise<void> {
-  wizard.name = 'shop'
-  expect(wizard.next()).toBe(true)
   await wizard.loadSources()
   wizard.chooseCommunity('odoo-19.0')
   while (!wizard.isLast) expect(wizard.next()).toBe(true)
+  wizard.name = 'shop'
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -61,41 +60,57 @@ describe('field checks', () => {
   })
 
   it('send create errors back to their step', () => {
-    expect(stepOfError('exists')).toBe('name')
-    expect(stepOfError('bad_addons_path')).toBe('addons')
-    expect(stepOfError('invalid_project')).toBe('instance')
+    expect(stepOfError('exists')).toBe('create')
+    expect(stepOfError('unknown_source')).toBe('odoo')
+    expect(stepOfError('bad_addons_path')).toBe('modules')
+    expect(stepOfError('invalid_project')).toBe('create')
+    // Only the name is outside the Advanced part of the last step.
+    expect(isAdvancedError('exists')).toBe(false)
+    expect(isAdvancedError('invalid_name')).toBe(false)
+    expect(isAdvancedError('bad_addons_path')).toBe(false)
+    expect(isAdvancedError('bad_path')).toBe(true)
+    expect(isAdvancedError('invalid_project')).toBe(true)
   })
 })
 
 describe('ProjectWizard', () => {
   it('only moves on from a finished step, and back only to reached ones', async () => {
-    const { wizard, projects } = setup()
+    const { wizard, projects } = setup({ 'GET /sources': [200, []] })
     await projects.load()
+    await wizard.loadSources()
     expect(wizard.next()).toBe(false)
+    expect(wizard.problem()).toMatch(/Choose an Odoo source/)
+    wizard.sources = { status: 'ready', value: [C19] }
+    wizard.chooseCommunity('odoo-19.0')
+    expect(wizard.next()).toBe(true)
+    expect(wizard.stepId).toBe('modules')
+    wizard.goto(2)
+    expect(wizard.stepId).toBe('modules')
+    wizard.back()
+    expect(wizard.stepId).toBe('odoo')
+    wizard.goto(1)
+    expect(wizard.stepId).toBe('modules')
+    expect(wizard.next()).toBe(true)
+    expect(wizard.isLast).toBe(true)
+    expect(wizard.problem()).toMatch(/Enter a name/)
     wizard.name = 'taken'
     expect(wizard.problem()).toMatch(/exists/)
     wizard.name = 'shop'
-    expect(wizard.next()).toBe(true)
-    expect(wizard.stepId).toBe('source')
-    wizard.goto(4)
-    expect(wizard.stepId).toBe('source')
-    wizard.back()
-    expect(wizard.stepId).toBe('name')
-    wizard.goto(1)
-    expect(wizard.stepId).toBe('source')
+    expect(wizard.problem()).toBeNull()
+    expect(wizard.next()).toBe(false)
   })
 
   it('loads sources, picks the newest series and drops an Enterprise tree of another one', async () => {
     const { wizard } = setup()
-    wizard.name = 'shop'
-    wizard.next()
     await wizard.loadSources()
     expect(wizard.community).toBe('odoo-20.0')
     expect(wizard.enterpriseSources).toEqual([])
     wizard.chooseCommunity('odoo-19.0')
     expect(wizard.enterpriseSources).toEqual([E19])
+    wizard.enterprise = 'enterprise-20.0'
+    expect(wizard.problem('odoo')).toMatch(/Enterprise/)
     wizard.enterprise = 'enterprise-19.0'
-    expect(wizard.problem('enterprise')).toBeNull()
+    expect(wizard.problem('odoo')).toBeNull()
     wizard.chooseCommunity('odoo-20.0')
     expect(wizard.enterprise).toBeNull()
   })
@@ -146,7 +161,7 @@ describe('ProjectWizard', () => {
     const cloning = wizard.clone('20.0')
     await tick()
     expect(wizard.cloneJob).toBe(7)
-    expect(wizard.problem('source')).toMatch(/Wait/)
+    expect(wizard.problem('odoo')).toMatch(/Wait/)
     jobs.apply({
       type: 'job_events',
       events: [
@@ -179,20 +194,32 @@ describe('ProjectWizard', () => {
     expect(calls.filter((c) => c.path.startsWith('/pythons'))).toHaveLength(1)
   })
 
-  it('checks addons and instance fields', async () => {
+  it('checks module folders and the fields behind Advanced', async () => {
     const { wizard } = setup()
     await fillIn(wizard)
     wizard.addAddons('relative/path')
-    expect(wizard.problem('addons')).toMatch(/absolute/)
+    expect(wizard.problem('modules')).toMatch(/absolute/)
     wizard.addons[0] = '/home/dev/addons'
-    expect(wizard.problem('addons')).toBeNull()
+    expect(wizard.problem('modules')).toBeNull()
+    expect(wizard.advancedProblem).toBeNull()
     wizard.httpPort = '80'
-    expect(wizard.problem('instance')).toMatch(/port/)
+    expect(wizard.problem('create')).toMatch(/port/)
+    expect(wizard.advancedProblem).toMatch(/port/)
     wizard.httpPort = ''
     wizard.instanceId = 'Main'
-    expect(wizard.problem('instance')).toMatch(/instance id/)
+    expect(wizard.advancedProblem).toMatch(/name of this Odoo server/)
     wizard.instanceId = 'dev'
+    wizard.python = 'python3'
+    expect(wizard.advancedProblem).toMatch(/absolute/)
+    wizard.python = null
+    wizard.db = 'a;b'
+    expect(wizard.advancedProblem).not.toBeNull()
+    wizard.db = ''
     expect(wizard.defaultDb).toBe('shop_dev')
+    // The name problem is said first.
+    wizard.name = ''
+    wizard.httpPort = '80'
+    expect(wizard.problem('create')).toMatch(/Enter a name/)
   })
 
   it('creates the project, sets it up and follows the job to the end', async () => {
@@ -246,16 +273,17 @@ describe('ProjectWizard', () => {
     await fillIn(wizard)
     await wizard.create()
     expect(wizard.phase).toEqual({ name: 'editing' })
-    expect(wizard.stepId).toBe('addons')
+    expect(wizard.stepId).toBe('modules')
     expect(wizard.createError).toBe('/gone is not a folder')
+    expect(wizard.createErrorCode).toBe('bad_addons_path')
   })
 
   it('jumps to the first unfinished step instead of creating', async () => {
     const { wizard, calls } = setup()
     await fillIn(wizard)
-    wizard.name = ''
+    wizard.addAddons('relative')
     await wizard.create()
-    expect(wizard.stepId).toBe('name')
+    expect(wizard.stepId).toBe('modules')
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
@@ -301,6 +329,6 @@ describe('ProjectWizard', () => {
   })
 
   it('covers every step', () => {
-    expect(STEPS).toEqual(['name', 'source', 'enterprise', 'addons', 'python', 'instance'])
+    expect(STEPS).toEqual(['odoo', 'modules', 'create'])
   })
 })
