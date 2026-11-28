@@ -5,16 +5,14 @@ import { ApiRequestError, type ApiClient } from '../api/client'
 import type { JobsStore } from '../jobs.svelte'
 import type { ProjectsStore } from '../projects.svelte'
 
-export const STEPS = ['name', 'source', 'enterprise', 'addons', 'python', 'instance'] as const
+/** Odoo (Community + optional Enterprise) → own module folders → name and create. */
+export const STEPS = ['odoo', 'modules', 'create'] as const
 export type StepId = (typeof STEPS)[number]
 
 export const STEP_LABELS: Record<StepId, string> = {
-  name: 'Name',
-  source: 'Odoo source',
-  enterprise: 'Enterprise',
-  addons: 'Modules',
-  python: 'Python',
-  instance: 'Odoo server',
+  odoo: 'Odoo',
+  modules: 'Your modules',
+  create: 'Name & create',
 }
 
 /** Series OdHive can clone (Odoo 19 and 20 Community). */
@@ -62,18 +60,18 @@ function message(error: unknown): string {
 /** The step a create error belongs to. */
 export function stepOfError(code: string): StepId {
   switch (code) {
-    case 'invalid_name':
-    case 'exists':
-      return 'name'
     case 'unknown_source':
-      return 'source'
+      return 'odoo'
     case 'bad_addons_path':
-      return 'addons'
-    case 'bad_path':
-      return 'python'
+      return 'modules'
     default:
-      return 'instance'
+      return 'create'
   }
+}
+
+/** Whether a create error is about a field behind the last step's Advanced switch. */
+export function isAdvancedError(code: string): boolean {
+  return stepOfError(code) === 'create' && code !== 'invalid_name' && code !== 'exists'
 }
 
 export type Phase =
@@ -119,6 +117,8 @@ export class ProjectWizard {
   phase = $state<Phase>({ name: 'editing' })
   /** Why the last create failed, shown on `step`. */
   createError = $state<string | null>(null)
+  /** Error code of the last failed create, if the server sent one. */
+  createErrorCode = $state<string | null>(null)
 
   private readonly api: ApiClient
   private readonly jobs: JobsStore
@@ -136,7 +136,7 @@ export class ProjectWizard {
   }
 
   get stepId(): StepId {
-    return STEPS[this.step] ?? 'name'
+    return STEPS[this.step] ?? 'odoo'
   }
 
   get takenNames(): string[] {
@@ -165,16 +165,13 @@ export class ProjectWizard {
   /** What keeps step `id` from being finished, or null. */
   problem(id: StepId = this.stepId): string | null {
     switch (id) {
-      case 'name':
-        return nameProblem(this.name, this.takenNames)
-      case 'source':
-        if (this.cloneJob !== null) return 'Wait for the clone to finish.'
-        return this.communitySource ? null : 'Choose an Odoo source.'
-      case 'enterprise':
+      case 'odoo':
+        if (this.cloneJob !== null) return 'Wait for the download to finish.'
+        if (!this.communitySource) return 'Choose an Odoo source.'
         return this.enterprise === null || this.enterpriseSources.some((s) => s.id === this.enterprise)
           ? null
-          : 'Choose an Enterprise tree of the same Odoo series, or none.'
-      case 'addons':
+          : 'Choose an Enterprise folder of the same Odoo version, or none.'
+      case 'modules':
         // Empty rows are left out of the request.
         return (
           this.addons
@@ -182,13 +179,20 @@ export class ProjectWizard {
             .map((path) => pathProblem(path))
             .find((p) => p !== null) ?? null
         )
-      case 'python':
-        return this.python === null ? null : pathProblem(this.python, 'the interpreter path')
-      case 'instance':
-        if (this.instanceId === '') return 'Enter a name for this Odoo server.'
-        if (!NAME_RE.test(this.instanceId)) return 'Use lowercase letters, digits, - and _ for the instance id.'
-        return dbProblem(this.db) ?? portProblem(this.httpPort)
+      case 'create':
+        return nameProblem(this.name, this.takenNames) ?? this.advancedProblem
     }
+  }
+
+  /** What is wrong with the Python, server name, database or port fields, or null. */
+  get advancedProblem(): string | null {
+    if (this.python !== null) {
+      const python = pathProblem(this.python, 'the path to the Python program')
+      if (python) return python
+    }
+    if (this.instanceId === '') return 'Enter a name for this Odoo server.'
+    if (!NAME_RE.test(this.instanceId)) return 'Use lowercase letters, digits, - and _ for the name of this Odoo server.'
+    return dbProblem(this.db) ?? portProblem(this.httpPort)
   }
 
   get isLast(): boolean {
@@ -212,8 +216,8 @@ export class ProjectWizard {
     if (index > this.reached && !forward) return
     this.step = index
     this.reached = Math.max(this.reached, index)
-    if (STEPS[index] === 'source' && this.sources.status === 'idle') void this.loadSources()
-    if (STEPS[index] === 'python') void this.loadPythons()
+    if (STEPS[index] === 'odoo' && this.sources.status === 'idle') void this.loadSources()
+    if (STEPS[index] === 'create') void this.loadPythons()
   }
 
   async loadSources(): Promise<void> {
@@ -359,13 +363,17 @@ export class ProjectWizard {
     }
     this.phase = { name: 'creating' }
     this.createError = null
+    this.createErrorCode = null
     let project: Project
     try {
       project = await this.api.createProject(this.request())
     } catch (error) {
       this.phase = { name: 'editing' }
       this.createError = message(error)
-      if (error instanceof ApiRequestError) this.goto(STEPS.indexOf(stepOfError(error.code)), true)
+      if (error instanceof ApiRequestError) {
+        this.createErrorCode = error.code
+        this.goto(STEPS.indexOf(stepOfError(error.code)), true)
+      }
       return
     }
     void this.projects.load()
