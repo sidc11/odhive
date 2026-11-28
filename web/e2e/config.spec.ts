@@ -26,9 +26,9 @@ test('the config builder edits options from the schema and keeps secrets hidden'
   try {
     await signIn()
     await page.goto('/projects/shop')
-    await page.getByRole('link', { name: 'Odoo options' }).click()
+    await page.getByRole('link', { name: 'Odoo settings' }).click()
     await expect(page).toHaveURL(/\/projects\/shop\/config$/)
-    await expect(page.getByRole('heading', { level: 1, name: 'Odoo options' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: 'Odoo settings' })).toBeVisible()
 
     // Search narrows the form to matching options, in their sections.
     const search = page.getByRole('searchbox', { name: 'Search options' })

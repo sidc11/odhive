@@ -68,7 +68,7 @@ const LABELS: Record<DatabaseJobKind, Record<string, string>> = {
     check: 'Check it is gone',
   },
   duplicate_database: {
-    stop_instances: 'Stop the instances using it',
+    stop_instances: 'Stop the Odoo servers using it',
     copy: 'Copy the database and its filestore',
     check: 'Check the copy',
     cleanup: 'Remove the unfinished copy',
@@ -79,14 +79,14 @@ const LABELS: Record<DatabaseJobKind, Record<string, string>> = {
     check: 'Check the file',
   },
   snapshot_database: {
-    stop_instances: 'Stop the instances using it',
+    stop_instances: 'Stop the Odoo servers using it',
     copy: 'Copy the database',
     filestore: 'Keep the filestore',
     cleanup: 'Remove the unfinished snapshot',
     restart_instances: 'Start the instances again',
   },
   restore_snapshot: {
-    stop_instances: 'Stop the instances using it',
+    stop_instances: 'Stop the Odoo servers using it',
     copy: 'Copy the snapshot',
     filestore: 'Prepare the filestore',
     swap: 'Swap in the restored database',

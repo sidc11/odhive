@@ -24,7 +24,7 @@
   {#if totals.projects === 0}
     <div class="mt-6 rounded-lg border border-dashed border-line bg-surface-raised p-6 text-center">
       <p class="font-medium">No projects yet</p>
-      <p class="mt-1 text-sm text-fg-muted">Create one to set up Odoo, its Python environment and a first instance.</p>
+      <p class="mt-1 text-sm text-fg-muted">Create one to get Odoo running with your modules — OdHive sets up Python and a database for it.</p>
       <a
         href={routeHref({ name: 'new_project' })}
         class="mt-4 inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-fg hover:opacity-90"
@@ -44,7 +44,7 @@
         onclick={router.link}>New project</a
       >
     </div>
-    <h2 class="sr-only">Instances</h2>
+    <h2 class="sr-only">Odoo servers</h2>
     <ul class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
       {#each projects.state.projects as project (project.name)}
         {#if project.error}

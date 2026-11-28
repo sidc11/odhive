@@ -191,7 +191,7 @@ export class Notifier {
           kind: 'warning',
           key,
           title: `${name}: install ${what}?`,
-          body: 'It is not in Odoo’s requirements or a module manifest. Install it into the project venv?',
+          body: 'It is not in Odoo’s requirements or a module manifest. Install it into the project’s Python?',
           actions: [
             { label: 'Install', run: () => this.fix(event.project, event.instance, key, true) },
             { label: 'Not now', run: () => this.fix(event.project, event.instance, key, false) },
@@ -203,7 +203,7 @@ export class Notifier {
           kind: 'warning',
           key,
           title: `${name}: missing Python ${what}`,
-          body: 'Auto-fix is off for this instance; install it into the project venv.',
+          body: 'Installing missing packages is off for this Odoo server; install it into the project’s Python.',
         })
         break
       case 'give_up': {
@@ -214,7 +214,7 @@ export class Notifier {
             : reason.reason === 'still_missing'
               ? `${reason.package} was installed but the module is still missing.`
               : reason.refusal === 'part_of_odoo'
-                ? 'The module is part of Odoo itself; check the addons path.'
+                ? 'The module is part of Odoo itself; check the project’s module folders.'
                 : 'The name is not a valid package name.'
         this.toasts.push({ kind: 'error', key, title: `${name}: missing Python ${what}`, body: why })
         break

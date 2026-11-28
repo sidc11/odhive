@@ -84,13 +84,13 @@ describe('InstanceCard', () => {
     const view = instanceView('main')
     const { card } = show(view, { project: project('shop', [view], { has_venv: false }) })
     expect(within(card).getByRole('button', { name: 'Start' })).toBeDisabled()
-    expect(within(card).getByText(/Python environment/)).toBeInTheDocument()
+    expect(within(card).getByText(/Set up Python/)).toBeInTheDocument()
   })
 
   it('shows why it crashed', () => {
     const crashed = live('shop', 'main', { state: 'crashed', exit: { code: 3, port_in_use: false, tail: '' } })
     const { card } = show(instanceView('main', { live: crashed }))
-    expect(within(card).getByText('Crashed with exit code 3')).toBeInTheDocument()
+    expect(within(card).getByText('Stopped unexpectedly (exit code 3)')).toBeInTheDocument()
     expect(within(card).getByRole('button', { name: 'Start' })).toBeEnabled()
   })
 

@@ -154,7 +154,7 @@ describe('App shell', () => {
         { project: 'shop', instance: 'main', event: 'status', status: { state: 'crashed', exit: { code: 3, port_in_use: false, tail: '' } } },
       ],
     })
-    expect(await nav.findByRole('link', { name: 'Crashed main' })).toBeInTheDocument()
+    expect(await nav.findByRole('link', { name: 'Stopped unexpectedly main' })).toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('shop/main crashed')
     expect(nav.getByRole('link', { name: /shop/ })).toHaveTextContent('0/2')
   })

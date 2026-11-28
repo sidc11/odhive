@@ -43,6 +43,6 @@
       {/key}
     </div>
   {:else if projects.state.status === 'ready'}
-    <p class="mt-2 text-sm text-fg-muted">No instance “{instance}” in project “{project}”.</p>
+    <p class="mt-2 text-sm text-fg-muted">No Odoo server “{instance}” in project “{project}”.</p>
   {/if}
 </div>

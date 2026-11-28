@@ -129,7 +129,7 @@
     >
       <header class="flex items-start gap-2 border-b border-line p-4">
         <div class="min-w-0 flex-1">
-          <h2 id="settings-title" class="text-lg font-semibold">Instance settings</h2>
+          <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
           <p id="settings-subtitle" class="truncate text-sm text-fg-muted">{target.project} / {target.instance}</p>
         </div>
         <button type="button" class="{button} px-2" aria-label="Close" onclick={requestClose}>
@@ -151,7 +151,7 @@
         <form class="flex min-h-0 flex-1 flex-col" onsubmit={save} novalidate>
           <div class="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
             <fieldset class="flex flex-col gap-2">
-              <legend class="mb-2 text-sm font-medium">Smart Reload</legend>
+              <legend class="mb-2 text-sm font-medium" title="Smart Reload">When you save a file</legend>
               {#each RELOAD_MODES as mode (mode.value)}
                 <label class={option}>
                   <input type="radio" name="reload_mode" class="mt-1 accent-accent" value={mode.value} bind:group={f.reloadMode} />
@@ -164,7 +164,7 @@
             </fieldset>
 
             <fieldset class="flex flex-col gap-2">
-              <legend class="mb-2 text-sm font-medium">Missing Python packages</legend>
+              <legend class="mb-2 text-sm font-medium">When a Python package is missing</legend>
               {#each AUTOFIX_MODES as mode (mode.value)}
                 <label class={option}>
                   <input type="radio" name="autofix_mode" class="mt-1 accent-accent" value={mode.value} bind:group={f.autofixMode} />
@@ -177,13 +177,13 @@
             </fieldset>
 
             <fieldset class="flex flex-col gap-2">
-              <legend class="mb-2 text-sm font-medium">SQL log</legend>
+              <legend class="mb-2 text-sm font-medium">Database queries</legend>
               <label class={option}>
                 <input type="checkbox" name="sql_log" class="mt-1 accent-accent" bind:checked={f.sqlLog} />
                 <span class="min-w-0">
-                  <span class="block text-sm font-medium">Log SQL queries</span>
+                  <span class="block text-sm font-medium">Show database queries in the log</span>
                   <span class="block text-sm text-fg-muted">
-                    Odoo logs every query it runs (<code>odoo.sql_db:DEBUG</code>), shown as the SQL source in the log viewer.
+                    Odoo writes every query it runs to the log, shown as the SQL source (log handler <code>odoo.sql_db:DEBUG</code>).
                     Busy servers log a lot.
                   </span>
                 </span>
@@ -191,7 +191,7 @@
             </fieldset>
 
             <div class="flex flex-col gap-2">
-              <label for="settings-args" class="text-sm font-medium">Extra odoo-bin arguments</label>
+              <label for="settings-args" class="text-sm font-medium">Extra Odoo command-line arguments</label>
               <textarea
                 id="settings-args"
                 class="{input} min-h-24 py-2 font-mono"
@@ -204,7 +204,7 @@
                 aria-invalid={f.argNotes.some((n) => n.blocking)}
               ></textarea>
               <p id="settings-args-help" class="text-sm text-fg-muted">
-                One argument per line, passed as is (no shell). Ports, database, addons path and workers are set by OdHive.
+                One argument per line, passed to odoo-bin as is (no shell). Ports, database, module folders and workers are set by OdHive.
               </p>
               {#if f.argNotes.length > 0}
                 <ul id="settings-args-notes" class="flex flex-col gap-1 text-sm">

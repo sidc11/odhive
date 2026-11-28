@@ -12,26 +12,26 @@ export interface ModeChoice<T> {
 export const RELOAD_MODES: ModeChoice<ReloadMode>[] = [
   {
     value: 'auto',
-    label: 'Smart',
+    label: 'Reload Odoo for me',
     description:
-      'Python changes restart Odoo, data files and manifests restart it with -u <module>, static files only refresh the browser.',
+      'Python changes restart Odoo, changed views and data update their module (-u), CSS/JS only refresh the browser.',
   },
   {
     value: 'restart',
-    label: 'Restart only',
-    description: 'Code and data changes restart Odoo without updating modules; static files refresh the browser.',
+    label: 'Only restart',
+    description: 'Code and data changes restart Odoo without updating modules; CSS/JS refresh the browser.',
   },
-  { value: 'off', label: 'Off', description: 'Files are not watched.' },
+  { value: 'off', label: 'Do nothing', description: 'Saved files are not watched.' },
 ]
 
 export const AUTOFIX_MODES: ModeChoice<AutofixMode>[] = [
   {
     value: 'auto',
-    label: 'Automatic',
+    label: 'Install it for me',
     description: 'Packages from trusted sources are installed and Odoo restarts; you are asked about any others.',
   },
-  { value: 'ask', label: 'Ask first', description: 'You are asked before any package is installed.' },
-  { value: 'off', label: 'Off', description: 'Missing packages are only reported.' },
+  { value: 'ask', label: 'Ask me first', description: 'You are asked before any package is installed.' },
+  { value: 'off', label: 'Only tell me', description: 'Missing packages are only reported.' },
 ]
 
 /** Whether `arg` sets one of `managed` (`--opt`, `--opt=v`, `-o`, `-ov`). */

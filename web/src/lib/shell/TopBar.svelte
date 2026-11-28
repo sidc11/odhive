@@ -20,7 +20,7 @@
       case 'new_project':
         return [{ label: 'New project' }]
       case 'environment':
-        return [{ label: 'Environment' }]
+        return [{ label: 'This machine' }]
       case 'project':
         return [{ label: route.project }]
       case 'instance':
@@ -31,7 +31,7 @@
       case 'config':
         return [
           { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
-          { label: 'Odoo options' },
+          { label: 'Odoo settings' },
         ]
       case 'databases':
         return [

@@ -77,15 +77,15 @@
       case 'delete':
         return 'Delete database'
       case 'duplicate':
-        return 'Duplicate database'
+        return 'Make a copy of the database'
       case 'backup':
         return 'Back up database'
       case 'snapshot':
-        return 'Take a snapshot'
+        return 'Save a restore point'
       case 'restore_snapshot':
-        return 'Restore snapshot'
+        return 'Go back to a restore point'
       case 'delete_snapshot':
-        return 'Delete snapshot'
+        return 'Delete restore point'
       case 'delete_backup':
         return 'Delete backup'
       case 'job':
@@ -175,11 +175,11 @@
     create: 'Create',
     restore: 'Upload and restore',
     delete: 'Delete',
-    duplicate: 'Duplicate',
+    duplicate: 'Make the copy',
     backup: 'Back up',
-    snapshot: 'Take snapshot',
-    restore_snapshot: 'Restore',
-    delete_snapshot: 'Delete snapshot',
+    snapshot: 'Save restore point',
+    restore_snapshot: 'Go back to it',
+    delete_snapshot: 'Delete restore point',
     delete_backup: 'Delete backup',
   }
   const danger = $derived(
@@ -320,7 +320,7 @@
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={neutralize} disabled={store.busy} />
           <span>
-            <span class="block font-medium">Neutralize</span>
+            <span class="block font-medium" title="Neutralize">Cut links to the outside</span>
             <span class="block text-fg-muted">Turns off outgoing mail servers, scheduled actions and other links to the outside.</span>
           </span>
         </label>
@@ -350,7 +350,7 @@
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={takeSnapshot} />
           <span>
-            <span class="block font-medium">Take a snapshot first</span>
+            <span class="block font-medium">Save a restore point first</span>
             <span class="block text-fg-muted">A restore point to undo the delete with.</span>
           </span>
         </label>
@@ -373,19 +373,19 @@
           <label class="flex items-start gap-2 text-sm">
             <input type="radio" name="backup-format" value="zip" class={check} bind:group={format} />
             <span>
-              <span class="block font-medium">Odoo backup (.zip)</span>
-              <span class="block text-fg-muted">The database, the filestore and a manifest, like Odoo's database manager.</span>
+              <span class="block font-medium">Odoo backup (.zip, with attachments)</span>
+              <span class="block text-fg-muted">The database, its attachments (filestore) and a manifest, like Odoo's database manager.</span>
             </span>
           </label>
           <label class="flex items-start gap-2 text-sm">
             <input type="radio" name="backup-format" value="dump" class={check} bind:group={format} />
             <span>
-              <span class="block font-medium">pg_dump archive (.dump)</span>
-              <span class="block text-fg-muted">The database only, without the filestore.</span>
+              <span class="block font-medium">Database only (.dump)</span>
+              <span class="block text-fg-muted">A pg_dump archive of the database, without attachments.</span>
             </span>
           </label>
         </fieldset>
-        <p class={help}>Running instances can keep running.</p>
+        <p class={help}>Odoo can keep running.</p>
       {/if}
 
       {#if dialog.kind === 'snapshot'}
@@ -414,7 +414,7 @@
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={stopInstances} />
           <span>
-            <span class="block font-medium">Stop the instances using it</span>
+            <span class="block font-medium">Stop the Odoo servers using it</span>
             <span class="block text-fg-muted">
               {#if users.length > 0}{users.join(', ')} {users.length === 1 ? 'runs' : 'run'} on it.{/if}
               Those OdHive runs start again afterwards; those run from a terminal stay stopped.

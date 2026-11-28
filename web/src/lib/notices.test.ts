@@ -112,7 +112,7 @@ describe('Notifier', () => {
   it('explains why the fix gives up, and reports with auto-fix off', () => {
     const { toasts, send } = setup()
     send({ event: 'dependency_missing', module: 'x', package: 'x', action: { kind: 'report' } })
-    expect(toasts.items.at(-1)?.body).toContain('Auto-fix is off')
+    expect(toasts.items.at(-1)?.body).toContain('Installing missing packages is off')
     const reasons = [
       [{ reason: 'limit', max: 3 }, 'Already installed 3'],
       [{ reason: 'still_missing', package: 'PyYAML' }, 'still missing'],

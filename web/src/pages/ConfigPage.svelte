@@ -93,7 +93,7 @@
 
 <div class="flex flex-col gap-1">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h1 class="text-2xl font-semibold">Odoo options</h1>
+    <h1 class="text-2xl font-semibold">Odoo settings</h1>
     {#if form.status === 'ready'}
       <input
         bind:this={fileInput}
@@ -339,7 +339,7 @@
     >
       <div class="flex-1 text-sm" role="status">
         {#if form.savedNow}
-          Saved to odoo.conf. Running instances use the new options after a restart.
+          Saved to odoo.conf. A running Odoo uses the new settings after a restart.
         {:else if form.tried && form.problemCount > 0}
           <span class="text-state-crashed">Fix {form.problemCount === 1 ? 'the marked option' : `the ${form.problemCount} marked options`} first.</span>
         {:else if form.dirty}

@@ -16,8 +16,8 @@ export const STATE_LABELS: Record<InstanceState, string> = {
   running: 'Running',
   stopping: 'Stopping',
   stopped: 'Stopped',
-  crashed: 'Crashed',
-  failed_to_start: 'Failed to start',
+  crashed: 'Stopped unexpectedly',
+  failed_to_start: "Couldn't start",
   external: 'Running outside OdHive',
 }
 

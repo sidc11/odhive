@@ -79,7 +79,7 @@ describe('DatabasesPage', () => {
     await fireEvent.input(confirm, { target: { value: 'SHOP_TEST' } })
     expect(submit).toBeDisabled()
     await fireEvent.input(confirm, { target: { value: 'shop_test' } })
-    await fireEvent.click(within(dialog()).getByLabelText(/Take a snapshot first/))
+    await fireEvent.click(within(dialog()).getByLabelText(/Save a restore point first/))
     await fireEvent.click(submit)
 
     await vi.waitFor(() => expect(within(dialog()).getByRole('button', { name: 'Cancel job' })).toBeInTheDocument())
@@ -147,15 +147,15 @@ describe('DatabasesPage', () => {
     const { calls } = renderPage({
       'POST /projects/shop/databases/shop_main/duplicate': [409, { error: 'database_in_use', message: 'main runs on shop_main' }],
     })
-    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Duplicate' }))
+    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Make a copy' }))
     expect(within(dialog()).getByLabelText('Name of the copy')).toHaveValue('shop_main_copy')
     expect(within(dialog()).getByText(/main runs on it/)).toBeInTheDocument()
-    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Duplicate' }))
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Make the copy' }))
     await vi.waitFor(() => expect(within(dialog()).getByRole('alert')).toHaveTextContent('main runs on shop_main'))
     expect(calls.at(-1)?.body).toEqual({ name: 'shop_main_copy', neutralize: false, stop_instances: false })
 
-    await fireEvent.click(within(dialog()).getByLabelText(/Stop the instances using it/))
-    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Duplicate' }))
+    await fireEvent.click(within(dialog()).getByLabelText(/Stop the Odoo servers using it/))
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Make the copy' }))
     await vi.waitFor(() => expect(calls.at(-1)?.body).toMatchObject({ stop_instances: true }))
   })
 
@@ -165,7 +165,7 @@ describe('DatabasesPage', () => {
     renderPage({}, jobs)
     const main = await vi.waitFor(() => row('shop_main'))
     expect(within(main).getByText('Back up database…')).toBeInTheDocument()
-    for (const name of ['Back up', 'Snapshot', 'Duplicate', 'Delete']) {
+    for (const name of ['Back up', 'Save restore point', 'Make a copy', 'Delete']) {
       expect(within(main).getByRole('button', { name })).toBeDisabled()
     }
     expect(within(row('shop_test')).getByRole('button', { name: 'Back up' })).toBeEnabled()
@@ -202,7 +202,7 @@ describe('DatabasesPage', () => {
     const file = new File(['PK'], 'shop prod 2026.zip', { type: 'application/zip' })
     await fireEvent.change(within(dialog()).getByLabelText('Backup file'), { target: { files: [file] } })
     expect(within(dialog()).getByLabelText('Database name')).toHaveValue('shop_prod_2026')
-    expect(within(dialog()).getByLabelText(/Neutralize/)).toBeChecked()
+    expect(within(dialog()).getByLabelText(/Cut links to the outside/)).toBeChecked()
     expect(within(dialog()).getByLabelText(/It is a copy/)).toBeChecked()
   })
 })

@@ -44,11 +44,11 @@ describe('card helpers', () => {
     expect(exitSummary(undefined)).toBeNull()
     expect(exitSummary({ state: 'running', pid: 1 })).toBeNull()
     expect(exitSummary({ state: 'stopped', exit: { ...exit, code: 0 } })).toBeNull()
-    expect(exitSummary({ state: 'crashed', exit: { ...exit, code: 1 } })).toBe('Crashed with exit code 1')
-    expect(exitSummary({ state: 'crashed', exit: { ...exit, signal: 9 } })).toBe('Crashed: killed by signal 9')
+    expect(exitSummary({ state: 'crashed', exit: { ...exit, code: 1 } })).toBe('Stopped unexpectedly (exit code 1)')
+    expect(exitSummary({ state: 'crashed', exit: { ...exit, signal: 9 } })).toBe('Stopped unexpectedly: killed by signal 9')
     expect(exitSummary({ state: 'crashed', exit: { ...exit, port_in_use: true, code: 1 } })).toBe(
-      'Crashed: a port was already in use',
+      'Stopped unexpectedly: its port was already in use',
     )
-    expect(exitSummary({ state: 'failed_to_start', error: 'no venv' })).toBe('Failed to start: no venv')
+    expect(exitSummary({ state: 'failed_to_start', error: 'no venv' })).toBe("Couldn't start: no venv")
   })
 })
