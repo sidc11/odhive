@@ -134,7 +134,7 @@ describe('CommandPalette', () => {
   it('runs a clicked option and closes on a backdrop click', async () => {
     const { deps } = setup()
     await open()
-    await fireEvent.click(screen.getByRole('option', { name: /Environment/ }))
+    await fireEvent.click(screen.getByRole('option', { name: /This machine/ }))
     expect(deps.navigate).toHaveBeenCalledWith('/environment')
     expect(screen.queryByRole('dialog')).toBeNull()
 
@@ -160,7 +160,7 @@ describe('CommandPalette', () => {
     await open()
     expect(optionNames()).toEqual([
       'Dashboard',
-      'Environment, PostgreSQL, Python, wkhtmltopdf, git, uv',
+      'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv',
       'Logs, Up to 4 instance logs side by side',
       'New project, Open the project wizard',
     ])

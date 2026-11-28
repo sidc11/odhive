@@ -106,7 +106,7 @@
     <h2 id="databases-heading" class="sr-only">Databases</h2>
     {#if list.filter && list.hidden > 0}
       <p class="mb-2 text-sm text-fg-muted">
-        The project's dbfilter <code class="font-mono">{list.filter}</code> hides {list.hidden}
+        The project's database filter (dbfilter) <code class="font-mono">{list.filter}</code> hides {list.hidden}
         {list.hidden === 1 ? 'database' : 'databases'}.
       </p>
     {/if}
@@ -160,13 +160,13 @@
                 <td class={td}>
                   <div class="flex flex-wrap justify-end gap-1" role="group" aria-label="Actions for {db.name}">
                     <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'backup', database: db })}>Back up</button>
-                    <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'snapshot', database: db })}>Snapshot</button>
-                    <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'duplicate', database: db })}>Duplicate</button>
+                    <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'snapshot', database: db })}>Save restore point</button>
+                    <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'duplicate', database: db })}>Make a copy</button>
                     <button
                       type="button"
                       class="{small} text-state-crashed"
                       disabled={!usable}
-                      title={db.instances.length > 0 ? 'Stop the instances using it first' : undefined}
+                      title={db.instances.length > 0 ? 'Stop the Odoo servers using it first' : undefined}
                       onclick={() => open({ kind: 'delete', database: db })}>Delete</button
                     >
                   </div>
@@ -180,8 +180,8 @@
   </section>
 
   <section aria-labelledby="snapshots-heading" class="mt-8">
-    <h2 id="snapshots-heading" class="text-lg font-semibold">Snapshots</h2>
-    <p class="text-sm text-fg-muted">Instant restore points, kept on the PostgreSQL server.</p>
+    <h2 id="snapshots-heading" class="text-lg font-semibold" title="Snapshots">Restore points</h2>
+    <p class="text-sm text-fg-muted">Instant copies to go back to (snapshots), kept on the PostgreSQL server.</p>
     {#if store.snapshots.status === 'error'}
       <p class="mt-2 text-sm text-state-crashed">{store.snapshots.message}</p>
     {:else if store.snapshots.status === 'ready'}

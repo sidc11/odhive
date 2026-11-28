@@ -215,7 +215,7 @@
                   <p class="text-sm text-fg-muted" role="status">{cloneJob ? cloneSummary(cloneJob) : 'Starting…'}</p>
                   <button type="button" class="{button} self-start" onclick={() => wizard.cancelClone()}>Cancel clone</button>
                 {:else}
-                  <p class="text-xs text-fg-muted">A shallow clone from github.com/odoo/odoo into the workspace (about 1 GB).</p>
+                  <p class="text-xs text-fg-muted">Downloads Odoo Community from github.com/odoo/odoo into the workspace (about 1 GB).</p>
                   <button type="button" class="{button} self-start" onclick={() => wizard.clone(cloneVersion)}>Clone</button>
                 {/if}
               </div>
@@ -281,7 +281,7 @@
             <ul class="flex flex-col gap-2">
               {#each { length: wizard.addons.length }, index (index)}
                 <li class="flex gap-2">
-                  <label for="wiz-addons-{index}" class="sr-only">Addons folder {index + 1}</label>
+                  <label for="wiz-addons-{index}" class="sr-only">Module folder {index + 1}</label>
                   <input
                     id="wiz-addons-{index}"
                     class={input}
@@ -299,7 +299,7 @@
           <button type="button" class="{button} self-start" onclick={() => wizard.addAddons()}>Add a folder</button>
         {:else if wizard.stepId === 'python'}
           <fieldset class="flex flex-col gap-2">
-            <legend class="mb-2 text-sm font-medium">Python for the project's virtual environment</legend>
+            <legend class="mb-2 text-sm font-medium">Python</legend>
             {#if wizard.pythons.status === 'loading' || wizard.pythons.status === 'idle'}
               <p class="text-sm text-fg-muted" role="status">Looking for Python interpreters…</p>
             {:else if wizard.pythons.status === 'error'}
@@ -347,10 +347,10 @@
               <label class={option}>
                 <input type="radio" name="python" class="mt-1 accent-accent" checked={otherPython} onchange={chooseOtherPython} />
                 <span class="flex min-w-0 flex-1 flex-col gap-1.5">
-                  <span class="text-sm font-medium">Another interpreter</span>
+                  <span class="text-sm font-medium">Another Python</span>
                   <input
                     class={input}
-                    aria-label="Interpreter path"
+                    aria-label="Path to the Python program"
                     bind:value={customPython}
                     oninput={chooseOtherPython}
                     placeholder="/usr/bin/python3.12"
@@ -367,7 +367,7 @@
             <legend class="sr-only">Setup</legend>
             <label class="flex items-center gap-2 text-sm">
               <input type="checkbox" class="accent-accent" bind:checked={wizard.setupNow} />
-              Create the virtual environment after creating the project
+              Set up the project's Python after creating it
             </label>
             <label class="ml-6 flex items-center gap-2 text-sm has-disabled:opacity-50">
               <input type="checkbox" class="accent-accent" bind:checked={wizard.installRequirements} disabled={!wizard.setupNow} />
@@ -377,7 +377,7 @@
         {:else if wizard.stepId === 'instance'}
           <div class="grid max-w-xl gap-4 sm:grid-cols-2">
             <div class="flex flex-col gap-1.5">
-              <label for="wiz-instance" class="text-sm font-medium">Instance id</label>
+              <label for="wiz-instance" class="text-sm font-medium" title="Instance id">Name of this Odoo server</label>
               <input id="wiz-instance" class={input} bind:value={wizard.instanceId} autocomplete="off" spellcheck="false" />
             </div>
             <div class="flex flex-col gap-1.5">

@@ -22,16 +22,16 @@
   <a
     href={routeHref({ name: 'config', project: name })}
     class="mt-4 inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken"
-    onclick={router.link}>Odoo options</a
+    onclick={router.link}>Odoo settings</a
   >
   <a
     href={routeHref({ name: 'databases', project: name })}
     class="mt-4 ml-2 inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken"
     onclick={router.link}>Databases</a
   >
-  <h2 class="mt-6 text-lg font-semibold">Instances</h2>
+  <h2 class="mt-6 text-lg font-semibold" title="Instances">Odoo servers</h2>
   {#if project.instances.length === 0}
-    <p class="mt-2 text-sm text-fg-muted">No instances.</p>
+    <p class="mt-2 text-sm text-fg-muted">No Odoo server set up yet.</p>
   {:else}
     <ul class="mt-2 flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-raised">
       {#each project.instances as instance (instance.id)}

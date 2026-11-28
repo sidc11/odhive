@@ -148,7 +148,7 @@ describe('ConfigPage', () => {
     await fireEvent.change(screen.getByLabelText('log_level'), { target: { value: 'warn' } })
     await fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await vi.waitFor(() =>
-      expect(screen.getByText('Saved to odoo.conf. Running instances use the new options after a restart.')).toBeInTheDocument(),
+      expect(screen.getByText('Saved to odoo.conf. A running Odoo uses the new settings after a restart.')).toBeInTheDocument(),
     )
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       options: { log_level: 'warn', x_module: 'on' },

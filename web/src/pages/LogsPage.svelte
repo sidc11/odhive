@@ -39,14 +39,14 @@
   <div class="flex flex-wrap items-center gap-3">
     <h1 class="min-w-0 flex-1 truncate text-2xl font-semibold">Logs</h1>
     <form class="flex flex-wrap items-center gap-2" onsubmit={add}>
-      <label for="add-log" class="sr-only">Instance to add</label>
+      <label for="add-log" class="sr-only">Odoo server to add</label>
       <select
         id="add-log"
         bind:value={picked}
         disabled={full || choices.length === 0}
         class="min-h-9 max-w-56 rounded-md border border-line bg-surface-raised px-2 text-sm disabled:opacity-60"
       >
-        <option value="">{full ? `${MAX_PANES} logs at most` : 'Choose an instance…'}</option>
+        <option value="">{full ? `${MAX_PANES} logs at most` : 'Choose an Odoo server…'}</option>
         {#each choices as project (project.name)}
           <optgroup label={project.name}>
             {#each project.instances as view (view.id)}
@@ -66,7 +66,7 @@
 
   {#if panes.length === 0}
     <p class="mt-4 text-sm text-fg-muted">
-      Choose up to {MAX_PANES} instances to follow their logs side by side.
+      Choose up to {MAX_PANES} Odoo servers to follow their logs side by side.
     </p>
   {:else}
     <div class="mt-4 grid flex-1 grid-cols-1 gap-3 {gridClass(panes.length)}">
@@ -107,7 +107,7 @@
               <LogPanel project={pane.project} instance={pane.instance} />
             </div>
           {:else if projects.state.status === 'ready'}
-            <p class="text-sm text-fg-muted">No instance “{pane.instance}” in project “{pane.project}”.</p>
+            <p class="text-sm text-fg-muted">No Odoo server “{pane.instance}” in project “{pane.project}”.</p>
           {:else}
             <p class="text-sm text-fg-muted">Loading…</p>
           {/if}

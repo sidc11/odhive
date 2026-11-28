@@ -27,8 +27,8 @@ function setup(view: InstanceView = instanceView('main')) {
 
 async function open(drawer: SettingsDrawerStore): Promise<HTMLElement> {
   drawer.show('shop', 'main')
-  const dialog = await screen.findByRole('dialog', { name: 'Instance settings' })
-  await within(dialog).findByText('Smart')
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  await within(dialog).findByText('Reload Odoo for me')
   return dialog
 }
 
@@ -39,10 +39,10 @@ describe('SettingsDrawer', () => {
     const dialog = await open(drawer)
     expect(api.getInstanceSettings).toHaveBeenCalledWith('shop', 'main')
     expect(dialog).toHaveAccessibleDescription('shop / main')
-    expect(within(dialog).getByRole('group', { name: 'Smart Reload' })).toBeInTheDocument()
-    expect(within(dialog).getByRole('radio', { name: /^Smart/ })).toBeChecked()
-    expect(within(dialog).getByRole('radio', { name: /^Automatic/ })).toBeChecked()
-    expect(within(dialog).getByRole('textbox', { name: 'Extra odoo-bin arguments' })).toHaveValue('')
+    expect(within(dialog).getByRole('group', { name: 'When you save a file' })).toBeInTheDocument()
+    expect(within(dialog).getByRole('radio', { name: /^Reload Odoo for me/ })).toBeChecked()
+    expect(within(dialog).getByRole('radio', { name: /^Install it for me/ })).toBeChecked()
+    expect(within(dialog).getByRole('textbox', { name: 'Extra Odoo command-line arguments' })).toHaveValue('')
     expect(within(dialog).getByText(/project's PGHOST/)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
     await vi.waitFor(() => expect(dialog).toHaveFocus())
@@ -51,11 +51,11 @@ describe('SettingsDrawer', () => {
   it('saves changes; a stopped instance uses them at the next start', async () => {
     const { drawer, api, projects } = setup()
     const dialog = await open(drawer)
-    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Off Files are not watched/ }))
-    const sql = within(dialog).getByRole('checkbox', { name: /^Log SQL queries/ })
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Do nothing Saved files are not watched/ }))
+    const sql = within(dialog).getByRole('checkbox', { name: /^Show database queries in the log/ })
     expect(sql).not.toBeChecked()
     await fireEvent.click(sql)
-    await fireEvent.input(within(dialog).getByRole('textbox', { name: 'Extra odoo-bin arguments' }), {
+    await fireEvent.input(within(dialog).getByRole('textbox', { name: 'Extra Odoo command-line arguments' }), {
       target: { value: '--dev=xml\n--log-level=debug' },
     })
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Add variable' }))
@@ -76,7 +76,7 @@ describe('SettingsDrawer', () => {
   it('offers a restart when the instance runs here', async () => {
     const { drawer, actions } = setup(instanceView('main', { live: live('shop', 'main', { state: 'running', pid: 3 }) }))
     const dialog = await open(drawer)
-    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Ask first/ }))
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Ask me first/ }))
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await within(dialog).findByText('Saved. Restart main to use the new settings.')
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Restart now' }))
@@ -86,7 +86,7 @@ describe('SettingsDrawer', () => {
   it('shows problems instead of saving', async () => {
     const { drawer, api } = setup()
     const dialog = await open(drawer)
-    const args = within(dialog).getByRole('textbox', { name: 'Extra odoo-bin arguments' })
+    const args = within(dialog).getByRole('textbox', { name: 'Extra Odoo command-line arguments' })
     await fireEvent.input(args, { target: { value: '--http-port=9000' } })
     expect(args).toHaveAttribute('aria-invalid', 'true')
     expect(args).toHaveAccessibleDescription(expect.stringContaining('is set by OdHive'))
@@ -105,7 +105,7 @@ describe('SettingsDrawer', () => {
     const { drawer, api } = setup()
     api.putInstanceSettings.mockRejectedValueOnce(new Error('project shop is being set up'))
     const dialog = await open(drawer)
-    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Restart only/ }))
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Only restart/ }))
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('project shop is being set up')
   })
@@ -122,14 +122,14 @@ describe('SettingsDrawer', () => {
 
     opener.focus()
     dialog = await open(drawer)
-    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Off Files/ }))
+    await fireEvent.click(within(dialog).getByRole('radio', { name: /^Do nothing Saved files/ }))
     await fireEvent.keyDown(window, { key: 'Escape' })
     expect(within(dialog).getByText('Discard unsaved changes?')).toBeInTheDocument()
     await vi.waitFor(() => expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus())
     // Esc again keeps editing.
     await fireEvent.keyDown(window, { key: 'Escape' })
     expect(within(dialog).queryByText('Discard unsaved changes?')).toBeNull()
-    expect(within(dialog).getByRole('radio', { name: /^Off Files/ })).toBeChecked()
+    expect(within(dialog).getByRole('radio', { name: /^Do nothing Saved files/ })).toBeChecked()
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Discard' }))
     expect(screen.queryByRole('dialog')).toBeNull()

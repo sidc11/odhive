@@ -46,7 +46,7 @@
       aria-current={route.name === 'environment' ? 'page' : undefined}
       onclick={follow}
     >
-      <span class="flex-1">Environment</span>
+      <span class="flex-1">This machine</span>
       {#if envWorst === 'error' || envWorst === 'warning'}
         <span
           class="inline-block size-2 shrink-0 rounded-full {envWorst === 'error' ? 'bg-state-crashed' : 'bg-state-starting'}"

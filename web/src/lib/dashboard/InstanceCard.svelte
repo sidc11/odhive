@@ -112,7 +112,7 @@
   </dl>
 
   {#if !project.has_venv && !isUp(state)}
-    <p class="text-xs text-fg-muted">Set up the project's Python environment before starting it.</p>
+    <p class="text-xs text-fg-muted">Set up Python for this project before starting it.</p>
   {/if}
 
   <div class="mt-auto flex flex-wrap items-center gap-2">
@@ -149,10 +149,10 @@
     {#if reachable && port !== null}
       <span class="ml-auto flex gap-2">
         <a class={button} href={odooUrl(port)} target="_blank" rel="noopener noreferrer">
-          Open<span class="sr-only"> {project.name} / {view.id} in a new tab</span>
+          Open Odoo<span class="sr-only"> {project.name} / {view.id} in a new tab</span>
         </a>
-        <a class={button} href={odooUrl(port, true)} target="_blank" rel="noopener noreferrer" title="Open with ?debug=assets">
-          Debug<span class="sr-only"> mode (assets) for {project.name} / {view.id}, in a new tab</span>
+        <a class={button} href={odooUrl(port, true)} target="_blank" rel="noopener noreferrer" title="Opens Odoo with ?debug=assets">
+          Debug mode<span class="sr-only"> for {project.name} / {view.id}, in a new tab</span>
         </a>
       </span>
     {/if}

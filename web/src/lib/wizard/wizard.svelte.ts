@@ -12,9 +12,9 @@ export const STEP_LABELS: Record<StepId, string> = {
   name: 'Name',
   source: 'Odoo source',
   enterprise: 'Enterprise',
-  addons: 'Addons',
+  addons: 'Modules',
   python: 'Python',
-  instance: 'First instance',
+  instance: 'Odoo server',
 }
 
 /** Series OdHive can clone (Odoo 19 and 20 Community). */
@@ -185,7 +185,7 @@ export class ProjectWizard {
       case 'python':
         return this.python === null ? null : pathProblem(this.python, 'the interpreter path')
       case 'instance':
-        if (this.instanceId === '') return 'Enter an instance id.'
+        if (this.instanceId === '') return 'Enter a name for this Odoo server.'
         if (!NAME_RE.test(this.instanceId)) return 'Use lowercase letters, digits, - and _ for the instance id.'
         return dbProblem(this.db) ?? portProblem(this.httpPort)
     }

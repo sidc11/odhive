@@ -59,10 +59,10 @@ describe('buildCommands', () => {
     expect(main).toMatchObject({ group: 'Instances', title: 'shop/main', state: 'running', hint: 'Database db_main' })
   })
 
-  it('opens the Odoo options of a project', () => {
+  it('opens the Odoo settings of a project', () => {
     const d = deps()
     const config = buildCommands(READY, d).find((command) => command.id === 'config:shop')
-    expect(config?.title).toBe('Odoo options of shop')
+    expect(config?.title).toBe('Odoo settings of shop')
     config?.run()
     expect(d.navigate).toHaveBeenCalledWith('/projects/shop/config')
   })

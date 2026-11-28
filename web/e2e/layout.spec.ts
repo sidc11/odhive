@@ -4,7 +4,7 @@ const widths = [360, 768, 1440]
 const pages = [
   { path: '/', heading: 'Dashboard' },
   { path: '/new', heading: 'New project' },
-  { path: '/environment', heading: 'Environment' },
+  { path: '/environment', heading: 'This machine' },
   { path: '/projects/shop/instances/main', heading: 'main' },
 ]
 
@@ -32,7 +32,7 @@ for (const width of widths) {
     }
 
     function environmentLink() {
-      return page.getByRole('link', { name: 'Environment', exact: true }).filter({ visible: true })
+      return page.getByRole('link', { name: 'This machine', exact: true }).filter({ visible: true })
     }
   })
 }

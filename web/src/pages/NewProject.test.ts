@@ -61,9 +61,9 @@ describe('NewProject', () => {
     expect(stepHeading()).toHaveTextContent('Enterprise')
     expect(screen.getByRole('radio', { name: /None/ })).toBeChecked()
     await next()
-    expect(stepHeading()).toHaveTextContent('Addons')
+    expect(stepHeading()).toHaveTextContent('Modules')
     await fireEvent.click(screen.getByRole('button', { name: 'Add a folder' }))
-    await fireEvent.input(screen.getByLabelText('Addons folder 1'), { target: { value: '/home/dev/addons' } })
+    await fireEvent.input(screen.getByLabelText('Module folder 1'), { target: { value: '/home/dev/addons' } })
     await next()
 
     expect(stepHeading()).toHaveTextContent('Python')
@@ -72,7 +72,7 @@ describe('NewProject', () => {
     await fireEvent.click(screen.getByRole('radio', { name: /^Python 3\.12\.4/ }))
     await next()
 
-    expect(stepHeading()).toHaveTextContent('First instance')
+    expect(stepHeading()).toHaveTextContent('Odoo server')
     await fireEvent.input(screen.getByLabelText('HTTP port'), { target: { value: '8070' } })
     expect(screen.getByLabelText('Database')).toHaveAttribute('placeholder', 'shop_main')
     await fireEvent.click(screen.getByRole('button', { name: 'Create project' }))

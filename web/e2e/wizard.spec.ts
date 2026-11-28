@@ -20,7 +20,7 @@ test('sign in, create a project with the wizard, start it and stop it', async ({
   for (let step = 0; step < 6 && !(await create.isVisible()); step += 1) {
     await page.getByRole('button', { name: 'Next' }).click()
   }
-  await expect(page.getByLabel('Instance id')).toHaveValue('main')
+  await expect(page.getByLabel('Name of this Odoo server')).toHaveValue('main')
   await create.click()
 
   // Project created, then its setup (a real venv) followed live.

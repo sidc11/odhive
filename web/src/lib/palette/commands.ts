@@ -43,7 +43,7 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
     {
       id: 'page-environment',
       group: 'Pages',
-      title: 'Environment',
+      title: 'This machine',
       hint: 'PostgreSQL, Python, wkhtmltopdf, git, uv',
       keywords: ['check', 'postgresql', 'python', 'wkhtmltopdf', 'git', 'uv'],
       run: () => navigate(routeHref({ name: 'environment' })),
@@ -82,7 +82,7 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
     actionCommands.push({
       id: `config:${project.name}`,
       group: 'Actions',
-      title: `Odoo options of ${project.name}`,
+      title: `Odoo settings of ${project.name}`,
       hint: 'Edit odoo.conf',
       keywords: ['config', 'conf', 'odoo.conf', 'settings', 'options'],
       run: () => navigate(routeHref({ name: 'config', project: project.name })),

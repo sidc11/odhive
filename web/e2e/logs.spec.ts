@@ -316,7 +316,7 @@ test('the split view follows logs side by side on one subscription', async ({ pa
 
     // A second pane of the same instance shares the stream: its rows are
     // there at once and nothing is subscribed again.
-    await page.getByRole('combobox', { name: 'Instance to add' }).selectOption('shop/main')
+    await page.getByRole('combobox', { name: 'Odoo server to add' }).selectOption('shop/main')
     await page.getByRole('button', { name: 'Add log' }).click()
     await expect(page).toHaveURL(/\/logs\/shop\/main\/shop\/main$/)
     const panes = page.getByRole('region', { name: 'shop/main', exact: true })
@@ -346,7 +346,7 @@ test('the split view follows logs side by side on one subscription', async ({ pa
 
     // An unknown instance gets a note; closing a pane drops it from the URL.
     await page.goto('/logs/shop/main/shop/ghost')
-    await expect(page.getByText('No instance “ghost” in project “shop”.')).toBeVisible()
+    await expect(page.getByText('No Odoo server “ghost” in project “shop”.')).toBeVisible()
     await page.getByRole('button', { name: 'Close log of shop/ghost' }).click()
     await expect(page).toHaveURL(/\/logs\/shop\/main$/)
     await expect(page.getByRole('region', { name: 'shop/main', exact: true })).toHaveCount(1)
@@ -440,8 +440,8 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
     await signIn()
     await page.goto('/')
     await page.getByRole('button', { name: 'Settings of shop / main' }).click()
-    const drawer = page.getByRole('dialog', { name: 'Instance settings' })
-    const toggle = drawer.getByRole('checkbox', { name: /^Log SQL queries/ })
+    const drawer = page.getByRole('dialog', { name: 'Settings' })
+    const toggle = drawer.getByRole('checkbox', { name: /^Show database queries in the log/ })
     await expect(toggle).not.toBeChecked()
     await toggle.check()
     await drawer.getByRole('button', { name: 'Save' }).click()

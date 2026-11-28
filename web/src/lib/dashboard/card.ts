@@ -39,11 +39,11 @@ export function gitSummary(heads: GitHead[]): { label: string; title: string } |
 /** Why the last run ended badly, if it did. */
 export function exitSummary(status: Status | undefined): string | null {
   if (!status) return null
-  if (status.state === 'failed_to_start') return `Failed to start: ${status.error}`
+  if (status.state === 'failed_to_start') return `Couldn't start: ${status.error}`
   if (status.state !== 'crashed') return null
   const { exit } = status
-  if (exit.port_in_use) return 'Crashed: a port was already in use'
-  if (exit.signal !== null && exit.signal !== undefined) return `Crashed: killed by signal ${exit.signal}`
-  if (exit.code !== null && exit.code !== undefined) return `Crashed with exit code ${exit.code}`
-  return 'Crashed'
+  if (exit.port_in_use) return 'Stopped unexpectedly: its port was already in use'
+  if (exit.signal !== null && exit.signal !== undefined) return `Stopped unexpectedly: killed by signal ${exit.signal}`
+  if (exit.code !== null && exit.code !== undefined) return `Stopped unexpectedly (exit code ${exit.code})`
+  return 'Stopped unexpectedly'
 }
