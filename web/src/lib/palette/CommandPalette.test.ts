@@ -158,12 +158,13 @@ describe('CommandPalette', () => {
   it('still offers pages while projects load', async () => {
     setup({ status: 'loading' })
     await open()
-    expect(optionNames()).toEqual([
+    expect(optionNames().slice(0, 5)).toEqual([
       'Dashboard',
       'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv',
       'Logs, Up to 4 instance logs side by side',
       'New project, Open the project wizard',
-      'Keyboard shortcuts, Press ? anywhere',
+      'Help, Guides and troubleshooting',
     ])
+    expect(optionNames().at(-1)).toBe('Keyboard shortcuts, Press ? anywhere')
   })
 })

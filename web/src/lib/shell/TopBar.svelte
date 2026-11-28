@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MoreMenu, { type MenuItem } from '../dashboard/MoreMenu.svelte'
+  import { helpTopic, ISSUES_URL } from '../help/topics'
   import { shortcutLabel } from '../palette/palette.svelte'
   import { routeHref, router, type Route } from '../router.svelte'
   import { connection, palette, shortcuts } from '../stores'
@@ -40,6 +42,10 @@
         ]
       case 'logs':
         return [{ label: 'Logs' }]
+      case 'help':
+        return route.topic === null
+          ? [{ label: 'Help' }]
+          : [{ label: 'Help', href: routeHref({ name: 'help', topic: null }) }, { label: helpTopic(route.topic).title }]
       case 'not_found':
         return [{ label: 'Not found' }]
     }
@@ -47,6 +53,14 @@
 
   const trail = $derived(crumbs(router.route))
   const shortcut = shortcutLabel()
+
+  const helpItems: MenuItem[] = [
+    { label: 'Help topics', href: routeHref({ name: 'help', topic: null }) },
+    { label: 'Getting started', href: routeHref({ name: 'help', topic: 'getting-started' }) },
+    { label: 'Troubleshooting', href: routeHref({ name: 'help', topic: 'troubleshooting' }) },
+    { label: 'Keyboard shortcuts', onselect: () => shortcuts.show(), title: 'Press ? anywhere' },
+    { label: 'Report a problem', href: ISSUES_URL, external: true },
+  ]
 </script>
 
 <header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface-raised px-2 md:px-4">
@@ -97,19 +111,18 @@
     <span class="sr-only">Command palette</span>
     <kbd class="hidden font-sans text-xs sm:inline">{shortcut}</kbd>
   </button>
-  <!-- Keys need a keyboard: hidden at phone width (the palette has it too). -->
-  <button
-    type="button"
-    class="hidden size-9 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg sm:inline-flex"
-    aria-haspopup="dialog"
-    aria-keyshortcuts="?"
-    aria-label="Keyboard shortcuts"
-    title="Keyboard shortcuts (?)"
-    onclick={() => shortcuts.show()}
+  <MoreMenu
+    label="Help"
+    name="Help"
+    items={helpItems}
+    buttonClass="inline-flex size-9 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg"
+    buttonTitle="Help"
   >
-    <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
-      ><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></svg
-    >
-  </button>
+    {#snippet button()}
+      <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+        ><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" /></svg
+      >
+    {/snippet}
+  </MoreMenu>
   <ThemeToggle />
 </header>

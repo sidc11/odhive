@@ -168,6 +168,30 @@ describe('App shell', () => {
     expect(window.location.pathname).toBe('/projects/crm')
   })
 
+  it('opens Help from the side bar and the top bar menu', async () => {
+    renderApp()
+    const link = sidebar().getByRole('link', { name: 'Help' })
+    expect(link).toHaveAttribute('href', '/help')
+    await fireEvent.click(link)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Help' })).toBeInTheDocument()
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(document.title).toBe('Help · OdHive')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    const menu = screen.getByRole('menu', { name: 'Help' })
+    expect(within(menu).getByRole('menuitem', { name: 'Report a problem' })).toHaveAttribute('rel', 'noopener noreferrer')
+    await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troubleshooting' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Troubleshooting' })).toBeInTheDocument()
+    expect(router.path).toBe('/help/troubleshooting')
+    expect(document.title).toBe('Troubleshooting · Help · OdHive')
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' }))
+    expect(crumbs.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help')
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    await fireEvent.click(within(screen.getByRole('menu', { name: 'Help' })).getByRole('menuitem', { name: 'Keyboard shortcuts' }))
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+  })
+
   it('switches the theme from the top bar', async () => {
     renderApp()
     const toggle = screen.getByRole('button', { name: /change theme/ })

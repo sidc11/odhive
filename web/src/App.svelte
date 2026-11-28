@@ -12,6 +12,8 @@
   import Dashboard from './pages/Dashboard.svelte'
   import DatabasesPage from './pages/DatabasesPage.svelte'
   import Environment from './pages/Environment.svelte'
+  import HelpPage from './pages/HelpPage.svelte'
+  import { helpTopic } from './lib/help/topics'
   import InstancePage from './pages/InstancePage.svelte'
   import LogsPage from './pages/LogsPage.svelte'
   import NewProject from './pages/NewProject.svelte'
@@ -38,6 +40,8 @@
         return `${route.project} databases · OdHive`
       case 'logs':
         return 'Logs · OdHive'
+      case 'help':
+        return route.topic === null ? 'Help · OdHive' : `${helpTopic(route.topic).title} · Help · OdHive`
       case 'not_found':
         return 'Not found · OdHive'
     }
@@ -71,6 +75,8 @@
     {/key}
   {:else if route.name === 'logs'}
     <LogsPage panes={route.panes} />
+  {:else if route.name === 'help'}
+    <HelpPage topic={route.topic} />
   {:else}
     <NotFound path={route.path} />
   {/if}

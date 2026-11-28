@@ -28,7 +28,7 @@
     <span>OdHive</span>
   </a>
 
-  <nav aria-label="Main" class="flex flex-col gap-4">
+  <nav aria-label="Main" class="flex flex-1 flex-col gap-4">
     <div class="flex flex-col gap-0.5">
     <a href="/" class={item} aria-current={route.name === 'dashboard' ? 'page' : undefined} onclick={follow}>
       Dashboard
@@ -127,5 +127,14 @@
         </ul>
       {/if}
     </section>
+
+    <a
+      href={routeHref({ name: 'help', topic: null })}
+      class="{item} mt-auto"
+      aria-current={route.name === 'help' ? 'page' : undefined}
+      onclick={follow}
+    >
+      Help
+    </a>
   </nav>
 </div>

@@ -1,0 +1,463 @@
+// The help bundled with the app: it works offline and is rendered as text
+// (see markup.ts). Follow docs/wording.md; name buttons by their exact label.
+import type { Problem } from '../errors/friendly'
+
+export const REPO_URL = 'https://github.com/sidc11/odhive'
+export const DOCS_URL = `${REPO_URL}#readme`
+export const ISSUES_URL = `${REPO_URL}/issues/new/choose`
+
+export const HELP_TOPIC_IDS = [
+  'getting-started',
+  'start-stop',
+  'update-module',
+  'reload',
+  'databases',
+  'logs',
+  'settings',
+  'troubleshooting',
+  'shortcuts',
+] as const
+
+export type HelpTopicId = (typeof HELP_TOPIC_IDS)[number]
+
+export function isHelpTopicId(value: string): value is HelpTopicId {
+  return (HELP_TOPIC_IDS as readonly string[]).includes(value)
+}
+
+/** One piece of a section. Text fields take the inline markup of markup.ts. */
+export type Block =
+  | { kind: 'p'; text: string }
+  /** Numbered steps, done in order. */
+  | { kind: 'steps'; items: string[] }
+  | { kind: 'list'; items: string[] }
+  /** A command to type in a terminal (shown, never run). */
+  | { kind: 'command'; command: string }
+  | { kind: 'tip'; text: string }
+  /** The keyboard shortcut list (shortcuts.svelte.ts). */
+  | { kind: 'shortcuts' }
+
+export interface Section {
+  /** Anchor on the page: lowercase letters, digits, - and _. */
+  id: string
+  heading: string
+  blocks: Block[]
+}
+
+export type HelpGroup = 'Start here' | 'How to' | 'When something goes wrong' | 'Reference'
+
+export const HELP_GROUPS: HelpGroup[] = ['Start here', 'How to', 'When something goes wrong', 'Reference']
+
+export interface HelpTopic {
+  id: HelpTopicId
+  group: HelpGroup
+  title: string
+  /** One line, shown in the topic list. */
+  summary: string
+  /** More words that find it in the command palette. */
+  keywords: string[]
+  sections: Section[]
+}
+
+const p = (text: string): Block => ({ kind: 'p', text })
+const steps = (...items: string[]): Block => ({ kind: 'steps', items })
+const list = (...items: string[]): Block => ({ kind: 'list', items })
+const command = (text: string): Block => ({ kind: 'command', command: text })
+const tip = (text: string): Block => ({ kind: 'tip', text })
+
+/**
+ * The known problems of errors/friendly.ts, in the words of its sentences,
+ * with what to do. A `Record` so a new problem can't be left out.
+ */
+export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
+  postgres_down: {
+    heading: "PostgreSQL isn't running, or OdHive can't sign in to it",
+    blocks: [
+      p('Odoo keeps everything in a PostgreSQL database, so nothing works without it.'),
+      steps(
+        'Open [This machine](/environment). The PostgreSQL check says what is wrong and shows the command that fixes it.',
+        'Start PostgreSQL (or create your user in it), then press **Check again**.',
+        'Try what you were doing again.',
+      ),
+    ],
+  },
+  postgres_tools_missing: {
+    heading: "PostgreSQL's command-line tools aren't installed",
+    blocks: [
+      p('Backups, restores and copies use the PostgreSQL client tools (`pg_dump`, `pg_restore`, `psql`).'),
+      steps(
+        'Install the PostgreSQL client package of your system. [This machine](/environment) shows the command.',
+        'Try again.',
+      ),
+    ],
+  },
+  port_taken: {
+    heading: 'The ports are in use, so Odoo has nowhere to listen',
+    blocks: [
+      p('Each Odoo server needs a free port. OdHive picks one by itself, but every port it tries is taken.'),
+      list(
+        'Stop an Odoo server you don’t need, then start again.',
+        'Close another program that listens on those ports (an Odoo started by hand, for example).',
+      ),
+    ],
+  },
+  python_missing: {
+    heading: "This project's Python isn't set up yet",
+    blocks: [
+      p('Each project has its own Python with the packages its Odoo needs.'),
+      p('Press **Set up Python** where the error shows. It installs Odoo’s requirements, which takes a few minutes.'),
+    ],
+  },
+  python_broken: {
+    heading: "This project's Python is broken",
+    blocks: [
+      p('This happens when the Python it was made from is removed or upgraded.'),
+      p('Press **Set up Python again** where the error shows. Your modules and databases are not touched.'),
+    ],
+  },
+  python_package_missing: {
+    heading: 'A Python package is missing',
+    blocks: [
+      p('A module imports a package the project’s Python doesn’t have, so Odoo stops while loading it.'),
+      list(
+        'Accept the offer to install it when OdHive asks.',
+        'Or let OdHive do it every time: in the Odoo server’s **Settings**, set **When a Python package is missing** to **Install it for me**.',
+      ),
+    ],
+  },
+  system_library_missing: {
+    heading: 'A system library is missing',
+    blocks: [
+      p('Some Python packages need a library from your system to install (for example the headers of `libpq` or `libldap`).'),
+      steps(
+        'Install the package the message names, with your system’s package manager. The error shows the command when OdHive knows it.',
+        'Try again.',
+      ),
+    ],
+  },
+  name_taken: {
+    heading: 'Something with that name already exists',
+    blocks: [p('A database, backup or restore point already has that name. Press **Choose another name** and pick a new one.')],
+  },
+  database_in_use: {
+    heading: 'An Odoo server is using this database right now',
+    blocks: [p('Deleting, restoring or going back to a restore point needs the database to itself. Stop the Odoo servers that use it, then try again.')],
+  },
+  source_missing: {
+    heading: "The Odoo source folder of this project can't be found",
+    blocks: [p('The folder with Odoo’s code was moved or deleted. Put it back where it was, or make a new project with another Odoo source.')],
+  },
+  git_missing: {
+    heading: "Git isn't installed",
+    blocks: [
+      p('OdHive uses Git to download Odoo. Install it with your system’s package manager, then try again. [This machine](/environment) shows the command.'),
+    ],
+  },
+  unreachable: {
+    heading: "OdHive isn't answering",
+    blocks: [
+      p('The OdHive service in the background may have stopped. Start it again in a terminal, then reload this page:'),
+      command('odhive'),
+    ],
+  },
+}
+
+/** The order of the troubleshooting page: the most common first. */
+export const PROBLEM_ORDER: Problem[] = [
+  'postgres_down',
+  'port_taken',
+  'python_package_missing',
+  'system_library_missing',
+  'python_missing',
+  'python_broken',
+  'postgres_tools_missing',
+  'name_taken',
+  'database_in_use',
+  'source_missing',
+  'git_missing',
+  'unreachable',
+]
+
+export const HELP_TOPICS: HelpTopic[] = [
+  {
+    id: 'getting-started',
+    group: 'Start here',
+    title: 'Getting started',
+    summary: 'Your first project in three steps, from nothing to Odoo in the browser.',
+    keywords: ['first', 'begin', 'new project', 'wizard', 'tutorial', 'setup'],
+    sections: [
+      {
+        id: 'before',
+        heading: 'Before you start',
+        blocks: [
+          p('Odoo needs PostgreSQL, Python and a few tools on this computer. Open [This machine](/environment): when every check is green, you’re ready.'),
+          tip('Each check that isn’t green shows the command that fixes it. Run it in a terminal, then press **Check again**.'),
+        ],
+      },
+      {
+        id: 'three-steps',
+        heading: 'Make your first project',
+        blocks: [
+          p('Press **New project** (the + next to Projects in the side bar, or on the [Dashboard](/)). The wizard has three steps:'),
+          steps(
+            '**Odoo** — pick the Odoo you want. **Download** gets Odoo Community 19 or 20 from GitHub (about 1 GB), or **Use this folder** takes one you already have. Add Odoo Enterprise here if you have it.',
+            '**Your modules** — add the folders with your own modules. You can skip this step.',
+            '**Name & create** — give the project a name and press **Create project**. OdHive sets up Python, installs what Odoo needs and picks a free port and a database name.',
+          ),
+          tip('Want another Python, port or database name? Turn on **Change these defaults** on the last step.'),
+        ],
+      },
+      {
+        id: 'run',
+        heading: 'Run it',
+        blocks: [
+          p('Back on the Dashboard, your project has a card. Press **Start**, wait for “Running on port …”, then press **Open Odoo**. Odoo asks you to create its first database the first time.'),
+          p('Next: [Start and stop Odoo](/help/start-stop) and [Update a module](/help/update-module).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'start-stop',
+    group: 'How to',
+    title: 'Start and stop Odoo',
+    summary: 'Start, stop and restart, open Odoo, and read what the status means.',
+    keywords: ['run', 'restart', 'open', 'status', 'debug mode', 'browser'],
+    sections: [
+      {
+        id: 'buttons',
+        heading: 'The buttons',
+        blocks: [
+          list(
+            '**Start** / **Stop** — on each project card and on the Odoo server’s page.',
+            '**Open Odoo** — opens Odoo in a new browser tab.',
+            '**More** → **Restart**, **Debug mode** (Odoo with its developer tools on), **Log**, **Databases**, **Odoo settings** and **Settings**.',
+          ),
+          p('The [command palette](/help/shortcuts) does the same: press Ctrl+K (⌘K on a Mac) and type “start”.'),
+        ],
+      },
+      {
+        id: 'status',
+        heading: 'What the status says',
+        blocks: [
+          list(
+            '**Running on port 8069** — Odoo is up; **Open Odoo** works.',
+            '**Starting…** — Odoo is loading; this takes a few seconds, longer the first time.',
+            '**Stopped** — you stopped it, or it was never started.',
+            '**Stopped unexpectedly — see why** / **Couldn’t start — see why** — the link opens the log at the problem. See [Troubleshooting](/help/troubleshooting).',
+            '**Running outside OdHive** — an Odoo started another way uses this server’s port.',
+          ),
+          tip('Turn on **Show details** to see the port, database, branch, uptime, CPU and memory of each Odoo server.'),
+        ],
+      },
+      {
+        id: 'closing',
+        heading: 'When you close the browser',
+        blocks: [
+          p('OdHive keeps running in the background, and so do your Odoo servers. To stop everything, run:'),
+          command('odhive quit'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'update-module',
+    group: 'How to',
+    title: 'Update a module',
+    summary: 'Load your changed fields, views and data into the database.',
+    keywords: ['upgrade', '-u', 'module', 'install', 'views', 'xml', 'fields'],
+    sections: [
+      {
+        id: 'how',
+        heading: 'How to update',
+        blocks: [
+          steps(
+            'Press **Update module…** on the project card (or on the Odoo server’s page).',
+            'Type the module names, separated by commas. Suggestions come from your module folders first; `all` updates every module.',
+            'Press **Update and restart** (or **Start and update** when Odoo is stopped).',
+          ),
+          p('Odoo restarts once with the update (the same as `odoo-bin -u my_module`). The next restarts don’t repeat it. The dialog remembers your last choice.'),
+        ],
+      },
+      {
+        id: 'when',
+        heading: 'When you need it',
+        blocks: [
+          p('Python code only needs a restart. Changed fields, views, menus, security rules and data files need an update. With **Reload Odoo for me** on, OdHive does this for you when you save — see [Reload when you save files](/help/reload).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'reload',
+    group: 'How to',
+    title: 'Reload when you save files',
+    summary: 'Let OdHive restart or update Odoo by itself while you code.',
+    keywords: ['smart reload', 'watch', 'auto', 'save', 'restart', 'live'],
+    sections: [
+      {
+        id: 'choices',
+        heading: 'The choices',
+        blocks: [
+          p('Open the Odoo server’s **More** → **Settings**. Under **When you save a file**:'),
+          list(
+            '**Reload Odoo for me** — Python changes restart Odoo, changed views and data update their module, CSS and JavaScript only refresh the browser.',
+            '**Only restart** — code and data changes restart Odoo without updating modules.',
+            '**Do nothing** — saved files are not watched.',
+          ),
+          p('Only your module folders are watched, not Odoo’s own code.'),
+        ],
+      },
+      {
+        id: 'packages',
+        heading: 'Missing Python packages',
+        blocks: [
+          p('In the same Settings, **When a Python package is missing** says what happens when a module needs a package the project doesn’t have: **Install it for me**, **Ask me first** or **Only tell me**.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'databases',
+    group: 'How to',
+    title: 'Databases, backups and restore points',
+    summary: 'Make, copy, back up and restore databases; go back in seconds.',
+    keywords: ['database', 'db', 'backup', 'restore', 'snapshot', 'copy', 'duplicate', 'delete', 'zip', 'dump'],
+    sections: [
+      {
+        id: 'page',
+        heading: 'The Databases page',
+        blocks: [
+          p('Open it from the project page, or from **More** → **Databases**. It lists the databases this project can use, with:'),
+          list(
+            '**New database…** — an empty Odoo database.',
+            '**Restore a backup…** — bring in an Odoo backup, for example from another computer.',
+            '**Make a copy** — try something risky on a copy first.',
+            '**Delete** — removes the database and its attachments (filestore).',
+          ),
+        ],
+      },
+      {
+        id: 'backups',
+        heading: 'Backups',
+        blocks: [
+          p('**Back up now** saves an Odoo backup (.zip, with attachments) right away, with no questions. Download it from the row when it’s done, or later from **Backups** further down the page.'),
+          p('With Advanced on, **Back up…** also offers **Database only (.dump)**.'),
+        ],
+      },
+      {
+        id: 'restore-points',
+        heading: 'Restore points',
+        blocks: [
+          p('**Save restore point** keeps the database as it is now, with its attachments. **Go back to it** under **Restore points** returns to that moment in seconds — handy before you test a migration or a big import.'),
+          tip('Going back replaces the database, so stop the Odoo servers that use it first.'),
+        ],
+      },
+      {
+        id: 'copies',
+        heading: 'Copies and restored backups',
+        blocks: [
+          p('A restored backup has its links to the outside cut by default: outgoing mail servers and scheduled actions are switched off, so a copy of a live database can’t send mail to real customers.'),
+          p('**Make a copy** keeps the links of the database it copies. With Advanced on, both dialogs have **Cut links to the outside** to choose.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'logs',
+    group: 'How to',
+    title: 'Logs',
+    summary: 'Read what Odoo says, find errors and follow several servers at once.',
+    keywords: ['log', 'error', 'traceback', 'search', 'filter', 'split', 'export'],
+    sections: [
+      {
+        id: 'read',
+        heading: 'Reading the log',
+        blocks: [
+          p('Each Odoo server’s page shows its log live. Open [Logs](/logs) in the side bar to pick one.'),
+          list(
+            '**Search** finds text in the log (Ctrl+F, or ⌘F on a Mac). Enter goes to the next match.',
+            '**Errors only** shows only errors.',
+            '**Filter** opens more choices: levels, sources and the logger name.',
+            'Long errors (tracebacks) are folded; open them to see each line. A `file:line` in a traceback opens that file in your editor.',
+            'Copy or export the log to share it.',
+          ),
+        ],
+      },
+      {
+        id: 'split',
+        heading: 'Several logs side by side',
+        blocks: [p('Press **Split view** on an Odoo server’s page, then add up to four logs to follow them next to each other.')],
+      },
+    ],
+  },
+  {
+    id: 'settings',
+    group: 'How to',
+    title: 'Settings',
+    summary: 'Odoo settings (odoo.conf) and the settings of each Odoo server.',
+    keywords: ['config', 'odoo.conf', 'options', 'workers', 'admin password', 'arguments', 'environment', 'advanced'],
+    sections: [
+      {
+        id: 'odoo-settings',
+        heading: 'Odoo settings',
+        blocks: [
+          p('**Odoo settings** (from the project page or **More**) are the options Odoo reads from its settings file, `odoo.conf`. The page starts with the common ones — admin password, workers, memory and time limits, log level and more — with plain names.'),
+          p('Turn on **Show all options** for every option Odoo has. The page can also show, download and import the settings file.'),
+        ],
+      },
+      {
+        id: 'server-settings',
+        heading: 'Settings of an Odoo server',
+        blocks: [
+          p('**More** → **Settings** opens what OdHive does for that server: [what happens when you save a file](/help/reload) and when a Python package is missing.'),
+          p('With Advanced on: **Show database queries in the log**, **Extra Odoo command-line arguments** and **Environment variables**.'),
+        ],
+      },
+      {
+        id: 'advanced',
+        heading: 'Advanced',
+        blocks: [
+          p('Pages start simple. Where you see a switch like **Show all options**, **Change these defaults** or **Show details**, it shows the full set of choices. OdHive remembers each switch.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'troubleshooting',
+    group: 'When something goes wrong',
+    title: 'Troubleshooting',
+    summary: 'The problems OdHive knows about and how to fix each one.',
+    keywords: ['error', 'problem', 'faq', 'fix', 'postgresql', 'port', 'python', 'package', 'not working'],
+    sections: [
+      ...PROBLEM_ORDER.map((problem) => ({ id: problem, ...PROBLEM_HELP[problem] })),
+      {
+        id: 'other',
+        heading: 'Something else',
+        blocks: [
+          p('Open the Odoo server’s log: the first error usually says what is wrong. Behind **Details** under any error is the exact message OdHive got.'),
+          p('Still stuck? Make a **debug bundle** on the project page (passwords, tokens and keys are masked) and attach it to a [report on GitHub](' + ISSUES_URL + ').'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'shortcuts',
+    group: 'Reference',
+    title: 'Keyboard shortcuts',
+    summary: 'Every key OdHive answers to. Press ? anywhere to see them.',
+    keywords: ['keys', 'keyboard', 'hotkeys', 'palette', 'ctrl+k'],
+    sections: [
+      {
+        id: 'keys',
+        heading: 'Keys',
+        blocks: [p('Press `?` anywhere (outside a text field) to see this list in a dialog.'), { kind: 'shortcuts' }],
+      },
+    ],
+  },
+]
+
+export function helpTopic(id: HelpTopicId): HelpTopic {
+  const topic = HELP_TOPICS.find((entry) => entry.id === id)
+  if (!topic) throw new Error(`no help topic ${id}`)
+  return topic
+}

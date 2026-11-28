@@ -40,6 +40,9 @@ export const appPages: AppPage[] = [
   },
   { name: 'logs', path: '/logs', heading: 'Logs' },
   { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
+  { name: 'help', path: '/help', heading: 'Help' },
+  { name: 'help topic', path: '/help/getting-started', heading: 'Getting started' },
+  { name: 'troubleshooting', path: '/help/troubleshooting', heading: 'Troubleshooting' },
   { name: 'not found', path: '/no/such/page/here', heading: 'Page not found' },
 ]
 
