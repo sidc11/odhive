@@ -16,6 +16,7 @@
     busy,
     details,
     named,
+    onlogpage = false,
     onaction,
     onupdate,
     onsettings,
@@ -30,6 +31,8 @@
     details: boolean
     /** Show the Odoo server's name (a project with several). */
     named: boolean
+    /** Shown above this server's own log: no link to it. */
+    onlogpage?: boolean
     onaction: (action: 'start' | 'stop' | 'restart') => void
     /** Opens the "Update module" dialog. */
     onupdate: () => void
@@ -56,7 +59,7 @@
       disabled: !reachable,
       title: 'Opens Odoo with ?debug=assets',
     },
-    { label: 'Log', href: logHref },
+    ...(onlogpage ? [] : [{ label: 'Log', href: logHref }]),
     { label: 'Databases', href: routeHref({ name: 'databases', project: project.name }) },
     { label: 'Odoo settings', href: routeHref({ name: 'config', project: project.name }) },
     { label: 'Settings', onselect: onsettings },
@@ -72,7 +75,9 @@
     <StatusDot {state} />
     {#if named}<span class="font-medium" title="Instance">{view.id}:</span>{/if}
     <span data-testid="status-sentence">{statusSentence(view)}</span>
-    {#if endedBadly(state)}
+    {#if endedBadly(state) && onlogpage}
+      <span class="text-state-crashed">— the log below says why</span>
+    {:else if endedBadly(state)}
       <a href={logHref} class="text-state-crashed underline underline-offset-2" onclick={router.link} title={exit ?? undefined}
         >— see why<span class="sr-only"> in the log of {label}</span></a
       >

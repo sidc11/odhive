@@ -15,7 +15,7 @@ const USAGE: InstanceUsage = {
   started_at: NOW / 1000 - 192,
 }
 
-type Extra = { project?: Project; usage?: InstanceUsage; busy?: 'start' | 'stop' | 'restart' | 'update'; details?: boolean }
+type Extra = { project?: Project; usage?: InstanceUsage; busy?: 'start' | 'stop' | 'restart' | 'update'; details?: boolean; onlogpage?: boolean }
 
 function show(view: InstanceView, extra: Extra = {}) {
   const onaction = vi.fn()
@@ -30,6 +30,7 @@ function show(view: InstanceView, extra: Extra = {}) {
     busy: extra.busy,
     details: extra.details ?? false,
     named: false,
+    onlogpage: extra.onlogpage ?? false,
     onaction,
     onupdate,
     onsettings,
@@ -127,6 +128,16 @@ describe('OdooRow', () => {
     expect(why).toHaveAttribute('title', 'Stopped unexpectedly (exit code 3)')
     expect(field('Last run')).toBe('Stopped unexpectedly (exit code 3)')
     expect(within(actions).getByRole('button', { name: 'Start' })).toBeEnabled()
+  })
+
+  it('above its own log: no link to the log, the reason is the log below', async () => {
+    const crashed = live('shop', 'main', { state: 'crashed', exit: { code: 3, port_in_use: false, tail: '' } })
+    const { actions } = show(instanceView('main', { live: crashed }), { onlogpage: true })
+    expect(screen.queryByRole('link', { name: /see why/ })).toBeNull()
+    expect(screen.getByText('— the log below says why')).toBeInTheDocument()
+    await fireEvent.click(within(actions).getByRole('button', { name: 'More for shop / main' }))
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem')
+    expect(items.map((i) => i.textContent?.trim())).toEqual(['Restart', 'Debug mode', 'Databases', 'Odoo settings', 'Settings'])
   })
 
   it('can only stop and open a server run outside OdHive', () => {

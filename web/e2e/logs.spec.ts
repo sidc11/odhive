@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import type { Download, Page } from '@playwright/test'
+import type { Download, Locator, Page } from '@playwright/test'
 import { join } from 'node:path'
 import type { APIRequestContext } from '@playwright/test'
 import type { E2eState } from './env'
@@ -7,6 +7,13 @@ import { expect, seriousViolations, test } from './fixtures'
 
 const XSS = '<script>alert(1)</script><img src=x onerror="alert(2)">'
 const SETTINGS = '/api/v1/projects/shop/instances/main/settings'
+
+/** Unfolds the toolbar's Filter row (levels, sources, logger, regex). */
+async function openFilter(scope: Page | Locator): Promise<void> {
+  const filter = scope.getByRole('button', { name: /^Filter/ }).first()
+  if ((await filter.getAttribute('aria-expanded')) !== 'true') await filter.click()
+  await expect(scope.getByRole('group', { name: 'Levels' }).first()).toBeVisible()
+}
 
 function api(request: APIRequestContext, e2e: E2eState) {
   const headers = { Authorization: `Bearer ${e2e.token}`, 'X-OdHive': '1' }
@@ -40,8 +47,15 @@ test('the log viewer streams entries as text and follows the end', async ({ page
     await expect(log).toBeVisible()
     await expect(log.getByText('No log yet.', { exact: false })).toBeVisible()
 
+    // The page leads with the same actions as the dashboard.
+    const bar = page.getByRole('group', { name: 'Actions for shop / main' })
+    await expect(page.getByRole('heading', { level: 1, name: 'shop — Odoo' })).toBeVisible()
+    await expect(bar.getByRole('button', { name: 'Start' })).toBeVisible()
+
     const start = await client.post('/api/v1/projects/shop/instances/main/start')
     expect(start.status(), await start.text()).toBe(200)
+    await expect(page.getByTestId('status-sentence')).toHaveText(/^Running on port \d+$/, { timeout: 30_000 })
+    await expect(bar.getByRole('link', { name: /^Open Odoo/ })).toBeVisible()
 
     // Following: the newest flood line comes into view on its own.
     await expect(log.getByText(/flood line 3000\b/)).toBeVisible({ timeout: 30_000 })
@@ -72,6 +86,9 @@ test('the log viewer streams entries as text and follows the end', async ({ page
     await expect(log.getByText(/flood line 3000\b/)).toBeVisible()
 
     // Level chips: without INFO only the traceback (ERROR) is left.
+    // Levels, sources and the logger field are folded under Filter (remembered).
+    await expect(page.getByRole('group', { name: 'Levels' })).toBeHidden()
+    await openFilter(page)
     const info = page.getByRole('button', { name: 'INFO', exact: true })
     await info.click()
     await expect(info).toHaveAttribute('aria-pressed', 'false')
@@ -151,6 +168,7 @@ test('a Smart Reload restart shows inline as an event', async ({ page, signIn, r
     await expect(log.locator('[data-event="started"]')).toHaveCount(2, { timeout: 30_000 })
 
     // Kept with INFO off (they are context), and readable in both themes.
+    await openFilter(page)
     await page.getByRole('button', { name: 'INFO', exact: true }).click()
     await expect(reload).toBeVisible()
     for (const scheme of ['light', 'dark'] as const) {
@@ -329,6 +347,7 @@ test('the split view follows logs side by side on one subscription', async ({ pa
     // Side by side at 1440 px, each with its own filters.
     const [a, b] = [await left.boundingBox(), await right.boundingBox()]
     expect(a && b && b.x > a.x + a.width - 1 && Math.abs(a.y - b.y) < 1).toBe(true)
+    await openFilter(right)
     await right.getByRole('button', { name: 'INFO', exact: true }).click()
     await expect(right.getByText(/flood line/)).toHaveCount(0)
     await expect(left.getByText(/flood line 500\b/)).toBeVisible()
@@ -420,6 +439,7 @@ test('the shown entries export as .log, .txt and .json', async ({ page, signIn, 
 
     // .txt without INFO: only the traceback is left, the filter in the header.
     await page.getByRole('searchbox', { name: 'Search the log' }).fill('')
+    await openFilter(page)
     await page.getByRole('button', { name: 'INFO', exact: true }).click()
     const errors = await exportAs(page, 'txt')
     expect(errors.text).toContain('OdHive log export: shop/main\n')
@@ -465,6 +485,7 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
     await expect(query).toBeVisible({ timeout: 30_000 })
 
     // Hiding DEBUG keeps the queries; the SQL chip hides them.
+    await openFilter(page)
     await page.getByRole('button', { name: 'DEBUG' }).click()
     await expect(query).toBeVisible()
     const sql = page.getByRole('group', { name: 'Sources' }).getByRole('button', { name: 'SQL', exact: true })
@@ -528,6 +549,7 @@ test('the PostgreSQL log merges into an instance log by time', async ({ page, si
     expect(start.status(), await start.text()).toBe(200)
     await expect(log.getByText('Registry loaded', { exact: false })).toBeVisible({ timeout: 30_000 })
 
+    await openFilter(page)
     const chip = page.getByRole('group', { name: 'Sources' }).getByRole('button', { name: 'PostgreSQL' })
     await expect(chip).toHaveAttribute('aria-pressed', 'false')
     expect(asked).toEqual([])

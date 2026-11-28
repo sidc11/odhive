@@ -1,7 +1,7 @@
 // "Advanced" switch per section: technical options stay hidden until the
 // user asks for them, and the choice is remembered in this browser.
 
-export const ADVANCED_SECTIONS = ['dashboard', 'settings', 'config', 'databases', 'wizard'] as const
+export const ADVANCED_SECTIONS = ['dashboard', 'settings', 'config', 'databases', 'wizard', 'logs'] as const
 export type AdvancedSection = (typeof ADVANCED_SECTIONS)[number]
 
 export const ADVANCED_KEY = 'odhive.advanced'

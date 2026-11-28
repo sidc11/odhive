@@ -5,7 +5,7 @@ const pages = [
   { path: '/', heading: 'Dashboard' },
   { path: '/new', heading: 'New project' },
   { path: '/environment', heading: 'This machine' },
-  { path: '/projects/shop/instances/main', heading: 'main' },
+  { path: '/projects/shop/instances/main', heading: 'shop — Odoo' },
 ]
 
 for (const width of widths) {
