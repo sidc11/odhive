@@ -18,6 +18,11 @@ test('Help works with no internet and links out safely', async ({ page, signIn, 
   await page.getByRole('link', { name: /^Getting started/ }).click()
   await expect(page).toHaveURL(/\/help\/getting-started$/)
   await expect(page.getByRole('heading', { level: 2, name: 'Make your first project' })).toBeVisible()
+  // The screenshots come from the bundle too, in the page's theme.
+  const shot = page.getByRole('img', { name: /^Step 1 of the New project wizard/ })
+  await shot.scrollIntoViewIfNeeded()
+  await expect(shot).toHaveAttribute('src', /-light\.png$/)
+  await expect.poll(() => shot.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1200)
 
   // A reload of a deep link renders from the bundle too.
   await page.goto('/help/troubleshooting#port_taken')

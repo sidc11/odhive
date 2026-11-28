@@ -29,6 +29,20 @@
     <p class="rounded-md border-l-4 border-accent bg-accent-soft px-3 py-2">
       <span class="font-semibold">Tip:&nbsp;</span><HelpText text={block.text} />
     </p>
+  {:else if block.kind === 'image'}
+    <figure class="overflow-hidden rounded-lg border border-line" data-testid="help-image">
+      {#each ['light', 'dark'] as theme (theme)}
+        <img
+          class={theme === 'light' ? 'block h-auto w-full dark:hidden' : 'hidden h-auto w-full dark:block'}
+          src={`/help/${block.name}-${theme}.png`}
+          alt={block.alt}
+          width={block.width}
+          height={block.height}
+          loading="lazy"
+          decoding="async"
+        />
+      {/each}
+    </figure>
   {:else}
     <ShortcutList {platform} level={3} />
   {/if}

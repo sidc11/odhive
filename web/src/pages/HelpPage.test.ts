@@ -44,6 +44,20 @@ describe('HelpPage', () => {
     expect(within(nav).getByRole('link', { name: 'Getting started' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('shows each screenshot once in the light theme, the dark one hidden', () => {
+    const { container } = render(HelpPage, { topic: 'getting-started', platform: linux })
+    const figures = container.querySelectorAll('[data-testid="help-image"]')
+    expect(figures).toHaveLength(3)
+    const [light, dark] = Array.from(figures[0]?.querySelectorAll('img') ?? [])
+    expect(light).toHaveAttribute('src', '/help/new-project-odoo-light.png')
+    expect(light).toHaveClass('dark:hidden')
+    expect(dark).toHaveAttribute('src', '/help/new-project-odoo-dark.png')
+    expect(dark).toHaveClass('hidden', 'dark:block')
+    expect(light?.getAttribute('alt')).toMatch(/^Step 1 of the New project wizard/)
+    expect(light).toHaveAttribute('width', '1200')
+    expect(light).toHaveAttribute('loading', 'lazy')
+  })
+
   it('lists the known problems with a table of contents', () => {
     render(HelpPage, { topic: 'troubleshooting', platform: linux })
     const contents = screen.getByRole('navigation', { name: 'On this page' })

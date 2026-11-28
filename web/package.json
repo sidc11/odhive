@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "e2e": "playwright test",
+    "help:screenshots": "HELP_SCREENSHOTS=1 playwright test screenshots",
     "api:types": "openapi-typescript src/lib/api/openapi.json -o src/lib/api/schema.d.ts",
     "api:gen": "cargo run -q -p odhive-server --example openapi > src/lib/api/openapi.json && pnpm api:types"
   },

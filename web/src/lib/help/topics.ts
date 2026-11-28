@@ -35,6 +35,12 @@ export type Block =
   | { kind: 'tip'; text: string }
   /** The keyboard shortcut list (shortcuts.svelte.ts). */
   | { kind: 'shortcuts' }
+  /**
+   * A screenshot bundled in public/help/ as `<name>-light.png` and
+   * `<name>-dark.png` (made by e2e/screenshots.spec.ts), shown in the theme
+   * of the page. Width and height are the files' own.
+   */
+  | { kind: 'image'; name: string; alt: string; width: number; height: number }
 
 export interface Section {
   /** Anchor on the page: lowercase letters, digits, - and _. */
@@ -63,6 +69,9 @@ const steps = (...items: string[]): Block => ({ kind: 'steps', items })
 const list = (...items: string[]): Block => ({ kind: 'list', items })
 const command = (text: string): Block => ({ kind: 'command', command: text })
 const tip = (text: string): Block => ({ kind: 'tip', text })
+/** Every screenshot is taken at this size (e2e/screenshots.spec.ts). */
+export const SCREENSHOT_SIZE = { width: 1200, height: 750 } as const
+const image = (name: string, alt: string): Block => ({ kind: 'image', name, alt, ...SCREENSHOT_SIZE })
 
 /**
  * The known problems of errors/friendly.ts, in the words of its sentences,
@@ -203,6 +212,8 @@ export const HELP_TOPICS: HelpTopic[] = [
             '**Your modules** — add the folders with your own modules. You can skip this step.',
             '**Name & create** — give the project a name and press **Create project**. OdHive sets up Python, installs what Odoo needs and picks a free port and a database name.',
           ),
+          image('new-project-odoo', 'Step 1 of the New project wizard: a list of Odoo versions to choose from, with Download and Use this folder below it.'),
+          image('new-project-create', 'Step 3 of the New project wizard: the project name filled in, a summary of the defaults, and the Create project button.'),
           tip('Want another Python, port or database name? Turn on **Change these defaults** on the last step.'),
         ],
       },
@@ -211,6 +222,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Run it',
         blocks: [
           p('Back on the Dashboard, your project has a card. Press **Start**, wait for “Running on port …”, then press **Open Odoo**. Odoo asks you to create its first database the first time.'),
+          image('dashboard-running', 'The Dashboard with a project card that says Running on port, and its Stop, Open Odoo and Update module buttons.'),
           p('Next: [Start and stop Odoo](/help/start-stop) and [Update a module](/help/update-module).'),
         ],
       },
