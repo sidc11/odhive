@@ -81,6 +81,10 @@ ODHIVE_BIN=$PWD/../../target/debug/odhive cargo run
 
 Its window may only ever get the Tauri permissions listed in
 `tests/capabilities.rs` (never shell, file system or process plugins).
+The page it shows while the service starts is plain HTML and CSS in
+`starting/` (bundled into the app); outside links open in the browser
+(`$BROWSER`, `open` or `xdg-open`), and the window's size and place are
+kept in `window.json` in the app's config folder.
 
 Fuzzing (optional locally, runs in CI; needs nightly and `cargo install cargo-fuzz`):
 

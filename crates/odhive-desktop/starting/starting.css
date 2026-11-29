@@ -1,0 +1,92 @@
+/* Shown while the OdHive service starts. Colours follow the UI's tokens. */
+:root {
+  color-scheme: light dark;
+  --surface: #f8f7f8;
+  --fg: #1f1a1e;
+  --fg-muted: #635b61;
+  --line: #dcd7db;
+  --accent: #714b67;
+  --error: #b91c1c;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #141114;
+    --fg: #f2eef1;
+    --fg-muted: #a69ea4;
+    --line: #342e33;
+    --accent: #f5a524;
+    --error: #f87171;
+  }
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--surface);
+  color: var(--fg);
+  font: 15px/1.5 system-ui, sans-serif;
+  display: grid;
+  place-items: center;
+  padding: 0 16px;
+}
+
+main {
+  max-width: 32rem;
+  text-align: center;
+}
+
+h1 {
+  font-size: 1.75rem;
+  font-weight: 600;
+  margin: 0 0 1.5rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.spinner {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 0.75rem;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+#starting p,
+.hint {
+  color: var(--fg-muted);
+}
+
+.title {
+  color: var(--error);
+  font-weight: 600;
+}
+
+#problem {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+code {
+  font-family: ui-monospace, monospace;
+}
