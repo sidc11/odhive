@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The OdHive window. It shows pages of the local OdHive service and gets no Tauri permissions yet: notifications, tray and updates are driven from Rust. Only the permissions listed in tests/capabilities.rs may ever be added here.",
+  "windows": ["main"],
+  "permissions": []
+}
