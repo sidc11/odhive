@@ -59,10 +59,6 @@ fn main() -> anyhow::Result<()> {
     let menu_port = port.clone();
 
     let app = tauri::Builder::default()
-        // A second launch shows this window instead (first, so it exits early).
-        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            show(app);
-        }))
         .menu(menu::build)
         .on_menu_event(move |app, event| {
             on_menu(app, event.id().as_ref(), menu_port.get().copied())
@@ -235,15 +231,6 @@ fn problem_script(message: &str) -> String {
         "(function (m) {{ var d = document; d.getElementById('problem').textContent = m; \
          d.getElementById('starting').hidden = true; d.getElementById('failed').hidden = false; }})({text});"
     )
-}
-
-/// Brings the window to the front (a second launch, the tray later).
-fn show<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window(MAIN) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }
 
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
