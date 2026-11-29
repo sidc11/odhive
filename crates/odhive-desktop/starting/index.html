@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OdHive</title>
+    <link rel="stylesheet" href="starting.css" />
+  </head>
+  <body>
+    <main>
+      <h1>OdHive</h1>
+      <div id="starting" role="status">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Starting OdHive…</p>
+      </div>
+      <div id="failed" role="alert" hidden>
+        <p class="title">OdHive could not start.</p>
+        <p id="problem"></p>
+        <p class="hint">Close this window and open OdHive again. If it still doesn't start, run <code>odhive serve --foreground</code> in a terminal to see what goes wrong.</p>
+      </div>
+    </main>
+  </body>
+</html>

@@ -134,16 +134,6 @@ fn login_url(port: u16, path: &str) -> anyhow::Result<String> {
     Ok(format!("http://localhost:{port}/login?t={code}"))
 }
 
-/// Whether `url` is a page of the service on `port`: the only pages the
-/// window may show.
-pub fn is_own_page(url: &tauri::Url, port: u16) -> bool {
-    url.scheme() == "http"
-        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
-        && url.port() == Some(port)
-        && url.username().is_empty()
-        && url.password().is_none()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,21 +153,6 @@ mod tests {
         ] {
             assert!(login_url(7069, path).is_err(), "{path}");
         }
-    }
-
-    #[test]
-    fn only_pages_of_the_service_are_own_pages() {
-        let own = |s: &str| is_own_page(&tauri::Url::parse(s).unwrap(), 7069);
-        assert!(own("http://localhost:7069/"));
-        assert!(own("http://127.0.0.1:7069/logs/a/b"));
-        assert!(own("http://[::1]:7069/help"));
-        assert!(!own("http://localhost:8069/web"));
-        assert!(!own("https://localhost:7069/"));
-        assert!(!own("http://localhost/"));
-        assert!(!own("http://evil.example:7069/"));
-        assert!(!own("http://user@localhost:7069/"));
-        assert!(!own("file:///etc/passwd"));
-        assert!(!own("tauri://localhost/"));
     }
 
     #[test]

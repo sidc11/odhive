@@ -404,7 +404,7 @@ const OPEN_PAGE: &str = "open.html";
 /// other users of the machine, and the URL signs in whoever opens it first.
 /// Returns `false` when no browser could be started.
 async fn open_browser(data_dir: &Path, url: &str) -> bool {
-    let Some(opener) = opener() else {
+    let Some(opener) = odhive_core::browser::opener() else {
         return false;
     };
     let page = data_dir.join(OPEN_PAGE);
@@ -434,34 +434,6 @@ async fn open_browser(data_dir: &Path, url: &str) -> bool {
         // Still running: it is the browser itself, so it started.
         Err(_) => true,
     }
-}
-
-/// The program that opens a file in the browser: the first entry of
-/// `$BROWSER` (a program, run without a shell), else `open` on macOS and
-/// `xdg-open` on Linux when there is a display.
-fn opener() -> Option<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let find = |name: &str| {
-        let p = Path::new(name);
-        if p.is_absolute() {
-            p.is_file().then(|| p.to_path_buf())
-        } else if name.contains('/') {
-            None
-        } else {
-            odhive_core::python::find_executable(&path, name)
-        }
-    };
-    if let Some(browser) = std::env::var("BROWSER").ok().filter(|b| !b.is_empty()) {
-        let first = browser.split(':').next().unwrap_or_default().trim();
-        return find(first);
-    }
-    if cfg!(target_os = "macos") {
-        return find("open");
-    }
-    let display = ["DISPLAY", "WAYLAND_DISPLAY"]
-        .iter()
-        .any(|v| std::env::var_os(v).is_some_and(|d| !d.is_empty()));
-    if display { find("xdg-open") } else { None }
 }
 
 /// A page that redirects to `url`; `None` unless `url` is a plain
