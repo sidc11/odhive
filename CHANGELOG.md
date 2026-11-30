@@ -1,0 +1,69 @@
+# Changelog
+
+All notable changes to OdHive are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+[Semantic Versioning](https://semver.org/). Each version's section becomes the
+notes of its GitHub release and of the desktop app's update dialog.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-01
+
+The first release: a local manager for Odoo 19 and 20 development on Linux
+and macOS, as a desktop app, a web UI on `127.0.0.1` and the `odhive` command.
+
+### Added
+
+- **Projects**: an Odoo source (Community, plus Enterprise if you have it),
+  your addons folders, a Python environment made with `uv`, and one or more
+  Odoo servers each. A wizard sets a new project up in three steps; sources
+  can be registered from disk or cloned from git.
+- **Several Odoo servers at once**, each on its own free port and database:
+  start, stop and restart from the Dashboard, the tray or the terminal.
+- **`odoo.conf` builder**: Odoo's settings with their explanations, written
+  from the project into a stable `odoo.conf`; passwords are masked.
+- **Smart Reload**: saving a Python file restarts Odoo; changing a view, data
+  file or manifest runs `-u` for just that module.
+- **Dependency auto-fix**: when Odoo stops on a missing Python package that
+  Odoo's requirements or a module's manifest asks for, OdHive installs it and
+  restarts (at most three tries).
+- **Databases**: create, copy, delete, back up and restore (Odoo's zip with
+  the filestore, or a `pg_dump` archive), quick restore points before risky
+  changes, and PostgreSQL activity per project.
+- **Live logs**: every server's log in one view with level and module
+  filters, search, folded tracebacks, `file:line` links that open your
+  editor, the PostgreSQL log beside it, and export as `.log`, `.txt` or
+  `.json`.
+- **This machine** page: checks for PostgreSQL, git, `uv` and the system
+  libraries Odoo needs, with the command to install what is missing.
+- **Desktop app** (Tauri): tray menu, notifications when a server fails,
+  start at login, and signed self-updates for the AppImage and the macOS app
+  (`.deb`, `.rpm`, AUR and Homebrew installs are told the command to update).
+- **Command line**: `odhive` starts the service and signs the browser in,
+  installs it as a login service (systemd user unit / launchd agent), and
+  adds sources and projects, starts and stops servers and follows their logs
+  from the terminal.
+- **Help** pages inside the app, friendly errors with a fix to try, and an
+  **Advanced** switch for the rest.
+
+### Security
+
+- The service listens on loopback only and refuses to run as root.
+- Every API call needs the token from a `0600` file (or the session it signs
+  in); Host, Origin and a custom header are checked against DNS rebinding and
+  cross-site requests; strict Content Security Policy, no inline scripts.
+- No shell: every program is started with an argument list; database names,
+  paths and archive entries are checked before use; backups refuse links,
+  escaping names and zip bombs.
+- Releases are built in GitHub Actions with checksums, build attestations,
+  CycloneDX SBOMs and signed updater bundles.
+
+### Known limits
+
+- Odoo 19 and 20 only; Linux (x86_64, CLI also arm64) and macOS only; no
+  Docker and no mail catcher yet.
+- The macOS app is not notarized: open it the first time with right-click →
+  Open.
+
+[Unreleased]: https://github.com/sidc11/odhive/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/sidc11/odhive/releases/tag/v0.1.0

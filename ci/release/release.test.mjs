@@ -61,6 +61,22 @@ test('the repository itself is in line', () => {
 	assert.deepEqual(checkVersions(undefined, repo).errors, []);
 });
 
+test('CHANGELOG.md has the notes of the current version', () => {
+	const cargo = readFileSync(join(ROOT, 'Cargo.toml'), 'utf8');
+	const version = tomlVersion(cargo, 'workspace.package');
+	const log = readFileSync(join(ROOT, 'CHANGELOG.md'), 'utf8');
+	// A dated section, so the release job never publishes empty notes.
+	const esc = version.replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&');
+	assert.match(log, new RegExp(`^## \\[${esc}\\] - \\d{4}-\\d{2}-\\d{2}$`, 'm'));
+	const notes = changelogNotes(log, version);
+	assert.match(notes, /^### Added$/m);
+	// The notes are shown as text in the app's update dialog and on GitHub.
+	assert.doesNotMatch(notes, /<[a-z!/]/i);
+	assert.match(log, /^## \[Unreleased\]$/m);
+	assert.match(log, new RegExp(`^\\[${esc}\\]: https://github\\.com/sidc11/odhive/releases/tag/v${esc}$`, 'm'));
+	assert.match(log, new RegExp(`^\\[Unreleased\\]: https://github\\.com/sidc11/odhive/compare/v${esc}\\.\\.\\.HEAD$`, 'm'));
+});
+
 test('release notes are the version section of the changelog', () => {
 	const log = [
 		'# Changelog',
