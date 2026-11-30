@@ -28,6 +28,7 @@ const POLL: Duration = Duration::from_millis(100);
 pub const BIN_ENV: &str = "ODHIVE_BIN";
 
 /// A running service and the token to use it.
+#[derive(Clone)]
 pub struct Up {
     pub state: ServiceState,
     token: Token,
@@ -117,6 +118,11 @@ struct LoginCode {
 }
 
 impl Up {
+    /// Sends `method path` to the service, waiting up to `wait`.
+    pub fn call(&self, method: &str, path: &str, wait: Duration) -> anyhow::Result<http::Reply> {
+        http::request_within(self.state.port, &self.token, method, path, wait)
+    }
+
     /// A fresh one-time sign-in link (valid 60 s, once) for the window.
     pub fn login_url(&self) -> anyhow::Result<String> {
         let code: LoginCode =

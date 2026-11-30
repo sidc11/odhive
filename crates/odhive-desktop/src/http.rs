@@ -1,6 +1,6 @@
-//! A tiny blocking HTTP/1.1 client for the two requests the desktop app
-//! makes before its window opens: `GET /api/v1/health` and
-//! `POST /api/v1/auth/codes`.
+//! A tiny blocking HTTP/1.1 client for the few requests the desktop app
+//! makes itself: the health check and sign-in code before its window
+//! opens, and the project list and instance start/stop of the tray.
 //!
 //! Like the CLI it connects to `127.0.0.1:<port>`, signs in with the bearer
 //! token, marks the request with `X-OdHive: 1` and sends no `Origin`.
@@ -12,11 +12,11 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use odhive_core::token::Token;
 
-/// Longest a request may take, connecting included (per step).
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// Longest a request may usually take, connecting included (per step).
+pub const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Largest response (head and body) read.
-const MAX_RESPONSE: u64 = 64 * 1024;
+const MAX_RESPONSE: u64 = 4 * 1024 * 1024;
 
 /// Status code and body of a response.
 #[derive(Debug)]
@@ -45,10 +45,21 @@ impl Reply {
 
 /// Sends `method path` (no body) to the service on `port`.
 pub fn request(port: u16, token: &Token, method: &str, path: &str) -> anyhow::Result<Reply> {
+    request_within(port, token, method, path, TIMEOUT)
+}
+
+/// [`request`] waiting up to `wait` for the answer (a stop takes longer).
+pub fn request_within(
+    port: u16,
+    token: &Token,
+    method: &str,
+    path: &str,
+    wait: Duration,
+) -> anyhow::Result<Reply> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&addr, TIMEOUT)
         .with_context(|| format!("could not connect to OdHive on port {port}"))?;
-    stream.set_read_timeout(Some(TIMEOUT))?;
+    stream.set_read_timeout(Some(wait))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     let head = format!(
         "{method} {path} HTTP/1.1\r\nHost: localhost:{port}\r\nAuthorization: Bearer {}\r\nX-OdHive: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
