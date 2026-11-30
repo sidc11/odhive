@@ -293,6 +293,17 @@ jobs:
           sha256sum -- * > ../SHA256SUMS
           mv ../SHA256SUMS SHA256SUMS
           cat SHA256SUMS
+      - name: Package files (AUR, Homebrew tap)
+        if: ${{ !contains(env.VERSION, '-') }}
+        run: node ci/release/packages.mjs "$VERSION" dist/SHA256SUMS packages
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !contains(env.VERSION, '-') }}
+        with:
+          name: packages
+          path: packages
+          include-hidden-files: true # aur/odhive-bin/.SRCINFO
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*

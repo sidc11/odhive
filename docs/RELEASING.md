@@ -62,6 +62,7 @@ still reads "OdHive" (`packaging/odhive.desktop`).
 4. Check the draft release: files, notes, install on a clean machine.
 5. Publish it. Only then do `releases/latest/download/latest.json` and
    `install.sh` point at it (installed apps see the update within a day).
+6. Push the AUR and Homebrew tap files (see "Packages" below).
 
 A dry run (Actions → Release → Run workflow) builds and signs everything and
 keeps the files as workflow artifacts, without a release.
@@ -74,3 +75,47 @@ Open Anyway. Self-updates are not quarantined and need nothing. With an Apple
 Developer account, set `APPLE_CERTIFICATE`, `APPLE_SIGNING_IDENTITY`,
 `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` for the macOS jobs and drop
 `signingIdentity: "-"` from `tauri.release.conf.json`.
+
+## Packages (AUR, Homebrew tap)
+
+For a stable version the release job also makes the package files from the
+release's `SHA256SUMS` (`ci/release/packages.mjs`) and keeps them as the
+workflow artifact `packages` (90 days):
+
+| File | Goes to | Installs |
+|---|---|---|
+| `aur/odhive-bin/PKGBUILD`, `.SRCINFO` | AUR package `odhive-bin` | The `.deb` unpacked: `odhive-desktop` + `odhive` (x86_64) |
+| `homebrew-tap/Formula/odhive.rb` | `sidc11/homebrew-tap` | The CLI and service (`brew install sidc11/tap/odhive`), macOS and Linux |
+| `homebrew-tap/Casks/odhive-desktop.rb` | `sidc11/homebrew-tap` | The desktop app (`brew install --cask sidc11/tap/odhive-desktop`) |
+
+The names matter: the app's update notice (`crates/odhive-desktop/src/update.rs`)
+finds `odhive-bin` in pacman's database and `odhive-desktop` in the Caskroom
+and tells the user `yay -Syu odhive-bin` / `brew upgrade --cask odhive-desktop`
+instead of replacing the files. Change the templates in `packages.mjs`, never
+the pushed copies. Pre-releases (`X.Y.Z-rc.N`) get no packages.
+
+One-time setup (owner):
+
+- **AUR**: an AUR account with an SSH key, then
+  `git clone ssh://aur@aur.archlinux.org/odhive-bin.git` (an empty package
+  is made on the first push).
+- **Tap**: a public repository `sidc11/homebrew-tap` with `Formula/` and
+  `Casks/` folders.
+
+After publishing the release (the files must be downloadable first):
+
+```sh
+gh run download <run-id> --repo sidc11/odhive --name packages --dir packages
+# AUR
+cp packages/aur/odhive-bin/PKGBUILD packages/aur/odhive-bin/.SRCINFO ~/aur/odhive-bin/
+cd ~/aur/odhive-bin && makepkg -si && git commit -am "Update to X.Y.Z" && git push
+# Homebrew tap
+cp packages/homebrew-tap/Formula/odhive.rb ~/homebrew-tap/Formula/
+cp packages/homebrew-tap/Casks/odhive-desktop.rb ~/homebrew-tap/Casks/
+cd ~/homebrew-tap && git commit -am "odhive X.Y.Z" && git push
+brew update && brew install sidc11/tap/odhive && brew install --cask sidc11/tap/odhive-desktop
+```
+
+`makepkg -si` and the two `brew install`s are the check: each downloads the
+published file and verifies its checksum. The cask's app is not notarized, so
+the first launch needs the Gatekeeper step ("macOS without notarization" above).
