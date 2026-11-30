@@ -124,6 +124,8 @@ fn only_the_allowed_tauri_plugins_are_dependencies() {
             .strip_prefix("name = \"")
             .and_then(|n| n.strip_suffix('"'))
             && name.starts_with("tauri-plugin")
+            // The helper plugins are built with, not a plugin.
+            && name != "tauri-plugin"
         {
             assert!(
                 ALLOWED_PLUGINS.contains(&name),

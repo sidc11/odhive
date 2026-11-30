@@ -14,6 +14,7 @@ pub enum Action {
     Reload,
     ToggleFullscreen,
     ToggleStartOnLogin,
+    CheckForUpdates,
     Quit,
 }
 
@@ -36,6 +37,7 @@ pub fn action(id: &str) -> Option<Action> {
         RELOAD => Action::Reload,
         FULLSCREEN => Action::ToggleFullscreen,
         START_ON_LOGIN => Action::ToggleStartOnLogin,
+        UPDATES => Action::CheckForUpdates,
         QUIT => Action::Quit,
         _ => return None,
     })
@@ -50,10 +52,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, start_on_login: bool) -> tauri::Res
         }
         b.build(app)
     };
-    // Turned on by the updater (11.6).
-    let updates = MenuItemBuilder::with_id(UPDATES, "Check for Updates…")
-        .enabled(false)
-        .build(app)?;
+    let updates = item(UPDATES, "Check for Updates…", None)?;
     let about = item(ABOUT, "About OdHive", None)?;
     let quit = item(QUIT, "Quit OdHive", Some("CmdOrCtrl+Q"))?;
     let dashboard = item(DASHBOARD, "Dashboard", Some("CmdOrCtrl+Shift+D"))?;
@@ -143,8 +142,8 @@ mod tests {
         assert_eq!(action(FULLSCREEN), Some(Action::ToggleFullscreen));
         assert_eq!(action(START_ON_LOGIN), Some(Action::ToggleStartOnLogin));
         assert_eq!(action(QUIT), Some(Action::Quit));
-        // Not wired before the updater (11.6); predefined items are Tauri's.
-        assert_eq!(action(UPDATES), None);
+        assert_eq!(action(UPDATES), Some(Action::CheckForUpdates));
+        // Predefined items are Tauri's.
         assert_eq!(action("anything"), None);
     }
 }
