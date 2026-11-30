@@ -6,12 +6,14 @@
 //! the app. The pages get no Tauri permissions (see `capabilities/`), the
 //! window never leaves the service's own pages, and outside links open in
 //! the user's browser. A tray icon starts and stops instances and can
-//! keep the app running when the window is closed.
+//! keep the app running when the window is closed; the tray and the app
+//! menu turn start on login on and off.
 
 #![forbid(unsafe_code)]
 
 mod http;
 mod links;
+mod login;
 mod menu;
 mod prefs;
 mod private_dir;
@@ -20,6 +22,7 @@ mod tray;
 mod window_state;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -28,6 +31,7 @@ use anyhow::Context as _;
 use links::Target;
 use odhive_core::config::AppPaths;
 use prefs::Prefs;
+use tauri::menu::MenuItemKind;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Manager as _, RunEvent, Runtime, Url, WebviewUrl, WebviewWindow,
@@ -63,13 +67,27 @@ struct Settings {
     prefs: Mutex<Prefs>,
 }
 
+/// Start on login: the service's paths and port, and whether it is being
+/// changed right now.
+struct Login {
+    paths: AppPaths,
+    port: Port,
+    busy: AtomicBool,
+}
+
 fn main() -> anyhow::Result<()> {
     let paths = AppPaths::discover()?;
     let port = Port::default();
     let menu_port = port.clone();
+    let menu_paths = paths.clone();
+    let login = Login {
+        paths: paths.clone(),
+        port: port.clone(),
+        busy: AtomicBool::new(false),
+    };
 
     let app = tauri::Builder::default()
-        .menu(menu::build)
+        .menu(move |app| menu::build(app, login::enabled(&menu_paths)))
         // Gets the tray menu's clicks too.
         .on_menu_event(move |app, event| {
             let id = event.id().as_ref();
@@ -85,8 +103,13 @@ fn main() -> anyhow::Result<()> {
                 file,
                 prefs: Mutex::new(prefs),
             });
+            let options = tray::Options {
+                close_to_tray: prefs.close_to_tray,
+                start_on_login: login::enabled(&login.paths),
+            };
+            app.manage(login);
             // Some desktops have no tray; the app works without it.
-            if let Err(e) = tray::create(app.handle(), prefs.close_to_tray) {
+            if let Err(e) = tray::create(app.handle(), options) {
                 eprintln!("odhive-desktop: no tray icon: {e:#}");
             }
             let (loaded_tx, loaded_rx) = sync_channel(1);
@@ -191,6 +214,74 @@ fn toggle_close_to_tray<R: Runtime>(app: &AppHandle<R>) {
         prefs.close_to_tray = !prefs.close_to_tray;
         prefs::save(&settings.file, &prefs);
     }
+}
+
+/// The settings the tray shows.
+fn options<R: Runtime>(app: &AppHandle<R>) -> tray::Options {
+    tray::Options {
+        close_to_tray: close_to_tray(app),
+        start_on_login: app
+            .try_state::<Login>()
+            .is_some_and(|l| login::enabled(&l.paths)),
+    }
+}
+
+/// Turns start on login on or off (in the background: the service manager
+/// may take a while), then shows the outcome in both menus.
+fn toggle_start_on_login<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<Login>() else {
+        return;
+    };
+    // Before the service answers its port is unknown; one change at a time.
+    let Some(port) = state.port.get().copied() else {
+        sync_login_check(app);
+        return;
+    };
+    if state.busy.swap(true, Ordering::SeqCst) {
+        sync_login_check(app);
+        return;
+    }
+    let on = !login::enabled(&state.paths);
+    tray::set_problem(app, None);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let done = service::odhive_binary()
+            .map_err(|e| format!("{e:#}"))
+            .and_then(|odhive| login::set(&odhive, on, port));
+        if let Some(state) = app.try_state::<Login>() {
+            state.busy.store(false, Ordering::SeqCst);
+        }
+        let problem = done.err();
+        if let Some(problem) = &problem {
+            eprintln!("odhive-desktop: {problem}");
+        }
+        sync_login_check(&app);
+        tray::set_problem(&app, problem);
+    });
+}
+
+/// Sets the app menu's "Start OdHive on Login" check to what is installed
+/// (a click flips it before anything is done).
+fn sync_login_check<R: Runtime>(app: &AppHandle<R>) {
+    let Some(state) = app.try_state::<Login>() else {
+        return;
+    };
+    let on = login::enabled(&state.paths);
+    let check = app.menu().and_then(|menu| find_check(&menu.items().ok()?));
+    if let Some(check) = check
+        && let Err(e) = check.set_checked(on)
+    {
+        eprintln!("odhive-desktop: could not update the menu: {e}");
+    }
+}
+
+/// The "Start OdHive on Login" check among `items` and their submenus.
+fn find_check<R: Runtime>(items: &[MenuItemKind<R>]) -> Option<tauri::menu::CheckMenuItem<R>> {
+    items.iter().find_map(|item| match item {
+        MenuItemKind::Check(check) if check.id() == menu::START_ON_LOGIN => Some(check.clone()),
+        MenuItemKind::Submenu(sub) => find_check(&sub.items().ok()?),
+        _ => None,
+    })
 }
 
 /// Brings the window back (from the tray, minimized or behind others).
@@ -307,6 +398,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
     let Some(action) = menu::action(id) else {
         return;
     };
+    if action == menu::Action::ToggleStartOnLogin {
+        toggle_start_on_login(app);
+        return;
+    }
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -323,6 +418,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
         menu::Action::ToggleFullscreen => window
             .is_fullscreen()
             .and_then(|full| window.set_fullscreen(!full)),
+        menu::Action::ToggleStartOnLogin => Ok(()),
         menu::Action::Quit => {
             app.exit(0);
             Ok(())

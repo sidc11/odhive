@@ -19,11 +19,7 @@ use odhive_core::platform::effective_uid;
 use odhive_core::python::find_executable;
 use odhive_core::service_lock;
 
-/// Name of the systemd user unit.
-pub const SYSTEMD_UNIT: &str = "odhive.service";
-
-/// Label of the launchd agent.
-pub const LAUNCHD_LABEL: &str = "io.github.sidc11.odhive";
+pub use odhive_core::autostart::{LAUNCHD_LABEL, Manager, SYSTEMD_UNIT, installed};
 
 /// How long the service manager gets to stop the service (instances stop
 /// in parallel, 15 s each at most, and jobs get 20 s to clean up).
@@ -32,51 +28,18 @@ const STOP_TIMEOUT_SECS: u32 = 90;
 /// How long one `systemctl` / `launchctl` call may take.
 const MANAGER_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// The service manager of this platform.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Manager {
-    Systemd,
-    Launchd,
+/// The program that manages services for `manager`.
+const fn program(manager: Manager) -> &'static str {
+    match manager {
+        Manager::Systemd => "systemctl",
+        Manager::Launchd => "launchctl",
+    }
 }
 
-impl Manager {
-    pub const fn current() -> Self {
-        if cfg!(target_os = "macos") {
-            Self::Launchd
-        } else {
-            Self::Systemd
-        }
-    }
-
-    const fn program(self) -> &'static str {
-        match self {
-            Self::Systemd => "systemctl",
-            Self::Launchd => "launchctl",
-        }
-    }
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Systemd => "systemd",
-            Self::Launchd => "launchd",
-        }
-    }
-
-    /// Where the unit / agent file goes.
-    pub fn file(self, paths: &AppPaths) -> PathBuf {
-        match self {
-            // `config_dir` is `$XDG_CONFIG_HOME/odhive`.
-            Self::Systemd => paths
-                .config_dir
-                .parent()
-                .map_or_else(|| paths.home_dir.join(".config"), Path::to_path_buf)
-                .join("systemd/user")
-                .join(SYSTEMD_UNIT),
-            Self::Launchd => paths
-                .home_dir
-                .join("Library/LaunchAgents")
-                .join(format!("{LAUNCHD_LABEL}.plist")),
-        }
+const fn manager_name(manager: Manager) -> &'static str {
+    match manager {
+        Manager::Systemd => "systemd",
+        Manager::Launchd => "launchd",
     }
 }
 
@@ -296,14 +259,14 @@ fn gui_domain() -> String {
 /// Runs the service manager with `args`; returns its error output on failure.
 async fn manage(manager: Manager, args: &[&str]) -> anyhow::Result<Result<(), String>> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let Some(program) = find_executable(&path, manager.program()) else {
+    let Some(exe) = find_executable(&path, program(manager)) else {
         bail!(
             "`{}` not found: OdHive can only install its service with {}",
-            manager.program(),
-            manager.name()
+            program(manager),
+            manager_name(manager)
         );
     };
-    let child = tokio::process::Command::new(&program)
+    let child = tokio::process::Command::new(&exe)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -312,15 +275,15 @@ async fn manage(manager: Manager, args: &[&str]) -> anyhow::Result<Result<(), St
         .output();
     let out = tokio::time::timeout(MANAGER_TIMEOUT, child)
         .await
-        .with_context(|| format!("`{} {}` did not finish", manager.program(), args.join(" ")))?
-        .with_context(|| format!("could not run {}", program.display()))?;
+        .with_context(|| format!("`{} {}` did not finish", program(manager), args.join(" ")))?
+        .with_context(|| format!("could not run {}", exe.display()))?;
     if out.status.success() {
         return Ok(Ok(()));
     }
     let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
     Ok(Err(format!(
         "`{} {}` failed ({}){}",
-        manager.program(),
+        program(manager),
         args.join(" "),
         out.status,
         if err.is_empty() {
@@ -334,11 +297,6 @@ async fn manage(manager: Manager, args: &[&str]) -> anyhow::Result<Result<(), St
 /// Like [`manage`], but a failure is an error.
 async fn must(manager: Manager, args: &[&str]) -> anyhow::Result<()> {
     manage(manager, args).await?.map_err(anyhow::Error::msg)
-}
-
-/// Whether the service is installed for the service manager.
-pub fn installed(paths: &AppPaths) -> bool {
-    Manager::current().file(paths).is_file()
 }
 
 /// Asks the service manager to start the installed service now.
@@ -373,10 +331,16 @@ pub async fn install(port: u16) -> anyhow::Result<ExitCode> {
     let file = manager.file(&paths);
     let reinstall = file.is_file();
 
+    let target = format!("{}/{LAUNCHD_LABEL}", gui_domain());
+    // Left loaded by `uninstall --keep-running`: the agent still runs the
+    // service, so it is not booted out (that would stop its instances);
+    // the file alone makes launchd load it again at the next login.
+    let still_loaded = manager == Manager::Launchd
+        && !reinstall
+        && manage(manager, &["print", &target]).await?.is_ok();
     if manager == Manager::Launchd && reinstall {
         // A loaded agent keeps its old definition until it is booted out,
         // which also stops the service it runs; `bootstrap` starts it again.
-        let target = format!("{}/{LAUNCHD_LABEL}", gui_domain());
         let _ = manage(manager, &["bootout", &target]).await?;
     }
     // After the bootout: only a service that keeps running is reported so.
@@ -392,6 +356,7 @@ pub async fn install(port: u16) -> anyhow::Result<ExitCode> {
                 Err(e) => Err(e),
             }
         }
+        Manager::Launchd if still_loaded => Ok(()),
         // RunAtLoad starts it; an OdHive already running makes it exit 0.
         Manager::Launchd => must(manager, &["bootstrap", &gui_domain(), &path_str(&file)]).await,
     };
@@ -406,7 +371,7 @@ pub async fn install(port: u16) -> anyhow::Result<ExitCode> {
     eprintln!(
         "{} the OdHive service with {} ({}): it starts when you log in",
         if reinstall { "Updated" } else { "Installed" },
-        manager.name(),
+        manager_name(manager),
         file.display()
     );
 
@@ -430,8 +395,10 @@ pub async fn install(port: u16) -> anyhow::Result<ExitCode> {
 }
 
 /// `odhive service uninstall`: stops the service (and its instances) and
-/// removes its definition.
-pub async fn uninstall() -> anyhow::Result<ExitCode> {
+/// removes its definition. With `keep_running` (the desktop app's "Start
+/// on Login" turned off) the service keeps running until it is quit; it
+/// just won't start at the next login.
+pub async fn uninstall(keep_running: bool) -> anyhow::Result<ExitCode> {
     let paths = AppPaths::discover()?;
     let manager = Manager::current();
     let file = manager.file(&paths);
@@ -440,7 +407,14 @@ pub async fn uninstall() -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     match manager {
+        // A running unit stays active after its file is gone.
+        Manager::Systemd if keep_running => {
+            must(manager, &["--user", "disable", SYSTEMD_UNIT]).await?;
+        }
         Manager::Systemd => must(manager, &["--user", "disable", "--now", SYSTEMD_UNIT]).await?,
+        // A loaded agent stays loaded (and its service running) after its
+        // file is gone; launchd won't load it at the next login.
+        Manager::Launchd if keep_running => {}
         Manager::Launchd => {
             let target = format!("{}/{LAUNCHD_LABEL}", gui_domain());
             // Fails when it isn't loaded, which is fine here.
@@ -452,6 +426,9 @@ pub async fn uninstall() -> anyhow::Result<ExitCode> {
         must(manager, &["--user", "daemon-reload"]).await?;
     }
     eprintln!("Removed the OdHive service ({})", file.display());
+    if keep_running && service_lock::probe(&paths.data_dir)?.is_some() {
+        eprintln!("OdHive keeps running until you quit it (`odhive quit`)");
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -524,22 +501,5 @@ mod tests {
             "/usr/bin:/home/me/.local/bin"
         );
         assert_eq!(service_path(OsStr::new("")).expect("path"), "");
-    }
-
-    #[test]
-    fn files_go_where_the_service_managers_look() {
-        let paths = AppPaths {
-            config_dir: "/home/me/.config/odhive".into(),
-            data_dir: "/home/me/.local/share/odhive".into(),
-            home_dir: "/home/me".into(),
-        };
-        assert_eq!(
-            Manager::Systemd.file(&paths),
-            Path::new("/home/me/.config/systemd/user/odhive.service")
-        );
-        assert_eq!(
-            Manager::Launchd.file(&paths),
-            Path::new("/home/me/Library/LaunchAgents/io.github.sidc11.odhive.plist")
-        );
     }
 }

@@ -64,7 +64,7 @@ fn start(odhive: &Path) -> anyhow::Result<()> {
 
 /// The `odhive` binary: `$ODHIVE_BIN` when set, else the one next to this
 /// app (where the installers put it).
-fn odhive_binary() -> anyhow::Result<PathBuf> {
+pub fn odhive_binary() -> anyhow::Result<PathBuf> {
     let exe = std::env::current_exe().context("could not find the OdHive app")?;
     pick_binary(std::env::var_os(BIN_ENV).map(PathBuf::from), &exe)
 }

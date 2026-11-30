@@ -58,7 +58,15 @@ pub enum ServiceCommand {
     /// Install and start the service for your user (uses --port).
     Install,
     /// Stop the service and its instances, and remove it.
-    Uninstall,
+    Uninstall(UninstallArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct UninstallArgs {
+    /// Keep the running service (and its instances) running; it just
+    /// won't start at the next login.
+    #[arg(long)]
+    pub keep_running: bool,
 }
 
 #[derive(Debug, Args)]

@@ -44,7 +44,9 @@ async fn main() -> anyhow::Result<ExitCode> {
         Some(Command::Serve(_)) => service::start(cli.port).await,
         Some(Command::Quit) => service::quit().await,
         Some(Command::Service(ServiceCommand::Install)) => autostart::install(cli.port).await,
-        Some(Command::Service(ServiceCommand::Uninstall)) => autostart::uninstall().await,
+        Some(Command::Service(ServiceCommand::Uninstall(args))) => {
+            autostart::uninstall(args.keep_running).await
+        }
         Some(command) => commands::dispatch(command).await,
     }
 }

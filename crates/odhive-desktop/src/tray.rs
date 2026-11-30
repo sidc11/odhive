@@ -1,5 +1,6 @@
 //! The tray icon: how many instances run, start and stop per project, Open
-//! OdHive, keep in the tray when the window closes, and Quit (asking
+//! OdHive, keep in the tray when the window closes, start on login, and
+//! Quit (asking
 //! whether to stop the running instances first).
 //!
 //! It reads the projects from the service every few seconds (and right
@@ -34,6 +35,7 @@ const MAX_PROBLEM: usize = 90;
 const PREFIX: &str = "tray:";
 const OPEN: &str = "tray:open";
 const CLOSE_TO_TRAY: &str = "tray:close-to-tray";
+const START_ON_LOGIN: &str = "tray:start-on-login";
 const QUIT: &str = "tray:quit";
 const QUIT_STOPPING: &str = "tray:quit-stopping";
 const START: &str = "tray:start:";
@@ -62,6 +64,7 @@ pub enum Action {
     Start(Owner),
     Stop(Owner),
     ToggleCloseToTray,
+    ToggleStartOnLogin,
     /// Quit the app; `stop` = stop the running instances first.
     Quit {
         stop: bool,
@@ -77,6 +80,7 @@ pub fn action(id: &str) -> Option<Action> {
     Some(match id {
         OPEN => Action::Open,
         CLOSE_TO_TRAY => Action::ToggleCloseToTray,
+        START_ON_LOGIN => Action::ToggleStartOnLogin,
         QUIT => Action::Quit { stop: false },
         QUIT_STOPPING => Action::Quit { stop: true },
         _ => {
@@ -273,8 +277,15 @@ pub fn plain(text: &str) -> String {
     line.replace('&', "&&")
 }
 
+/// The app's settings shown as checks in the tray menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Options {
+    pub close_to_tray: bool,
+    pub start_on_login: bool,
+}
+
 /// The tray menu for `snapshot`.
-pub fn layout(snapshot: &Snapshot, close_to_tray: bool, problem: Option<&str>) -> Vec<Entry> {
+pub fn layout(snapshot: &Snapshot, options: Options, problem: Option<&str>) -> Vec<Entry> {
     let running = snapshot.running().len();
     let mut out = vec![Entry::Note(match snapshot {
         Snapshot::Starting => "OdHive is starting…".to_owned(),
@@ -296,8 +307,16 @@ pub fn layout(snapshot: &Snapshot, close_to_tray: bool, problem: Option<&str>) -
     out.push(Entry::Check {
         id: CLOSE_TO_TRAY.to_owned(),
         text: "Keep in Tray When Closed".to_owned(),
-        checked: close_to_tray,
+        checked: options.close_to_tray,
     });
+    // Needs the service's port, so only once it answers.
+    if let Snapshot::Projects(_) = snapshot {
+        out.push(Entry::Check {
+            id: START_ON_LOGIN.to_owned(),
+            text: "Start OdHive on Login".to_owned(),
+            checked: options.start_on_login,
+        });
+    }
     out.push(Entry::Separator);
     out.push(if running == 0 {
         item(QUIT, "Quit OdHive")
@@ -427,8 +446,8 @@ pub struct Tray<R: Runtime> {
 
 /// Creates the tray icon. The service isn't known yet: [`connected`] starts
 /// reading it.
-pub fn create<R: Runtime>(app: &AppHandle<R>, close_to_tray: bool) -> anyhow::Result<()> {
-    let entries = layout(&Snapshot::Starting, close_to_tray, None);
+pub fn create<R: Runtime>(app: &AppHandle<R>, options: Options) -> anyhow::Result<()> {
+    let entries = layout(&Snapshot::Starting, options, None);
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&native_menu(app, &entries)?)
         .show_menu_on_left_click(true)
@@ -501,10 +520,10 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
     let Some(tray) = app.try_state::<Tray<R>>() else {
         return;
     };
-    let close_to_tray = crate::close_to_tray(app);
+    let options = crate::options(app);
     let (entries, running) = {
         let mut shown = tray.shown();
-        let entries = layout(&shown.snapshot, close_to_tray, shown.problem.as_deref());
+        let entries = layout(&shown.snapshot, options, shown.problem.as_deref());
         if entries == shown.entries {
             return;
         }
@@ -528,7 +547,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// Shows `problem` in the menu until the next action.
-fn set_problem<R: Runtime>(app: &AppHandle<R>, problem: Option<String>) {
+pub fn set_problem<R: Runtime>(app: &AppHandle<R>, problem: Option<String>) {
     if let Some(tray) = app.try_state::<Tray<R>>() {
         tray.shown().problem = problem;
     }
@@ -543,6 +562,7 @@ pub fn run<R: Runtime>(app: &AppHandle<R>, action: Action) {
             crate::toggle_close_to_tray(app);
             refresh(app);
         }
+        Action::ToggleStartOnLogin => crate::toggle_start_on_login(app),
         Action::Start(owner) => in_background(app, move |up| {
             up.call("POST", &owner.path("start"), TIMEOUT)
                 .and_then(|reply| reply.json::<IgnoredAny>())
@@ -627,6 +647,15 @@ fn quit_stopping<R: Runtime>(app: &AppHandle<R>) {
 mod tests {
     use super::*;
 
+    const ON: Options = Options {
+        close_to_tray: true,
+        start_on_login: true,
+    };
+    const OFF: Options = Options {
+        close_to_tray: false,
+        start_on_login: false,
+    };
+
     fn owner(project: &str, id: &str) -> Owner {
         Owner {
             project: project.into(),
@@ -652,6 +681,7 @@ mod tests {
         assert_eq!(action(QUIT), Some(Action::Quit { stop: false }));
         assert_eq!(action(QUIT_STOPPING), Some(Action::Quit { stop: true }));
         assert_eq!(action(CLOSE_TO_TRAY), Some(Action::ToggleCloseToTray));
+        assert_eq!(action(START_ON_LOGIN), Some(Action::ToggleStartOnLogin));
         assert_eq!(
             action("tray:start:acme/main"),
             Some(Action::Start(owner("acme", "main")))
@@ -682,7 +712,7 @@ mod tests {
     #[test]
     fn every_item_of_the_layout_has_its_action() {
         let snapshot = Snapshot::Projects(parse_projects(SAMPLE).unwrap());
-        for id in ids(&layout(&snapshot, true, Some("x"))) {
+        for id in ids(&layout(&snapshot, ON, Some("x"))) {
             assert!(action(&id).is_some(), "{id}");
         }
     }
@@ -742,7 +772,7 @@ mod tests {
                 owner("shop", "b"),
             ]
         );
-        let entries = layout(&snapshot, false, None);
+        let entries = layout(&snapshot, OFF, None);
         assert_eq!(entries[0], Entry::Note("4 instances running".into()));
         let acme = entries
             .iter()
@@ -770,16 +800,27 @@ mod tests {
             text: "Keep in Tray When Closed".into(),
             checked: false,
         }));
+        assert!(entries.contains(&Entry::Check {
+            id: START_ON_LOGIN.into(),
+            text: "Start OdHive on Login".into(),
+            checked: false,
+        }));
+        let on = layout(&snapshot, ON, None);
+        assert!(on.contains(&Entry::Check {
+            id: START_ON_LOGIN.into(),
+            text: "Start OdHive on Login".into(),
+            checked: true,
+        }));
     }
 
     #[test]
     fn quit_asks_whether_to_stop_running_instances() {
-        let none = layout(&Snapshot::Projects(Vec::new()), false, None);
+        let none = layout(&Snapshot::Projects(Vec::new()), OFF, None);
         assert_eq!(none[0], Entry::Note("No instances running".into()));
         assert_eq!(none.last(), Some(&item(QUIT, "Quit OdHive")));
 
         let snapshot = Snapshot::Projects(parse_projects(SAMPLE).unwrap());
-        let Some(Entry::Sub { text, entries }) = layout(&snapshot, false, None).pop() else {
+        let Some(Entry::Sub { text, entries }) = layout(&snapshot, OFF, None).pop() else {
             panic!("Quit should ask");
         };
         assert_eq!(text, "Quit OdHive");
@@ -796,7 +837,7 @@ mod tests {
             broken: false,
             instances: vec![("main".into(), State::Running)],
         }]);
-        let Some(Entry::Sub { entries, .. }) = layout(&one, false, None).pop() else {
+        let Some(Entry::Sub { entries, .. }) = layout(&one, OFF, None).pop() else {
             panic!("Quit should ask");
         };
         assert_eq!(entries[0], item(QUIT_STOPPING, "Stop 1 instance and Quit"));
@@ -806,10 +847,10 @@ mod tests {
     #[test]
     fn before_and_without_the_service_only_open_and_quit_are_offered() {
         for snapshot in [Snapshot::Starting, Snapshot::Unreachable] {
-            let entries = layout(&snapshot, true, None);
+            let entries = layout(&snapshot, ON, None);
             assert_eq!(ids(&entries), [OPEN, CLOSE_TO_TRAY, QUIT]);
         }
-        let entries = layout(&Snapshot::Unreachable, true, None);
+        let entries = layout(&Snapshot::Unreachable, ON, None);
         assert_eq!(
             entries[0],
             Entry::Note("The OdHive service is not answering".into())
@@ -820,7 +861,7 @@ mod tests {
     fn problems_are_one_short_plain_line() {
         let entries = layout(
             &Snapshot::Projects(Vec::new()),
-            false,
+            OFF,
             Some("Could not start a/b:\nports  & database taken"),
         );
         assert_eq!(
