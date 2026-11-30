@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "OdHive",
-  "version": "0.0.1",
   "identifier": "io.github.sidc11.odhive",
   "build": {
     "frontendDist": "starting"
