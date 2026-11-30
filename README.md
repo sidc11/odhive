@@ -5,46 +5,134 @@
   </picture>
 </h1>
 
-> **The daily driver for Odoo developers. Your Odoo servers, one hive.**
+<p align="center"><strong>The daily driver for Odoo developers. Your Odoo servers, one hive.</strong></p>
 
-[![CI](https://github.com/sidc11/odhive/actions/workflows/ci.yml/badge.svg)](https://github.com/sidc11/odhive/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/sidc11/odhive/actions/workflows/ci.yml"><img src="https://github.com/sidc11/odhive/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/sidc11/odhive/releases/latest"><img src="https://img.shields.io/github/v/release/sidc11/odhive?include_prereleases" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
+</p>
 
-OdHive is a local web app, backed by a single Rust binary, for running and managing
-Odoo development servers on your laptop: projects, multiple instances, `odoo.conf`
-builder, Smart Reload, dependency auto-fix, database manager and a live log viewer.
+OdHive runs and manages Odoo development servers on your own computer. Pick
+an Odoo, point it at your modules, press **Start**: OdHive sets up Python and
+the requirements, picks a free port and a database, reloads Odoo when you save
+a file and shows the logs in one place. It is a desktop app for Linux and
+macOS, with a single `odhive` command behind it for the terminal.
 
-**Status:** early development, working towards v0.1.0. Not ready for use yet.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/help/dashboard-running-dark.png">
+    <img src="web/public/help/dashboard-running-light.png" alt="The OdHive Dashboard: two project cards, shop stopped and sales running on port 8069, each with Start or Stop, Open Odoo and Update module buttons." width="800">
+  </picture>
+</p>
 
-## Scope (v0.1)
+## Install
 
-- Odoo **19** and **20**
-- **Linux** — every distro family Odoo supports: Debian / Ubuntu (deb) and Fedora / RHEL / Rocky / Alma (rpm); x86_64 and arm64. Release binaries are static (musl), so they don't depend on the system glibc.
-- **macOS**
-- Binds to `127.0.0.1` only; UI on port `7069` by default
+Every release on [GitHub Releases](https://github.com/sidc11/odhive/releases/latest)
+is signed, listed in `SHA256SUMS` and has a build attestation. The desktop
+packages also install the `odhive` command.
 
-## Building from source
-
-Requirements: Rust (stable), Node.js 20+ and pnpm.
+| System | How |
+|---|---|
+| Ubuntu 22.04 / 24.04, Debian | Download `odhive_<version>_amd64.deb`, then `sudo apt install ./odhive_<version>_amd64.deb` |
+| Fedora, RHEL, Rocky, Alma | Download `odhive-<version>-1.x86_64.rpm`, then `sudo dnf install ./odhive-<version>-1.x86_64.rpm` |
+| Any Linux (x86_64) | Download `odhive_<version>_amd64.AppImage`, `chmod +x` it and run it; it updates itself |
+| Arch Linux | `yay -S odhive-bin` (AUR) |
+| macOS (Apple silicon / Intel) | `brew install --cask sidc11/tap/odhive-desktop`, or the `.dmg` from the release |
+| CLI and service only (Linux, macOS) | `brew install sidc11/tap/odhive`, or the script below |
 
 ```sh
-pnpm --dir web install
-pnpm --dir web build
-cargo run -p odhive
+curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh | sh
 ```
 
-`odhive` starts the OdHive service in the background (one per user) if it
-isn't running and signs your browser in to <http://localhost:7069>. The
-service keeps running when the browser is closed.
+The script installs `odhive` into `~/.local/bin` for your user (never with
+`sudo`) and checks the download's SHA-256 first.
+
+**macOS:** the app is not notarized yet. The first time, open it from Finder
+with right-click → **Open** (or System Settings → Privacy & Security → **Open
+Anyway**).
+
+To check a download against the build that made it:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify <file> --repo sidc11/odhive
+```
+
+### What Odoo needs on your computer
+
+PostgreSQL (running, with a role for your user that may create databases),
+`git`, and [`uv`](https://docs.astral.sh/uv/) for Python. OdHive's **This
+machine** page checks each of them and shows the command that fixes what is
+missing.
+
+## Quick start
+
+1. Open **OdHive** from your app menu (or run `odhive` in a terminal: it opens
+   OdHive in your browser).
+2. Open **This machine** and wait until every check is green.
+3. Press **New project**. Pick Odoo 19 or 20 (**Download** fetches Odoo
+   Community from GitHub, or **Use this folder** takes one you already have),
+   add the folders with your own modules, give the project a name and press
+   **Create project**.
+4. On the Dashboard, press **Start**, wait for "Running on port …", then
+   **Open Odoo**.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/help/new-project-odoo-dark.png">
+    <img src="web/public/help/new-project-odoo-light.png" alt="Step 1 of the New project wizard: a list of Odoo versions, with Download and Use this folder below it." width="49%">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/help/new-project-create-dark.png">
+    <img src="web/public/help/new-project-create-light.png" alt="Step 3 of the New project wizard: the project name, a summary of the defaults and the Create project button." width="49%">
+  </picture>
+</p>
+
+The **Help** page inside OdHive walks through everything below.
+
+## Features
+
+- **Projects** — an Odoo source (Community, plus Enterprise if you have it),
+  your addons folders, a Python environment and one or more Odoo servers each.
+- **Several Odoo servers at once** — each on its own free port and database,
+  started, stopped and restarted from the Dashboard, the tray or the terminal.
+- **`odoo.conf` builder** — Odoo's settings with their explanations, written
+  from the project into a stable `odoo.conf`; passwords masked.
+- **Smart Reload** — saving a Python file restarts Odoo; changing a view,
+  data file or manifest runs `-u` for just that module.
+- **Dependency auto-fix** — when Odoo fails on a missing Python package that
+  Odoo's requirements or a module's manifest asks for, OdHive installs it and
+  restarts.
+- **Databases** — create, copy, delete, back up and restore (Odoo's zip with
+  the filestore, or a `pg_dump` archive), plus quick restore points before
+  risky changes.
+- **Live logs** — every server's log in one view with level and module
+  filters, search, folded tracebacks, `file:line` links that open your
+  editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
+- **Desktop app** — tray menu, notifications when a server fails, start at
+  login, and updates for the AppImage and macOS app from signed releases.
+- **Simple by default** — three main actions, plain words, friendly errors
+  with a fix to try; **Advanced** shows the rest.
+
+Scope of v0.1: Odoo **19** and **20**, on **Linux** (x86_64; the CLI also on
+arm64) and **macOS** (Apple silicon and Intel). No Docker yet.
+
+## Command line
+
+`odhive` with no arguments starts the OdHive service in the background (one
+per user) if it isn't running and signs your browser in to
+<http://localhost:7069>. The service keeps running when the browser or the
+app window is closed.
 
 ```sh
 odhive                  # start the service if needed, open the browser
 odhive --no-browser     # print a one-time sign-in link instead
 odhive serve            # start the service only
 odhive serve --foreground   # run it in this terminal until Ctrl+C
-odhive quit             # stop the service and the instances it runs
+odhive quit             # stop the service and the Odoo servers it runs
 odhive service install  # start it at login (systemd user unit / launchd agent)
-odhive service uninstall                 # stop it and its instances, remove it
+odhive service uninstall                 # stop it and its servers, remove it
 odhive service uninstall --keep-running  # no longer at login, keep it running
 ```
 
@@ -55,25 +143,22 @@ service gets the `PATH` of the shell you install from, so it finds the same
 and in `service.log` in the OdHive data folder on macOS. The desktop app's
 "Start OdHive on Login" check (tray and app menu) runs the same commands.
 
-## Command line (preview)
-
-`odhive start` still runs instances in the foreground and stops them on
-Ctrl+C (it moves onto the service soon). The other commands work from any
-terminal.
+Projects can also be handled from the terminal:
 
 ```sh
 odhive source add ~/src/odoo                 # or: odhive source clone 19.0
 odhive project add shop --source odoo-19.0   # folders, venv, requirements
-odhive start shop                            # every instance; shop#test for one
+odhive start shop                            # every server; shop#test for one
 odhive status
 odhive logs shop -f
 odhive stop shop
 ```
 
-Instances listen on `127.0.0.1` unless the project sets `http_interface`.
-Output is also written to `projects/<name>/logs/<instance>.log`.
+`odhive start` runs the servers in this terminal and stops them on Ctrl+C.
+Odoo listens on `127.0.0.1` unless the project sets `http_interface`. Its
+output is also written to `projects/<name>/logs/<instance>.log`.
 
-## Opening files from tracebacks
+### Opening files from tracebacks
 
 `file:line` links in the log viewer open in your editor: `$VISUAL` or
 `$EDITOR` when it names a graphical editor (VS Code and its forks, Sublime
@@ -87,14 +172,56 @@ OdHive's `config.toml` (`~/.config/odhive/` on Linux,
 editor = ["kitty", "-e", "nvim", "+{line}", "{file}"]
 ```
 
+## Security model
+
+OdHive runs programs and deletes databases on your computer, so it is built
+to be reachable by you alone:
+
+- **Local only.** The service listens on `127.0.0.1` only and refuses to run
+  as root.
+- **Signed in.** A 256-bit token in a file only you can read (`0600`) becomes
+  a one-time sign-in link, then an `HttpOnly`, `SameSite=Strict` cookie.
+- **No other websites.** Requests whose `Host` isn't `localhost`,
+  `127.0.0.1` or `[::1]` (DNS rebinding) or whose `Origin` doesn't match
+  (CSRF) are refused, WebSocket upgrades included; no CORS. A strict Content
+  Security Policy: no inline scripts, no framing.
+- **No shell.** Programs run with an argument list, never through a shell,
+  and only the ones configured for the project.
+- **Paths and names checked.** Every path must stay inside the folders the
+  project allows; backups are unpacked with zip-slip and zip-bomb checks;
+  database names are checked and never put into SQL.
+- **Logs are text.** Log lines are never rendered as HTML.
+- **Secrets masked** in the UI, the API, logs and debug bundles; config
+  files are `0600`.
+- **Trusted installs only.** Auto-fix installs only what Odoo's requirements,
+  a module's manifest or OdHive's built-in list name.
+- **Checked builds.** No `unsafe` Rust; `cargo-deny`, `cargo-audit`,
+  `pnpm audit`, CodeQL and secret scanning on every change; Actions pinned by
+  SHA; signed updates, checksums, build attestations and SBOMs for every
+  release.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md) — please don't
+open a public issue.
+
+## Building from source
+
+Requirements: Rust (stable), Node.js 20+ and pnpm.
+
+```sh
+pnpm --dir web install
+pnpm --dir web build
+cargo run -p odhive
+```
+
+The desktop app is `crates/odhive-desktop` (Tauri 2; on Linux it needs the
+WebKitGTK 4.1 development packages). How releases are built and signed is in
+[docs/RELEASING.md](docs/RELEASING.md).
+
 ## Contributing
 
-Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and the
-[Code of Conduct](CODE_OF_CONDUCT.md). All commits must be signed off (DCO).
-
-## Security
-
-Please report vulnerabilities privately — see [SECURITY.md](SECURITY.md).
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) and
+the [Code of Conduct](CODE_OF_CONDUCT.md). Every commit is signed off (DCO,
+`git commit -s`) and every change ships with tests.
 
 ## License
 
@@ -102,4 +229,4 @@ Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ## Author
 
-Developed by **Siddharth Chaudhari** ([@sidc11](https://github.com/sidc11)).
+Designed and developed by **Siddharth Chaudhari** ([@sidc11](https://github.com/sidc11)).
