@@ -6,6 +6,12 @@ interface Fixtures {
   e2e: E2eState
   /** Signs the page in through a fresh one-time URL, like the launcher does. */
   signIn: () => Promise<void>
+  /**
+   * Reads what the page copied, or `null` where Playwright can't give the page
+   * clipboard access (WebKit): the copy itself still runs, only its text isn't
+   * checked there.
+   */
+  clipboard: () => Promise<string | null>
 }
 
 export const test = base.extend<Fixtures>({
@@ -29,6 +35,15 @@ export const test = base.extend<Fixtures>({
       await expect(page).toHaveURL(`${e2e.baseURL}/`)
       await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
     })
+  },
+  clipboard: async ({ page, context }, use) => {
+    let readable = true
+    try {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    } catch {
+      readable = false
+    }
+    await use(async () => (readable ? page.evaluate(() => navigator.clipboard.readText()) : null))
   },
 })
 

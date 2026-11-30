@@ -181,12 +181,11 @@ test('a Smart Reload restart shows inline as an event', async ({ page, signIn, r
   }
 })
 
-test('tracebacks fold, copy exactly and open file:line in the editor', async ({ page, context, signIn, request, e2e }) => {
+test('tracebacks fold, copy exactly and open file:line in the editor', async ({ page, clipboard, signIn, request, e2e }) => {
   const client = api(request, e2e)
   const saved = (await (await client.get(SETTINGS)).json()) as { settings: Record<string, unknown> }
   const put = await client.put(SETTINGS, { ...saved.settings, extra_args: ['--simulate', 'traceback'] })
   expect(put.status(), await put.text()).toBe(200)
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   rmSync(e2e.editorLog, { force: true })
 
   try {
@@ -207,11 +206,13 @@ test('tracebacks fold, copy exactly and open file:line in the editor', async ({ 
     // Copy traceback: exactly the logged traceback.
     await row.getByRole('button', { name: 'Copy traceback' }).click()
     await expect(row.getByRole('button', { name: 'Copied' })).toBeVisible()
-    const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied.split('\n')[0]).toBe('Traceback (most recent call last):')
-    expect(copied.split('\n')).toHaveLength(8)
-    expect(copied).toMatch(/File ".*\/odoo-bin", line \d+, in <module>\n {4}sys\.exit\(main\(sys\.argv\[1:\]\)\)\n/)
-    expect(copied.endsWith('\nValueError: Expected singleton: res.partner(1, 2)')).toBe(true)
+    const copied = await clipboard()
+    if (copied !== null) {
+      expect(copied.split('\n')[0]).toBe('Traceback (most recent call last):')
+      expect(copied.split('\n')).toHaveLength(8)
+      expect(copied).toMatch(/File ".*\/odoo-bin", line \d+, in <module>\n {4}sys\.exit\(main\(sys\.argv\[1:\]\)\)\n/)
+      expect(copied.endsWith('\nValueError: Expected singleton: res.partner(1, 2)')).toBe(true)
+    }
 
     // Unfolded: every frame, paths as links.
     await log.getByRole('button', { name: 'Unfold traceback' }).click()
@@ -241,12 +242,11 @@ test('tracebacks fold, copy exactly and open file:line in the editor', async ({ 
   }
 })
 
-test('log text selects and copies natively, and as whole entries', async ({ page, context, signIn, request, e2e }) => {
+test('log text selects and copies natively, and as whole entries', async ({ page, clipboard, signIn, request, e2e }) => {
   const client = api(request, e2e)
   const saved = (await (await client.get(SETTINGS)).json()) as { settings: Record<string, unknown> }
   const put = await client.put(SETTINGS, { ...saved.settings, extra_args: ['--simulate', 'traceback'] })
   expect(put.status(), await put.text()).toBe(200)
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 
   try {
     await signIn()
@@ -279,26 +279,30 @@ test('log text selects and copies natively, and as whole entries', async ({ page
 
     // Ctrl/Cmd+C copies what is shown, one row per line, without the buttons.
     await page.keyboard.press('ControlOrMeta+C')
-    const shown = await page.evaluate(() => navigator.clipboard.readText())
-    expect(shown.trim().split('\n')).toHaveLength(rows)
-    expect(shown).toContain('Exception during request handling. · ValueError: Expected singleton')
-    expect(shown).not.toContain('Copy traceback')
+    const shown = await clipboard()
+    if (shown !== null) {
+      expect(shown.trim().split('\n')).toHaveLength(rows)
+      expect(shown).toContain('Exception during request handling. · ValueError: Expected singleton')
+      expect(shown).not.toContain('Copy traceback')
+    }
 
     // Copy selection: the same entries as Odoo logged them, tracebacks in full.
     await expect(copySelection).toBeEnabled()
     await copySelection.click()
     await expect(page.getByRole('button', { name: /^Copied \d+ entr/ })).toBeVisible()
-    const whole = await page.evaluate(() => navigator.clipboard.readText())
-    // OdHive's own marker lines have no header and stay as they are.
-    expect(whole).toMatch(/^----- odhive: started pid \d+ -----$/m)
-    expect(whole).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \d+ INFO \? odoo: Odoo version /m)
-    expect(whole).toMatch(/ ERROR \S+ \S+: Exception during request handling\.\nTraceback \(most recent call last\):\n/)
-    expect(whole.endsWith('ValueError: Expected singleton: res.partner(1, 2)')).toBe(true)
+    const whole = await clipboard()
+    if (whole !== null) {
+      // OdHive's own marker lines have no header and stay as they are.
+      expect(whole).toMatch(/^----- odhive: started pid \d+ -----$/m)
+      expect(whole).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} \d+ INFO \? odoo: Odoo version /m)
+      expect(whole).toMatch(/ ERROR \S+ \S+: Exception during request handling\.\nTraceback \(most recent call last\):\n/)
+      expect(whole.endsWith('ValueError: Expected singleton: res.partner(1, 2)')).toBe(true)
+    }
 
     // Copy visible: every entry on screen.
     await page.getByRole('button', { name: 'Copy visible' }).click()
-    const visible = await page.evaluate(() => navigator.clipboard.readText())
-    expect(visible).toContain(whole.split('\n')[0] ?? '')
+    const visible = await clipboard()
+    if (whole !== null && visible !== null) expect(visible).toContain(whole.split('\n')[0] ?? '')
   } finally {
     await client.post('/api/v1/projects/shop/instances/main/stop')
     await client.put(SETTINGS, saved.settings)
