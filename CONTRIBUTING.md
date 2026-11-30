@@ -56,6 +56,24 @@ pnpm exec playwright install chromium   # once
 pnpm e2e
 ```
 
+On a real Odoo (nightly and on demand in CI, `.github/workflows/e2e-real.yml`):
+one test drives the `odhive` service through the API on an Odoo Community tree
+of one series against your PostgreSQL (whatever libpq finds by default, with a
+role that may create databases): register or clone the source, create a
+project, set up the venv, create a database with a test module, start (HTTP
+200 on `/web/login`), Smart Reload with `-u` of a changed data file, back up
+and restore, stop with no process left behind (Linux: it reads `/proc`). It
+creates the databases `real_main` and `real_restored`, so use a throwaway
+server:
+
+```sh
+ODHIVE_REAL_SERIES=19.0 ODHIVE_REAL_SOURCE=/path/to/odoo-19.0 pnpm e2e:real
+```
+
+Without `ODHIVE_REAL_SOURCE` it shallow-clones the series through the API;
+`ODHIVE_REAL_PYTHON` picks the venv's interpreter, `ODHIVE_REAL_HOME` keeps
+the service's HOME (and its `service.log`) afterwards.
+
 API types: the web UI's TypeScript types (`web/src/lib/api/schema.d.ts`) are
 generated from the server's OpenAPI document (`web/src/lib/api/openapi.json`).
 After changing an API route or a type it returns, regenerate both and commit

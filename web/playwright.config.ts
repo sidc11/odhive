@@ -14,6 +14,8 @@ const WEBKITGTK_USER_AGENT =
 // `pnpm e2e --project=<name>` (CI runs each in its own job).
 export default defineConfig({
   testDir: './e2e',
+  // Real Odoo: its own config (playwright.real.config.ts).
+  testIgnore: 'real/**',
   globalSetup: './e2e/global-setup.ts',
   fullyParallel: false,
   workers: 1,
