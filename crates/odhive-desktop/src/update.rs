@@ -71,8 +71,16 @@ impl Install {
     }
 }
 
-/// Package names an OdHive package may have.
-const PACKAGES: [&str; 2] = ["odhive", "odhive-desktop"];
+/// Package names an OdHive package may have: the `.deb`/`.rpm`, the
+/// Homebrew cask (`odhive-desktop`) and the AUR package (`odhive-bin`), all
+/// made by the release (`ci/release/packages.mjs`).
+const PACKAGES: [&str; 3] = ["odhive", "odhive-desktop", "odhive-bin"];
+
+/// The AUR package (`ci/release/packages.mjs`).
+const AUR_PACKAGE: &str = "odhive-bin";
+/// The Homebrew cask with the desktop app (`ci/release/packages.mjs`); the
+/// formula `odhive` holds the CLI only.
+const HOMEBREW_CASK: &str = "odhive-desktop";
 
 /// Finds how the app at `exe` was installed. `appimage` is `$APPIMAGE`;
 /// package databases are looked up under `root` (`/` outside tests).
@@ -156,8 +164,8 @@ pub fn update_command(manager: Manager, version: &str) -> Option<String> {
     Some(match manager {
         Manager::Deb => format!("sudo apt install ./odhive_{version}_{deb_arch}.deb"),
         Manager::Rpm => format!("sudo dnf install ./odhive-{version}-1.{rpm_arch}.rpm"),
-        Manager::Pacman => "yay -Syu odhive  (or your AUR helper)".into(),
-        Manager::Homebrew => "brew upgrade odhive".into(),
+        Manager::Pacman => format!("yay -Syu {AUR_PACKAGE}  (or your AUR helper)"),
+        Manager::Homebrew => format!("brew upgrade --cask {HOMEBREW_CASK}"),
         Manager::Other => return None,
     })
 }
@@ -672,9 +680,14 @@ mod tests {
     #[test]
     fn package_managed_installs_get_a_notice_only() {
         let exe = Path::new("/usr/bin/odhive-desktop");
-        let cases: [(&str, bool, Manager); 4] = [
+        let cases: [(&str, bool, Manager); 5] = [
             ("var/lib/dpkg/info/odhive.list", false, Manager::Deb),
             ("var/lib/pacman/local/odhive-0.2.0-1", true, Manager::Pacman),
+            (
+                "var/lib/pacman/local/odhive-bin-0.2.0-1",
+                true,
+                Manager::Pacman,
+            ),
             ("var/lib/rpm", true, Manager::Rpm),
             ("usr/lib/sysimage/rpm", true, Manager::Rpm),
         ];
@@ -728,11 +741,15 @@ mod tests {
             detect(true, cellar, None, root.path()),
             Install::Package(Manager::Homebrew)
         );
-        std::fs::create_dir_all(root.path().join("opt/homebrew/Caskroom/odhive")).unwrap();
-        assert_eq!(
-            detect(true, app, None, root.path()),
-            Install::Package(Manager::Homebrew)
-        );
+        for cask in ["odhive", "odhive-desktop"] {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(root.path().join("opt/homebrew/Caskroom").join(cask)).unwrap();
+            assert_eq!(
+                detect(true, app, None, root.path()),
+                Install::Package(Manager::Homebrew),
+                "{cask}"
+            );
+        }
         let loose = Path::new("/Users/me/odhive/target/release/odhive-desktop");
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(
@@ -764,7 +781,7 @@ mod tests {
         assert!(deb.contains("sudo apt install ./odhive_0.3.0_"));
         assert!(!deb.contains("Install it now?"));
         let brew = offer_text("0.2.0", "0.3.0", "", &Install::Package(Manager::Homebrew));
-        assert!(brew.contains("brew upgrade odhive"));
+        assert!(brew.contains("brew upgrade --cask odhive-desktop"));
         let other = offer_text("0.2.0", "0.3.0", "", &Install::Package(Manager::Other));
         assert!(other.contains("release page"));
     }
@@ -797,6 +814,37 @@ mod tests {
             ),
             Install::Package(Manager::Deb)
         );
+    }
+
+    #[test]
+    fn the_notice_names_the_aur_package_and_homebrew_cask_the_release_makes() {
+        let packages = include_str!("../../../ci/release/packages.mjs");
+        assert!(packages.contains(&format!("pkgname={AUR_PACKAGE}\n")));
+        assert!(packages.contains(&format!("cask \"{HOMEBREW_CASK}\" do")));
+        assert!(PACKAGES.contains(&AUR_PACKAGE) && PACKAGES.contains(&HOMEBREW_CASK));
+        let aur = update_command(Manager::Pacman, "0.1.0").unwrap();
+        assert!(aur.starts_with("yay -Syu odhive-bin "), "{aur}");
+        let brew = update_command(Manager::Homebrew, "0.1.0").unwrap();
+        assert_eq!(brew, "brew upgrade --cask odhive-desktop");
+        // A package named like it is not ours (`odhive-bin-git`, `odhive-cli`).
+        for other in [
+            "odhive-bin-git-1-1",
+            "odhive-binary-1.0-1",
+            "odhive-cli-0.1.0-1",
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(root.path().join("var/lib/pacman/local").join(other)).unwrap();
+            assert_eq!(
+                detect(
+                    false,
+                    Path::new("/usr/bin/odhive-desktop"),
+                    None,
+                    root.path()
+                ),
+                Install::Package(Manager::Other),
+                "{other}"
+            );
+        }
     }
 
     #[test]
