@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { filled } from '../buttons'
   import type { ApiClient } from '../api/client'
 
   export type PostgresLogApi = Pick<ApiClient, 'postgresLog' | 'putPostgresLog'>
@@ -118,7 +119,7 @@
         <p class="text-sm text-state-crashed" role="alert">{saveError}</p>
       {/if}
       <div class="flex gap-2">
-        <button type="submit" class="{small} border-transparent bg-accent text-accent-fg hover:bg-accent" disabled={saving}>Save</button>
+        <button type="submit" class={filled(small, 'border-transparent bg-accent text-accent-fg hover:opacity-90')} disabled={saving}>Save</button>
         <button type="button" class={small} onclick={() => (choosing = false)} disabled={saving}>Cancel</button>
       </div>
     </form>

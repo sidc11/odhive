@@ -198,8 +198,11 @@ for (const scheme of ['light', 'dark'] as const) {
 
     await page.getByRole('button', { name: 'New database…' }).click()
     await expect(page.getByRole('dialog', { name: 'New database' })).toBeVisible()
-    await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click()
+    const create = page.getByRole('dialog').getByRole('button', { name: 'Create' })
+    await create.click()
     await expect(page.getByText('Enter a password.')).toBeVisible()
+    // With the pointer on it: a filled button keeps its own background.
+    await create.hover()
     expect(await seriousViolations(page)).toEqual([])
   })
 }

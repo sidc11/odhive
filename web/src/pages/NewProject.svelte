@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../lib/buttons'
   import { onMount, tick } from 'svelte'
   import { blockers, CHECK_LABELS, type EnvironmentStore } from '../lib/environment.svelte'
   import { routeHref, router } from '../lib/router.svelte'
@@ -96,7 +97,7 @@
     'min-h-9 w-full rounded-md border border-line bg-surface px-3 text-sm placeholder:text-fg-muted disabled:opacity-50'
   const button =
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
   const option =
     'flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-checked:border-accent has-checked:bg-accent-soft has-disabled:cursor-not-allowed has-disabled:opacity-60'
 </script>
