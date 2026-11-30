@@ -971,7 +971,7 @@ dependencies = [
 
 [[package]]
 name = "odhive"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -993,7 +993,7 @@ dependencies = [
 
 [[package]]
 name = "odhive-core"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "directories",
  "getrandom 0.4.3",
@@ -1016,7 +1016,7 @@ dependencies = [
 
 [[package]]
 name = "odhive-server"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
