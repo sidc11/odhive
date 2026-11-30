@@ -9,6 +9,7 @@
 //! The tray's menu item ids start with `tray:`; ids are checked again when
 //! clicked, so only real project and instance names reach the API.
 
+use std::collections::BTreeSet;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
@@ -40,16 +41,27 @@ const QUIT: &str = "tray:quit";
 const QUIT_STOPPING: &str = "tray:quit-stopping";
 const START: &str = "tray:start:";
 const STOP: &str = "tray:stop:";
+const MUTE: &str = "tray:mute:";
 
 /// An instance of a project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Owner {
     pub project: String,
     pub id: String,
 }
 
 impl Owner {
-    fn path(&self, verb: &str) -> String {
+    /// `project/id`, checked to be valid names.
+    pub fn parse(key: &str) -> Option<Self> {
+        owner(key)
+    }
+
+    /// `project/id`.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.project, self.id)
+    }
+
+    pub fn path(&self, verb: &str) -> String {
         format!(
             "/api/v1/projects/{}/instances/{}/{verb}",
             self.project, self.id
@@ -65,6 +77,8 @@ pub enum Action {
     Stop(Owner),
     ToggleCloseToTray,
     ToggleStartOnLogin,
+    /// Mute or unmute an instance's notifications.
+    ToggleMute(Owner),
     /// Quit the app; `stop` = stop the running instances first.
     Quit {
         stop: bool,
@@ -86,6 +100,8 @@ pub fn action(id: &str) -> Option<Action> {
         _ => {
             if let Some(rest) = id.strip_prefix(START) {
                 Action::Start(owner(rest)?)
+            } else if let Some(rest) = id.strip_prefix(MUTE) {
+                Action::ToggleMute(owner(rest)?)
             } else {
                 Action::Stop(owner(id.strip_prefix(STOP)?)?)
             }
@@ -104,7 +120,7 @@ fn owner(text: &str) -> Option<Owner> {
 }
 
 fn item_id(prefix: &str, owner: &Owner) -> String {
-    format!("{prefix}{}/{}", owner.project, owner.id)
+    format!("{prefix}{}", owner.key())
 }
 
 /// Where an instance is.
@@ -278,10 +294,12 @@ pub fn plain(text: &str) -> String {
 }
 
 /// The app's settings shown as checks in the tray menu.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Options {
     pub close_to_tray: bool,
     pub start_on_login: bool,
+    /// Instances (`project/id`) whose notifications are muted.
+    pub muted: BTreeSet<String>,
 }
 
 /// The tray menu for `snapshot`.
@@ -296,7 +314,10 @@ pub fn layout(snapshot: &Snapshot, options: Options, problem: Option<&str>) -> V
         out.push(Entry::Note(plain(problem)));
     }
     if let Snapshot::Projects(projects) = snapshot {
-        let shown: Vec<Entry> = projects.iter().filter_map(project_menu).collect();
+        let shown: Vec<Entry> = projects
+            .iter()
+            .filter_map(|p| project_menu(p, &options.muted))
+            .collect();
         if !shown.is_empty() {
             out.push(Entry::Separator);
             out.extend(shown);
@@ -345,15 +366,16 @@ fn count_noun(n: usize) -> String {
     }
 }
 
-/// A project's submenu: one start or stop item per instance.
-fn project_menu(project: &Project) -> Option<Entry> {
+/// A project's submenu: one start or stop item per instance, then whether
+/// each instance's notifications are shown.
+fn project_menu(project: &Project, muted: &BTreeSet<String>) -> Option<Entry> {
     if project.broken {
         return Some(Entry::Note(format!("{} (can't be read)", project.name)));
     }
     if project.instances.is_empty() {
         return None;
     }
-    let entries = project
+    let mut entries: Vec<Entry> = project
         .instances
         .iter()
         .map(|(id, state)| {
@@ -373,6 +395,27 @@ fn project_menu(project: &Project) -> Option<Entry> {
             }
         })
         .collect();
+    // Run in a terminal: its output isn't read, so nothing to notify.
+    let notified: Vec<Entry> = project
+        .instances
+        .iter()
+        .filter(|(_, state)| *state != State::Elsewhere)
+        .map(|(id, _)| {
+            let owner = Owner {
+                project: project.name.clone(),
+                id: id.clone(),
+            };
+            Entry::Check {
+                id: item_id(MUTE, &owner),
+                text: format!("Notifications for {id}"),
+                checked: !muted.contains(&owner.key()),
+            }
+        })
+        .collect();
+    if !notified.is_empty() {
+        entries.push(Entry::Separator);
+        entries.extend(notified);
+    }
     let running = project
         .instances
         .iter()
@@ -563,6 +606,10 @@ pub fn run<R: Runtime>(app: &AppHandle<R>, action: Action) {
             refresh(app);
         }
         Action::ToggleStartOnLogin => crate::toggle_start_on_login(app),
+        Action::ToggleMute(owner) => {
+            let muted = crate::muted(app, &owner);
+            crate::set_muted(app, &owner, !muted);
+        }
         Action::Start(owner) => in_background(app, move |up| {
             up.call("POST", &owner.path("start"), TIMEOUT)
                 .and_then(|reply| reply.json::<IgnoredAny>())
@@ -650,10 +697,12 @@ mod tests {
     const ON: Options = Options {
         close_to_tray: true,
         start_on_login: true,
+        muted: BTreeSet::new(),
     };
     const OFF: Options = Options {
         close_to_tray: false,
         start_on_login: false,
+        muted: BTreeSet::new(),
     };
 
     fn owner(project: &str, id: &str) -> Owner {
@@ -690,6 +739,10 @@ mod tests {
             action("tray:stop:my_shop-2/staging"),
             Some(Action::Stop(owner("my_shop-2", "staging")))
         );
+        assert_eq!(
+            action("tray:mute:acme/main"),
+            Some(Action::ToggleMute(owner("acme", "main")))
+        );
         for id in [
             "quit",
             "about",
@@ -704,6 +757,8 @@ mod tests {
             "tray:stop:acme/main?x=1",
             "tray:stop:ACME/main",
             "tray:stop:acme/ma in",
+            "tray:mute:acme",
+            "tray:mute:../x/main",
         ] {
             assert_eq!(action(id), None, "{id}");
         }
@@ -787,7 +842,10 @@ mod tests {
                 "tray:stop:acme/main",
                 "tray:start:acme/staging",
                 "tray:stop:acme/test",
-                "tray:start:acme/new"
+                "tray:start:acme/new",
+                "tray:mute:acme/main",
+                "tray:mute:acme/staging",
+                "tray:mute:acme/new",
             ]
         );
         assert!(entries.contains(&Entry::Note("broken (can't be read)".into())));
@@ -811,6 +869,41 @@ mod tests {
             text: "Start OdHive on Login".into(),
             checked: true,
         }));
+    }
+
+    #[test]
+    fn each_instance_run_here_has_its_notifications_check() {
+        let snapshot = Snapshot::Projects(parse_projects(SAMPLE).unwrap());
+        let options = Options {
+            muted: BTreeSet::from(["acme/staging".to_owned()]),
+            ..OFF
+        };
+        let entries = layout(&snapshot, options, None);
+        let acme = entries
+            .iter()
+            .find_map(|e| match e {
+                Entry::Sub { text, entries } if text.starts_with("acme") => Some(entries),
+                _ => None,
+            })
+            .unwrap();
+        let checks: Vec<_> = acme
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Check { text, checked, .. } => Some((text.as_str(), *checked)),
+                _ => None,
+            })
+            .collect();
+        // `test` runs in a terminal: its output isn't read.
+        assert_eq!(
+            checks,
+            [
+                ("Notifications for main", true),
+                ("Notifications for staging", false),
+                ("Notifications for new", true),
+            ]
+        );
+        assert_eq!(owner("acme", "main").key(), "acme/main");
+        assert_eq!(Owner::parse("acme/main"), Some(owner("acme", "main")));
     }
 
     #[test]

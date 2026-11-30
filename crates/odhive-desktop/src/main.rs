@@ -7,7 +7,8 @@
 //! window never leaves the service's own pages, and outside links open in
 //! the user's browser. A tray icon starts and stops instances and can
 //! keep the app running when the window is closed; the tray and the app
-//! menu turn start on login on and off.
+//! menu turn start on login on and off. Errors, tracebacks and crashes of
+//! the instances show as native notifications.
 
 #![forbid(unsafe_code)]
 
@@ -15,6 +16,7 @@ mod http;
 mod links;
 mod login;
 mod menu;
+mod notify;
 mod prefs;
 mod private_dir;
 mod service;
@@ -99,14 +101,15 @@ fn main() -> anyhow::Result<()> {
         .setup(move |app| {
             let file = app.path().app_config_dir()?.join("desktop.json");
             let prefs = prefs::load(&file);
+            let options = tray::Options {
+                close_to_tray: prefs.close_to_tray,
+                start_on_login: login::enabled(&login.paths),
+                muted: prefs.muted.clone(),
+            };
             app.manage(Settings {
                 file,
                 prefs: Mutex::new(prefs),
             });
-            let options = tray::Options {
-                close_to_tray: prefs.close_to_tray,
-                start_on_login: login::enabled(&login.paths),
-            };
             app.manage(login);
             // Some desktops have no tray; the app works without it.
             if let Err(e) = tray::create(app.handle(), options) {
@@ -216,9 +219,59 @@ fn toggle_close_to_tray<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Whether `owner`'s notifications are muted.
+fn muted<R: Runtime>(app: &AppHandle<R>, owner: &tray::Owner) -> bool {
+    app.try_state::<Settings>().is_some_and(|s| {
+        s.prefs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_muted(owner)
+    })
+}
+
+/// Mutes or unmutes `owner`'s notifications, saves it and updates the tray.
+fn set_muted<R: Runtime>(app: &AppHandle<R>, owner: &tray::Owner, muted: bool) {
+    if let Some(settings) = app.try_state::<Settings>() {
+        let mut prefs = settings.prefs.lock().unwrap_or_else(|e| e.into_inner());
+        prefs.set_muted(owner, muted);
+        prefs::save(&settings.file, &prefs);
+    }
+    tray::refresh(app);
+}
+
+/// Shows the window on `owner`'s logs.
+fn open_logs<R: Runtime>(app: &AppHandle<R>, port: u16, owner: &tray::Owner) {
+    show_window(app);
+    // The names were checked: letters, digits, `-` and `_` only.
+    if let Err(e) = show_page(app, port, &format!("/logs/{}/{}", owner.project, owner.id)) {
+        eprintln!("odhive-desktop: could not open the logs: {e}");
+    }
+}
+
+/// Shows the service's page `path` in the window.
+fn show_page<R: Runtime>(app: &AppHandle<R>, port: u16, path: &str) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return Ok(());
+    };
+    format!("http://localhost:{port}{path}")
+        .parse()
+        .map_err(|_| tauri::Error::InvalidWebviewUrl("bad page link"))
+        .and_then(|url| window.navigate(url))
+}
+
 /// The settings the tray shows.
 fn options<R: Runtime>(app: &AppHandle<R>) -> tray::Options {
     tray::Options {
+        muted: app
+            .try_state::<Settings>()
+            .map(|s| {
+                s.prefs
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .muted
+                    .clone()
+            })
+            .unwrap_or_default(),
         close_to_tray: close_to_tray(app),
         start_on_login: app
             .try_state::<Login>()
@@ -370,6 +423,7 @@ fn connect<R: Runtime>(
         Ok((up, service_port, url)) => {
             let _ = port.set(service_port);
             tray::connected(window.app_handle(), &up);
+            notify::watch(window.app_handle().clone(), up);
             if let Err(e) = window.navigate(url) {
                 eprintln!("odhive-desktop: could not open OdHive: {e}");
             }
@@ -407,10 +461,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
     };
     let done = match action {
         menu::Action::Page(path) => match port {
-            Some(port) => format!("http://localhost:{port}{path}")
-                .parse()
-                .map_err(|_| tauri::Error::InvalidWebviewUrl("bad page link"))
-                .and_then(|url| window.navigate(url)),
+            Some(port) => show_page(app, port, path),
             // Still starting: there is no page to show yet.
             None => Ok(()),
         },
