@@ -48,6 +48,12 @@ jobs:
       - run: pnpm build
       - name: UI build lands in the server crate
         run: test -f ../crates/odhive-server/web-dist/index.html
+      - name: Release scripts (tests, shellcheck)
+        working-directory: .
+        run: |
+          node --test ci/release/
+          shellcheck ci/release/install.sh
+          node ci/release/release.mjs check-version
 
   rust:
     name: Rust (${{ matrix.os }})

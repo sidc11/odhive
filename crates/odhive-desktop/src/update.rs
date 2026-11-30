@@ -770,6 +770,36 @@ mod tests {
     }
 
     #[test]
+    fn the_notice_names_the_packages_the_release_builds() {
+        // Tauri names the .deb/.rpm and their package after the Linux
+        // release build's product name.
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tauri.release-linux.conf.json");
+        let linux: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let name = linux["productName"].as_str().unwrap();
+        assert!(PACKAGES.contains(&name));
+        let deb = update_command(Manager::Deb, "0.1.0").unwrap();
+        assert!(deb.contains(&format!("./{name}_0.1.0_")), "{deb}");
+        let rpm = update_command(Manager::Rpm, "0.1.0").unwrap();
+        assert!(rpm.contains(&format!("./{name}-0.1.0-1.")), "{rpm}");
+
+        // A dpkg database listing that package is a .deb install.
+        let root = tempfile::tempdir().unwrap();
+        let info = root.path().join("var/lib/dpkg/info");
+        std::fs::create_dir_all(&info).unwrap();
+        std::fs::write(info.join(format!("{name}.list")), "").unwrap();
+        assert_eq!(
+            detect(
+                false,
+                Path::new("/usr/bin/odhive-desktop"),
+                None,
+                root.path()
+            ),
+            Install::Package(Manager::Deb)
+        );
+    }
+
+    #[test]
     fn notes_are_plain_and_short() {
         assert_eq!(notes_text(None), "");
         assert_eq!(notes_text(Some("  a\u{0}b\u{1b}[31m\nc\r  ")), "ab[31m\nc");

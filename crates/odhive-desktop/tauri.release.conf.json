@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "externalBin": ["binaries/odhive"],
+    "category": "DeveloperTool",
+    "shortDescription": "The daily driver for Odoo developers",
+    "longDescription": "Run, watch and reload your local Odoo 19 and 20 servers, their logs and databases from one window.",
+    "publisher": "Siddharth Chaudhari",
+    "copyright": "Copyright 2026 Siddharth Chaudhari",
+    "license": "Apache-2.0",
+    "homepage": "https://github.com/sidc11/odhive",
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}
