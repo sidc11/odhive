@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../buttons'
   import type { InstanceUsage, InstanceView, Project } from '../api'
   import type { InstanceAction } from '../actions.svelte'
   import { formatBytes, formatCpu, formatUptime } from '../format'
@@ -67,7 +68,7 @@
 
   const button =
     'inline-flex min-h-10 items-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
 </script>
 
 <div class="flex flex-col gap-3" data-state={state} data-instance={view.id}>

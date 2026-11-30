@@ -36,13 +36,11 @@ export const test = base.extend<Fixtures>({
       await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible()
     })
   },
-  clipboard: async ({ page, context }, use) => {
-    let readable = true
-    try {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
-    } catch {
-      readable = false
-    }
+  clipboard: async ({ page, context, browserName }, use) => {
+    // WebKit refuses these permissions, and only when the next page opens,
+    // so they are not even tried there.
+    const readable = browserName === 'chromium'
+    if (readable) await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await use(async () => (readable ? page.evaluate(() => navigator.clipboard.readText()) : null))
   },
 })

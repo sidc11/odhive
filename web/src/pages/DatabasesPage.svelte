@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../lib/buttons'
   import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
@@ -54,7 +55,7 @@
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
   const small =
     'inline-flex min-h-8 items-center justify-center rounded-md border border-line px-2 text-xs font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
   const summary = 'flex cursor-pointer list-none flex-wrap items-baseline gap-2 rounded-md [&::-webkit-details-marker]:hidden'
   /** "(3)" once a list is loaded, for a collapsed section's heading. */
   function count(loaded: { status: string; value?: readonly unknown[] }): string {

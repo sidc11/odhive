@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../buttons'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../advanced/advanced.svelte'
   import AdvancedToggle from '../advanced/AdvancedToggle.svelte'
   import FriendlyError from '../errors/FriendlyError.svelte'
@@ -206,8 +207,8 @@
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
   const primary = $derived(
     danger
-      ? `${button} border-transparent bg-state-crashed text-surface hover:bg-state-crashed hover:opacity-90`
-      : `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`,
+      ? filled(button, 'border-transparent bg-state-crashed text-surface hover:opacity-90')
+      : filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90'),
   )
   const check = 'mt-0.5 accent-accent'
   const field = 'flex flex-col gap-1'

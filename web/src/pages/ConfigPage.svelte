@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../lib/buttons'
   import Skeleton from '../lib/shell/Skeleton.svelte'
   import { onDestroy, tick } from 'svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
@@ -101,7 +102,7 @@
     'min-h-9 w-full rounded-md border border-line bg-surface px-3 text-sm placeholder:text-fg-muted aria-invalid:border-state-crashed'
   const button =
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
   const tab = 'inline-flex min-h-8 items-center rounded-md px-2.5 text-sm hover:bg-surface-sunken'
   const tabOn = 'bg-accent-soft font-medium'
 </script>

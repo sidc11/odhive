@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { filled } from '../buttons'
   import type { ModuleEntry } from '../api'
   import { ApiRequestError, type ApiClient } from '../api/client'
   import type { InstanceActions } from '../actions.svelte'
@@ -67,7 +68,7 @@
   const formId = 'update-module-form'
   const button =
     'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const primary = `${button} border-transparent bg-accent text-accent-fg hover:bg-accent hover:opacity-90`
+  const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
 </script>
 
 <Modal
