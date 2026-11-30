@@ -5,15 +5,18 @@
 //! code. Until the service answers it shows a starting page bundled with
 //! the app. The pages get no Tauri permissions (see `capabilities/`), the
 //! window never leaves the service's own pages, and outside links open in
-//! the user's browser.
+//! the user's browser. A tray icon starts and stops instances and can
+//! keep the app running when the window is closed.
 
 #![forbid(unsafe_code)]
 
 mod http;
 mod links;
 mod menu;
+mod prefs;
 mod private_dir;
 mod service;
+mod tray;
 mod window_state;
 
 use std::path::PathBuf;
@@ -24,6 +27,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use links::Target;
 use odhive_core::config::AppPaths;
+use prefs::Prefs;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
     AppHandle, Manager as _, RunEvent, Runtime, Url, WebviewUrl, WebviewWindow,
@@ -53,6 +57,12 @@ impl Tracker {
     }
 }
 
+/// The app's settings and where they are saved.
+struct Settings {
+    file: PathBuf,
+    prefs: Mutex<Prefs>,
+}
+
 fn main() -> anyhow::Result<()> {
     let paths = AppPaths::discover()?;
     let port = Port::default();
@@ -60,10 +70,25 @@ fn main() -> anyhow::Result<()> {
 
     let app = tauri::Builder::default()
         .menu(menu::build)
+        // Gets the tray menu's clicks too.
         .on_menu_event(move |app, event| {
-            on_menu(app, event.id().as_ref(), menu_port.get().copied())
+            let id = event.id().as_ref();
+            match tray::action(id) {
+                Some(action) => tray::run(app, action),
+                None => on_menu(app, id, menu_port.get().copied()),
+            }
         })
         .setup(move |app| {
+            let file = app.path().app_config_dir()?.join("desktop.json");
+            let prefs = prefs::load(&file);
+            app.manage(Settings {
+                file,
+                prefs: Mutex::new(prefs),
+            });
+            // Some desktops have no tray; the app works without it.
+            if let Err(e) = tray::create(app.handle(), prefs.close_to_tray) {
+                eprintln!("odhive-desktop: no tray icon: {e:#}");
+            }
             let (loaded_tx, loaded_rx) = sync_channel(1);
             let window = open_window(app.handle(), port.clone(), loaded_tx)?;
             std::thread::spawn(move || connect(&window, &paths, &port, &loaded_rx));
@@ -71,12 +96,16 @@ fn main() -> anyhow::Result<()> {
         })
         .build(tauri::generate_context!())
         .context("the OdHive window failed")?;
-    app.run(|app, event| {
-        if let RunEvent::Exit = event
-            && let Some(tracker) = app.try_state::<Tracker>()
-        {
-            tracker.save();
+    app.run(|app, event| match event {
+        RunEvent::Exit => {
+            if let Some(tracker) = app.try_state::<Tracker>() {
+                tracker.save();
+            }
         }
+        // The Dock icon was clicked while the window was in the tray.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_window(app),
+        _ => {}
     });
     Ok(())
 }
@@ -129,14 +158,54 @@ fn open_window<R: Runtime>(
     let tracked = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::Moved(_) => track(&tracked),
-        WindowEvent::CloseRequested { .. } => {
+        WindowEvent::CloseRequested { api, .. } => {
             if let Some(tracker) = tracked.try_state::<Tracker>() {
                 tracker.save();
+            }
+            if close_to_tray(tracked.app_handle()) {
+                api.prevent_close();
+                let _ = tracked.hide();
             }
         }
         _ => {}
     });
     Ok(window)
+}
+
+/// Whether closing the window keeps the app in the tray (set, and there is
+/// a tray to bring it back from).
+fn close_to_tray<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<tray::Tray<R>>().is_some()
+        && app.try_state::<Settings>().is_some_and(|s| {
+            s.prefs
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .close_to_tray
+        })
+}
+
+/// Turns "Keep in Tray When Closed" on or off and saves it.
+fn toggle_close_to_tray<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(settings) = app.try_state::<Settings>() {
+        let mut prefs = settings.prefs.lock().unwrap_or_else(|e| e.into_inner());
+        prefs.close_to_tray = !prefs.close_to_tray;
+        prefs::save(&settings.file, &prefs);
+    }
+}
+
+/// Brings the window back (from the tray, minimized or behind others).
+fn show_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+fn hide_window<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
+    }
 }
 
 /// Whether the window may show `url`; outside links go to the browser.
@@ -204,11 +273,12 @@ fn connect<R: Runtime>(
 ) {
     let signed_in = service::ensure(paths).and_then(|up| {
         let url: Url = up.login_url()?.parse().context("bad sign-in link")?;
-        Ok((up.state.port, url))
+        Ok((up.clone(), up.state.port, url))
     });
     match signed_in {
-        Ok((service_port, url)) => {
+        Ok((up, service_port, url)) => {
             let _ = port.set(service_port);
+            tray::connected(window.app_handle(), &up);
             if let Err(e) = window.navigate(url) {
                 eprintln!("odhive-desktop: could not open OdHive: {e}");
             }
