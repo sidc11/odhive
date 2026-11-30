@@ -22,11 +22,25 @@ describe('AboutPage', () => {
     await vi.waitFor(() => expect(screen.getByTestId('about-version')).toHaveTextContent("Couldn't read the version"))
   })
 
-  it('has a check for updates button that waits for the desktop app', () => {
-    render(AboutPage, { api: healthy() })
+  it('in a browser tab, points to the desktop app for updates', () => {
+    render(AboutPage, { api: healthy(), desktop: null })
     const button = screen.getByRole('button', { name: 'Check for updates' })
     expect(button).toBeDisabled()
-    expect(button).toHaveAccessibleDescription(/desktop app will/)
+    expect(button).toHaveAccessibleDescription(/desktop app can/)
+    expect(screen.queryByTestId('about-desktop-version')).not.toBeInTheDocument()
+  })
+
+  it('in the desktop app, shows its version and asks it to check for updates', async () => {
+    const checkForUpdates = vi.fn()
+    render(AboutPage, { api: healthy(), desktop: { version: '0.2.0', checkForUpdates } })
+    expect(screen.getByTestId('about-desktop-version')).toHaveTextContent('0.2.0')
+    const button = screen.getByRole('button', { name: 'Check for updates' })
+    expect(button).toBeEnabled()
+    expect(button).toHaveAccessibleDescription(/nothing is installed until you say so/)
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    await fireEvent.click(button)
+    expect(checkForUpdates).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status')).toHaveTextContent('answers in its own window')
   })
 
   it('opens every outside link in a new tab without the opener or referrer', () => {

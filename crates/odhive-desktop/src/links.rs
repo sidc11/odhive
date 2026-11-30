@@ -35,6 +35,25 @@ pub fn target(url: &Url, port: Option<u16>) -> Target {
     }
 }
 
+/// The link the About page follows to ask the app to check for updates. It
+/// is never loaded: the window stops at it and runs the check.
+pub const CHECK_FOR_UPDATES: &str = "/desktop/check-for-updates";
+
+/// Whether `url` is the service's own [`CHECK_FOR_UPDATES`] link (exactly:
+/// no user, query or fragment).
+pub fn is_check_for_updates(url: &Url, port: Option<u16>) -> bool {
+    let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    url.scheme() == "http"
+        && loopback
+        && port.is_some()
+        && url.port() == port
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == CHECK_FOR_UPDATES
+        && url.query().is_none()
+        && url.fragment().is_none()
+}
+
 /// The page the window shows while the service starts, bundled with the app.
 fn is_starting_page(url: &Url) -> bool {
     url.scheme() == "tauri" && url.host_str() == Some("localhost")
@@ -101,6 +120,38 @@ mod tests {
         assert_eq!(at("http://localhost:8069/", Some(7069)), Target::Browser);
         // Before the port is known nothing local stays in the window.
         assert_eq!(at("http://localhost:7069/", None), Target::Browser);
+    }
+
+    #[test]
+    fn only_the_services_own_check_link_asks_for_a_check() {
+        let at = |url: &str, port| is_check_for_updates(&Url::parse(url).unwrap(), port);
+        assert!(at(
+            "http://localhost:7069/desktop/check-for-updates",
+            Some(7069)
+        ));
+        assert!(at(
+            "http://127.0.0.1:7069/desktop/check-for-updates",
+            Some(7069)
+        ));
+        assert!(at(
+            "http://[::1]:7069/desktop/check-for-updates",
+            Some(7069)
+        ));
+        for url in [
+            "http://localhost:8069/desktop/check-for-updates",
+            "http://evil.example:7069/desktop/check-for-updates",
+            "https://localhost:7069/desktop/check-for-updates",
+            "http://user@localhost:7069/desktop/check-for-updates",
+            "http://localhost:7069/desktop/check-for-updates?x=1",
+            "http://localhost:7069/desktop/check-for-updates#x",
+            "http://localhost:7069/desktop/check-for-updates/",
+            "http://localhost:7069/desktop/",
+            "tauri://localhost/desktop/check-for-updates",
+        ] {
+            assert!(!at(url, Some(7069)), "{url}");
+        }
+        // Before the service answers there is no About page to ask from.
+        assert!(!at("http://localhost:7069/desktop/check-for-updates", None));
     }
 
     #[test]
