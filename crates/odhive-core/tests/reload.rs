@@ -133,6 +133,23 @@ fn reload_action(events: &[ManagerEvent]) -> Option<&Action> {
     })
 }
 
+/// The events from the reload of `file` on (a late batch of the project's
+/// own setup, delivered by FSEvents on macOS, may restart it first).
+fn from_reload_of<'a>(events: &'a [ManagerEvent], file: &Path) -> Option<&'a [ManagerEvent]> {
+    let at = events.iter().position(|e| {
+        matches!(&e.event, InstanceEvent::Manager(Notice::Reload { files, .. }) if files.iter().any(|f| f == file))
+    })?;
+    Some(&events[at..])
+}
+
+/// Waits until `file`'s change restarted the instance and it runs again;
+/// gives the events from that reload on.
+async fn restarted_for(rx: &mut Subscription<ManagerEvent>, file: &Path) -> Vec<ManagerEvent> {
+    let file = fs::canonicalize(file).expect("canonical");
+    let events = events_until(rx, |ev| from_reload_of(ev, &file).is_some_and(running)).await;
+    from_reload_of(&events, &file).expect("reload").to_vec()
+}
+
 /// Starts the instance and waits until it runs and its folders are watched.
 async fn start_watched(m: &Manager, rx: &mut Subscription<ManagerEvent>, plan: InstancePlan) {
     m.start(plan).await.expect("start");
@@ -174,7 +191,7 @@ async fn touching_a_view_restarts_with_update_of_its_module() {
 
     let view = dir.path().join("addons/m1/views/x.xml");
     fs::write(&view, "<odoo><!-- changed --></odoo>").expect("write");
-    let events = events_until(&mut rx, running).await;
+    let events = restarted_for(&mut rx, &view).await;
     assert_eq!(
         reload_action(&events),
         Some(&Action::Update {
@@ -219,8 +236,9 @@ async fn touching_a_view_restarts_with_update_of_its_module() {
 
     // A Python change: plain restart; the update is not repeated (the
     // process that had it is running).
-    fs::write(dir.path().join("addons/m2/models.py"), "x = 1\n").expect("write");
-    let events = events_until(&mut rx, running).await;
+    let models = dir.path().join("addons/m2/models.py");
+    fs::write(&models, "x = 1\n").expect("write");
+    let events = restarted_for(&mut rx, &models).await;
     assert_eq!(reload_action(&events), Some(&Action::Restart));
     assert_eq!(log_text(&m).matches("Loading module m1 ").count(), 1);
 
@@ -244,8 +262,9 @@ async fn restart_mode_never_updates_and_off_never_watches() {
     let m = Manager::new(options(31_200));
     let mut rx = m.subscribe();
     start_watched(&m, &mut rx, plan(dir.path(), ReloadMode::Restart, &[])).await;
-    fs::write(dir.path().join("addons/m1/views/x.xml"), "<odoo/>\n").expect("write");
-    let events = events_until(&mut rx, running).await;
+    let view = dir.path().join("addons/m1/views/x.xml");
+    fs::write(&view, "<odoo/>\n").expect("write");
+    let events = restarted_for(&mut rx, &view).await;
     assert_eq!(reload_action(&events), Some(&Action::Restart));
     assert_eq!(log_text(&m).matches("Loading module").count(), 0);
     m.stop(&owner()).await.expect("stop");
