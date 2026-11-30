@@ -9,7 +9,10 @@
 //!   Odoo's logging is set up) are matched against
 //!   `ModuleNotFoundError: No module named 'x.y'` and the older
 //!   `ImportError: No module named x`. The top-level name (`x`) is what is
-//!   missing.
+//!   missing. Odoo's own check of a manifest's `external_dependencies`
+//!   (`odoo.modules.module.MissingDependency: External dependency 'x>=1' not
+//!   installed: …`, raised when the module is installed or updated) names a
+//!   distribution instead: its name (`x`) is what is missing.
 //! - **Resolution** ([`resolve`]): the import name is mapped to a
 //!   distribution with the built-in [`IMPORT_TABLE`] (`PIL` → `Pillow`,
 //!   `ldap` → `python-ldap`, ...), or taken as is. The package is **trusted**
@@ -70,6 +73,9 @@ pub fn missing_module(entry: &Entry) -> Option<String> {
 #[must_use]
 pub fn missing_in_exception(line: &str) -> Option<&str> {
     let line = line.trim();
+    if let Some(name) = missing_dependency(line) {
+        return Some(name);
+    }
     let rest = line
         .strip_prefix("ModuleNotFoundError: No module named ")
         .or_else(|| line.strip_prefix("ImportError: No module named "))?;
@@ -81,6 +87,20 @@ pub fn missing_in_exception(line: &str) -> Option<&str> {
     is_identifier(top).then_some(top)
 }
 
+/// The distribution named by Odoo's `MissingDependency`, e.g. `unidecode`
+/// for `odoo.modules.module.MissingDependency: External dependency
+/// 'unidecode>=1.3' not installed: …` (the manifest's requirement, quoted
+/// with Python's `repr`; its version and markers are left out).
+fn missing_dependency(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("odoo.modules.module.MissingDependency: External dependency ")?;
+    let quoted = rest.strip_prefix('\'').or_else(|| rest.strip_prefix('"'))?;
+    let end = quoted
+        .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')))
+        .unwrap_or(quoted.len());
+    let name = &quoted[..end];
+    is_package_name(name).then_some(name)
+}
+
 /// ASCII Python identifier of reasonable length.
 fn is_identifier(s: &str) -> bool {
     let mut chars = s.chars();
@@ -89,6 +109,17 @@ fn is_identifier(s: &str) -> bool {
             .next()
             .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Valid distribution name (PEP 508: letters, digits and `-_.`, starting and
+/// ending with a letter or digit) of reasonable length.
+fn is_package_name(s: &str) -> bool {
+    let edge = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    s.len() <= MAX_MODULE_LEN
+        && edge(s.chars().next())
+        && edge(s.chars().last())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 /// PEP 503 normalised distribution name: lowercase, runs of `-_.` as `-`.
@@ -234,12 +265,13 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// The package for `module`.
+/// The package for `module`: an import name, or a distribution name (from
+/// Odoo's `MissingDependency`).
 ///
 /// # Errors
 /// [`Refusal`] when no package can be installed for it.
 pub fn resolve(module: &str, trusted: &Trusted) -> Result<Candidate, Refusal> {
-    if !is_identifier(module) {
+    if !(is_identifier(module) || is_package_name(module)) {
         return Err(Refusal::InvalidName);
     }
     if ODOO_NAMES.contains(&module) {
