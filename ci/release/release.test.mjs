@@ -82,6 +82,10 @@ test('release notes are the version section of the changelog', () => {
 	assert.equal(changelogNotes(log, '0.1'), '');
 	assert.equal(changelogNotes(log, '0.2.0'), '');
 	assert.equal(changelogNotes('', '0.1.0'), '');
+	// Regex characters in the asked version are taken literally.
+	assert.equal(changelogNotes(log, '0.1.*'), '');
+	assert.equal(changelogNotes(log, '0\\.1\\.0'), '');
+	assert.equal(changelogNotes('## [1.0.0+b(1)]\nx', '1.0.0+b(1)'), 'x');
 });
 
 test('only AppImages and macOS app archives are updater bundles', () => {

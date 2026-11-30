@@ -79,7 +79,8 @@ export function checkVersions(tag, files) {
 export function changelogNotes(text, version) {
 	if (!text) return '';
 	const lines = text.split('\n');
-	const esc = version.replace(/[.+-]/g, '\\$&');
+	// Every regex metacharacter, the backslash included.
+	const esc = version.replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&');
 	const head = new RegExp(`^##\\s+\\[?v?${esc}\\]?(\\s|$)`);
 	const start = lines.findIndex((l) => head.test(l));
 	if (start < 0) return '';
