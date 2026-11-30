@@ -993,7 +993,8 @@ fn service_uninstall_can_keep_the_service_running() {
     }
 
     // Turned on again while it runs: nothing is stopped or started twice.
-    fs::remove_file(env.home.join("manager.log")).expect("rm");
+    // (On macOS the uninstall above calls no launchctl: there is no log.)
+    let _ = fs::remove_file(env.home.join("manager.log"));
     let err = run(&["--port", "18973", "service", "install"]);
     assert!(err.contains("Installed the OdHive service"), "{err}");
     assert!(err.contains("already running"), "{err}");
