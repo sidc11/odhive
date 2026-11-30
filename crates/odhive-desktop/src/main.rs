@@ -9,7 +9,8 @@
 //! keep the app running when the window is closed; the tray and the app
 //! menu turn start on login on and off. Errors, tracebacks and crashes of
 //! the instances show as native notifications. Updates come from GitHub
-//! Releases, signed, and are only installed when the user says so.
+//! Releases, signed, and are only installed when the user says so; the
+//! About page asks for a check through a link the window stops at.
 
 #![forbid(unsafe_code)]
 
@@ -155,6 +156,7 @@ fn open_window<R: Runtime>(
     let saved = window_state::fit(window_state::load(&file), &screens(app));
 
     let nav_port = port.clone();
+    let nav_app = app.clone();
     let new_app = app.clone();
     let mut builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .data_directory(data)
@@ -162,7 +164,16 @@ fn open_window<R: Runtime>(
         .inner_size(saved.width, saved.height)
         .min_inner_size(window_state::MIN_SIZE.0, window_state::MIN_SIZE.1)
         .maximized(saved.maximized)
-        .on_navigation(move |url| follow(url, nav_port.get().copied()))
+        .initialization_script(desktop_script(&app.package_info().version.to_string()))
+        .on_navigation(move |url| {
+            let port = nav_port.get().copied();
+            // The About page's "Check for updates" button.
+            if links::is_check_for_updates(url, port) {
+                update::check_now(&nav_app);
+                return false;
+            }
+            follow(url, port)
+        })
         .on_page_load(move |_, payload| {
             if payload.event() == PageLoadEvent::Finished {
                 let _ = loaded.try_send(());
@@ -446,6 +457,16 @@ fn connect<R: Runtime>(
     }
 }
 
+/// Script run at the start of every page: tells the pages they are in the
+/// desktop app (and its version), so About can offer "Check for updates".
+/// Data only; the pages still get no Tauri permission.
+fn desktop_script(version: &str) -> String {
+    let version = serde_json::to_string(version).unwrap_or_else(|_| "\"\"".into());
+    format!(
+        "Object.defineProperty(window, 'odhiveDesktop', {{ value: Object.freeze({{ version: {version} }}) }});"
+    )
+}
+
 /// Script for the starting page that shows `message` as text.
 fn problem_script(message: &str) -> String {
     let text = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
@@ -494,6 +515,22 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_desktop_script_only_sets_the_version_as_data() {
+        let version = "1.2.3'); alert(1); ('\u{2028}";
+        let script = desktop_script(version);
+        let argument = script
+            .split_once("version: ")
+            .and_then(|(_, rest)| rest.strip_suffix(" }) });"))
+            .unwrap();
+        assert_eq!(serde_json::from_str::<String>(argument).unwrap(), version);
+        assert!(script.starts_with("Object.defineProperty(window, 'odhiveDesktop', "));
+        assert_eq!(
+            desktop_script("0.1.0"),
+            "Object.defineProperty(window, 'odhiveDesktop', { value: Object.freeze({ version: \"0.1.0\" }) });"
+        );
+    }
 
     #[test]
     fn the_problem_is_shown_as_text_never_as_script() {

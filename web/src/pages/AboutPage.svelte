@@ -12,10 +12,22 @@
     WEB_PARTS,
     type ThirdParty,
   } from '../lib/help/about'
+  import { desktopApp, type DesktopApp } from '../lib/desktop'
   import { ISSUES_URL, REPO_URL } from '../lib/help/topics'
   import { api as defaultApi } from '../lib/stores'
 
-  let { api = defaultApi }: { api?: Pick<ApiClient, 'health'> } = $props()
+  let {
+    api = defaultApi,
+    desktop = desktopApp(),
+  }: { api?: Pick<ApiClient, 'health'>; desktop?: DesktopApp | null } = $props()
+
+  // Set once the button was pressed: the app answers in its own dialog.
+  let asked = $state(false)
+  function checkForUpdates() {
+    if (!desktop) return
+    desktop.checkForUpdates()
+    asked = true
+  }
 
   type Version = { status: 'loading' } | { status: 'ready'; version: string } | { status: 'error' }
   let version: Version = $state({ status: 'loading' })
@@ -78,6 +90,10 @@
         <span class="text-fg-muted">Couldn't read the version. Is OdHive still running?</span>
       {/if}
     </dd>
+    {#if desktop}
+      <dt class="text-fg-muted">Desktop app</dt>
+      <dd data-testid="about-desktop-version">{desktop.version}</dd>
+    {/if}
     <dt class="text-fg-muted">Built by</dt>
     <dd data-testid="about-credit">
       {AUTHOR.name} ({@render outside(AUTHOR.url, `@${AUTHOR.handle}`)})
@@ -94,15 +110,31 @@
 
   <section aria-labelledby="about-updates" class={section}>
     <h2 id="about-updates" class={heading}>Updates</h2>
-    <p id="about-updates-note" class="mt-1 text-sm text-fg-muted">
-      OdHive can't check for updates by itself yet; the desktop app will. Until then, new versions are on the releases page.
-    </p>
-    <button
-      type="button"
-      class="mt-3 rounded-md border border-line px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
-      disabled
-      aria-describedby="about-updates-note">Check for updates</button
-    >
+    {#if desktop}
+      <p id="about-updates-note" class="mt-1 text-sm text-fg-muted">
+        The desktop app looks for a new version once a day. Updates are signed, and nothing is installed until you say so.
+      </p>
+      <button
+        type="button"
+        class="mt-3 rounded-md border border-line px-3 py-1.5 text-sm hover:bg-surface"
+        aria-describedby="about-updates-note"
+        onclick={checkForUpdates}>Check for updates</button
+      >
+      <p class="mt-2 text-sm text-fg-muted" role="status" data-testid="about-updates-status">
+        {#if asked}Checking… OdHive answers in its own window.{/if}
+      </p>
+    {:else}
+      <p id="about-updates-note" class="mt-1 text-sm text-fg-muted">
+        A browser tab can't check for updates. The OdHive desktop app can (Help → Check for Updates); new versions are also on
+        the releases page.
+      </p>
+      <button
+        type="button"
+        class="mt-3 rounded-md border border-line px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-60"
+        disabled
+        aria-describedby="about-updates-note">Check for updates</button
+      >
+    {/if}
   </section>
 
   <section aria-labelledby="about-thanks" class={section}>

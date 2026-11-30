@@ -103,3 +103,17 @@ test('the palette opens About', async ({ page, signIn }) => {
   await search.press('Enter')
   await expect(page.getByRole('heading', { level: 1, name: 'About OdHive' })).toBeVisible()
 })
+
+test('About in the desktop app asks the app to check for updates', async ({ page, signIn }) => {
+  // What the desktop app's window adds to every page.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'odhiveDesktop', { value: Object.freeze({ version: '0.9.0' }) })
+  })
+  await signIn()
+  await page.goto('/help/about')
+  await expect(page.getByTestId('about-desktop-version')).toHaveText('0.9.0')
+  // The window stops at this link and runs the check; a browser just follows it.
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === '/desktop/check-for-updates')
+  await page.getByRole('button', { name: 'Check for updates' }).click()
+  await asked
+})
