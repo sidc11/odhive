@@ -44,8 +44,12 @@ pub fn validate_instance_id(id: &str) -> Result<(), NameError> {
     validate_slug("instance id", id)
 }
 
-/// Validates a database name: `^[A-Za-z0-9_.-]{1,63}$`. Database names are always
-/// passed as arguments, never interpolated into SQL; this is defence in depth.
+/// Validates a database name: `^[A-Za-z0-9_.-]{1,63}$`, not starting with
+/// `-`, and not `.` or `..`. Database names are always passed as arguments,
+/// never interpolated into SQL; this is defence in depth. A name also names
+/// the database's filestore folder (`<data_dir>/filestore/<name>`), so `.`
+/// and `..` are refused: deleting or swapping that folder would reach the
+/// filestore root or the data folder itself.
 ///
 /// # Errors
 /// Returns [`NameError::Database`] when `name` does not match.
@@ -53,6 +57,8 @@ pub fn validate_db_name(name: &str) -> Result<(), NameError> {
     let ok = !name.is_empty()
         && name.len() <= MAX_DB_NAME_LEN
         && !name.starts_with('-')
+        && name != "."
+        && name != ".."
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
@@ -133,7 +139,15 @@ mod tests {
 
     #[test]
     fn db_names() {
-        for ok in ["acme", "acme_main", "Acme-19.0", "a", &"d".repeat(63)] {
+        for ok in [
+            "acme",
+            "acme_main",
+            "Acme-19.0",
+            "a",
+            "...",
+            "a..",
+            &"d".repeat(63),
+        ] {
             assert!(validate_db_name(ok).is_ok(), "{ok:?}");
         }
         for bad in [
@@ -145,6 +159,9 @@ mod tests {
             "a\"b",
             "a/b",
             "a\0b",
+            // Would name the filestore root or the data folder as a filestore.
+            ".",
+            "..",
             &"d".repeat(64),
         ] {
             assert!(validate_db_name(bad).is_err(), "{bad:?}");

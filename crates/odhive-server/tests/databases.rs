@@ -651,6 +651,10 @@ async fn database_deletion_is_refused_before_anything_runs() {
         "two%20words",
         "-x",
         "x%22y",
+        // `..` / `.`: the filestore folder would be the data folder or the
+        // filestore root.
+        "%2E%2E",
+        "%2E",
     ] {
         let (status, body) = delete_db(&api, name, json!({ "confirm": name })).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{name:?}: {body}");
