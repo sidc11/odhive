@@ -63,6 +63,40 @@ fn exception_lines_name_the_top_level_module() {
         ("ModuleNotFoundError: No module named 'unterminated", None),
         ("ValueError: No module named 'x'", None),
         ("KeyError: 'ModuleNotFoundError: No module named x'", None),
+        // Odoo's check of a manifest's `external_dependencies`.
+        (
+            "odoo.modules.module.MissingDependency: External dependency 'unidecode' not installed: No package metadata was found for unidecode",
+            Some("unidecode"),
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency 'python-slugify>=8 ; python_version >= \"3.10\"' not installed: x",
+            Some("python-slugify"),
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency \"pdfminer.six\" not installed: x",
+            Some("pdfminer.six"),
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency '-e x' not installed: x",
+            None,
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency 'x; rm' not installed: x",
+            Some("x"),
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency '' not installed: x",
+            None,
+        ),
+        (
+            "odoo.modules.module.MissingDependency: External dependency unquoted not installed",
+            None,
+        ),
+        // A version mismatch is not a missing package.
+        (
+            "odoo.modules.module.MissingDependency: External dependency version mismatch: x>=2 (installed: 1.0)",
+            None,
+        ),
     ] {
         assert_eq!(missing_in_exception(line), want, "{line}");
     }
@@ -97,6 +131,15 @@ fn detection_in_real_odoo_logs() {
         let found: Vec<String> = parse_all(&text).iter().filter_map(missing_module).collect();
         assert_eq!(found, ["ldap_missing_pkg"], "{name}");
     }
+    // A manifest's external dependency checked on `-u`: Odoo reports the
+    // distribution (CRITICAL); the import errors after it come with cron
+    // warnings only.
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src/logs/parse/fixtures/odoo-19-external-dep.log");
+    let text = std::fs::read_to_string(&path).expect("fixture");
+    let found: Vec<String> = parse_all(&text).iter().filter_map(missing_module).collect();
+    assert_eq!(found, ["unidecode"]);
+
     for name in ["odoo-19-serve.log", "odoo-20-view.log", "odoo-19-nodb.log"] {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("src/logs/parse/fixtures")
@@ -164,6 +207,20 @@ fn listed_packages_use_the_project_lines() {
 
     let c = resolve("PIL", &trusted).expect("PIL");
     assert_eq!(c.requirements[0].as_str(), "Pillow==10.2.0");
+
+    // A distribution name (Odoo's `MissingDependency`), by normalised name.
+    let c = resolve("Python_LDAP", &trusted).expect("distribution");
+    assert_eq!(c.package, "python-ldap");
+    assert!(c.trusted());
+}
+
+#[test]
+fn distribution_names_resolve_untrusted_unless_listed() {
+    let c = resolve("python-slugify", &Trusted::builtin()).expect("resolves");
+    assert_eq!(c.package, "python-slugify");
+    assert_eq!(c.requirements[0].as_str(), "python-slugify");
+    assert!(!c.trusted());
+    assert_eq!(decide(AutofixMode::Auto, &c), Action::Confirm);
 }
 
 #[test]
@@ -194,7 +251,9 @@ fn odoo_names_and_bad_names_are_refused() {
     let t = Trusted::builtin();
     assert_eq!(resolve("odoo", &t), Err(Refusal::PartOfOdoo));
     assert_eq!(resolve("openerp", &t), Err(Refusal::PartOfOdoo));
-    assert_eq!(resolve("a-b", &t), Err(Refusal::InvalidName));
+    assert_eq!(resolve("-e", &t), Err(Refusal::InvalidName));
+    assert_eq!(resolve("a-", &t), Err(Refusal::InvalidName));
+    assert_eq!(resolve("a/b", &t), Err(Refusal::InvalidName));
     assert_eq!(resolve("", &t), Err(Refusal::InvalidName));
     assert_eq!(resolve("x y", &t), Err(Refusal::InvalidName));
     // A listing cannot make an Odoo name installable.

@@ -1,0 +1,121 @@
+2026-11-30 20:59:29,399 133546 INFO acme_main odoo.addons.base.models.ir_module: ALLOW access to module.button_upgrade on ['Acme tools'] to user __system__ #1 via n/a
+2026-11-30 20:59:29,399 133546 INFO acme_main odoo.addons.base.models.ir_module: ALLOW access to module.update_list on ['Acme tools'] to user __system__ #1 via n/a
+2026-11-30 20:59:29,531 133546 WARNING acme_main odoo.modules.module: Missing `author` key in manifest for 'client_base', defaulting to ''
+2026-11-30 20:59:29,532 133546 WARNING acme_main odoo.modules.module: Missing `author` key in manifest for 'client_sale', defaulting to ''
+2026-11-30 20:59:29,533 133546 WARNING acme_main odoo.modules.module: Missing `author` key in manifest for 'client_tools', defaulting to ''
+2026-11-30 20:59:30,094 133546 WARNING acme_main odoo.modules.loading: Transient module states were reset
+2026-11-30 20:59:30,094 133546 ERROR acme_main odoo.registry: Failed to load registry
+2026-11-30 20:59:30,094 133546 CRITICAL acme_main odoo.service.server: Failed to initialize database `acme_main`.
+Traceback (most recent call last):
+  File "/usr/lib/python3.14/importlib/metadata/__init__.py", line 407, in from_name
+    return next(iter(cls.discover(name=name)))
+StopIteration
+During handling of the above exception, another exception occurred:
+Traceback (most recent call last):
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/module.py", line 601, in check_python_external_dependency
+    version = importlib.metadata.version(requirement.name)
+  File "/usr/lib/python3.14/importlib/metadata/__init__.py", line 987, in version
+    return distribution(distribution_name).version
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/importlib/metadata/__init__.py", line 960, in distribution
+    return Distribution.from_name(distribution_name)
+           ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/importlib/metadata/__init__.py", line 409, in from_name
+    raise PackageNotFoundError(name)
+importlib.metadata.PackageNotFoundError: No package metadata was found for unidecode
+The above exception was the direct cause of the following exception:
+Traceback (most recent call last):
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_module.py", line 357, in check_external_dependencies
+    manifest.check_manifest_dependencies()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/module.py", line 258, in check_manifest_dependencies
+    check_python_external_dependency(pydep)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/module.py", line 611, in check_python_external_dependency
+    raise MissingDependency(msg, pydep) from e
+odoo.modules.module.MissingDependency: External dependency 'unidecode' not installed: No package metadata was found for unidecode
+The above exception was the direct cause of the following exception:
+Traceback (most recent call last):
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/service/server.py", line 1591, in preload_registries
+    registry = Registry.new(dbname, update_module=update_module, install_modules=config['init'], upgrade_modules=config['update'], reinit_modules=config['reinit'])
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/tools/func.py", line 88, in locked
+    return func(inst, *args, **kwargs)
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/orm/registry.py", line 211, in new
+    load_modules(
+    ~~~~~~~~~~~~^
+        registry,
+        ^^^^^^^^^
+    ...<5 lines>...
+        models_to_check=models_to_check,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/loading.py", line 441, in load_modules
+    modules.button_upgrade()
+    ~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_module.py", line 73, in check_and_log
+    return method(self, *args, **kwargs)
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_module.py", line 729, in button_upgrade
+    self.check_external_dependencies(module.name, 'to upgrade')
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_module.py", line 377, in check_external_dependencies
+    raise UserError(msg) from e
+odoo.exceptions.UserError: Unable to upgrade module "client_tools" because an external dependency is not met: unidecode
+2026-11-30 21:00:30,170 133546 INFO acme_main odoo.modules.loading: loading 1 modules...
+2026-11-30 21:00:30,173 133546 INFO acme_main odoo.modules.loading: 1 modules loaded in 0.00s, 0 queries (+0 extra)
+2026-11-30 21:00:30,175 133546 INFO acme_main odoo.modules.loading: loading 66 modules...
+2026-11-30 21:00:30,176 133546 CRITICAL acme_main odoo.modules.module: Couldn't load module client_tools
+2026-11-30 21:00:30,176 133546 WARNING acme_main odoo.modules.loading: Transient module states were reset
+2026-11-30 21:00:30,177 133546 ERROR acme_main odoo.registry: Failed to load registry
+2026-11-30 21:00:30,177 133546 WARNING acme_main odoo.addons.base.models.ir_cron: Exception in cron:
+Traceback (most recent call last):
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/orm/registry.py", line 104, in __new__
+    registry = cls.registries[db_name]
+               ~~~~~~~~~~~~~~^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/tools/lru.py", line 65, in __getitem__
+    val = self._values[key]
+          ~~~~~~~~~~~~^^^^^
+KeyError: 'acme_main'
+During handling of the above exception, another exception occurred:
+Traceback (most recent call last):
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_cron.py", line 199, in _process_jobs
+    cls._process_jobs_loop(cron_cr, job_ids=[job['id'] for job in jobs])
+    ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/addons/base/models/ir_cron.py", line 235, in _process_jobs_loop
+    registry = Registry(db_name).check_signaling()
+               ~~~~~~~~^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/orm/registry.py", line 108, in __new__
+    return cls.new(db_name)
+           ~~~~~~~^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/tools/func.py", line 88, in locked
+    return func(inst, *args, **kwargs)
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/orm/registry.py", line 211, in new
+    load_modules(
+    ~~~~~~~~~~~~^
+        registry,
+        ^^^^^^^^^
+    ...<5 lines>...
+        models_to_check=models_to_check,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/loading.py", line 466, in load_modules
+    load_module_graph(
+    ~~~~~~~~~~~~~~~~~^
+        env, graph, update_module=update_module,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        report=report, models_to_check=models_to_check)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/loading.py", line 180, in load_module_graph
+    load_openerp_module(package.name)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "/home/me/OdHive/sources/odoo-19.0/odoo/modules/module.py", line 506, in load_openerp_module
+    __import__(qualname)
+    ~~~~~~~~~~^^^^^^^^^^
+  File "/home/me/OdHive/projects/acme/addons/client_tools/__init__.py", line 1, in <module>
+    from . import models
+  File "/home/me/OdHive/projects/acme/addons/client_tools/models/__init__.py", line 1, in <module>
+    from . import tools
+  File "/home/me/OdHive/projects/acme/addons/client_tools/models/tools.py", line 1, in <module>
+    from unidecode import unidecode
+ModuleNotFoundError: No module named 'unidecode'

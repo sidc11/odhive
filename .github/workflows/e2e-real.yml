@@ -1,8 +1,9 @@
 name: E2E on real Odoo
 
-# Nightly and on demand: the real `odhive` binary sets up, runs and stops a
-# project on a fresh shallow clone of Odoo Community 19.0 and 20.0 against
-# the runner's PostgreSQL, through the API (web/e2e/real/real-odoo.spec.ts).
+# Nightly and on demand: the real `odhive` binary sets up, runs and stops
+# projects on a fresh shallow clone of Odoo Community 19.0 and 20.0 against
+# the runner's PostgreSQL, through the API (web/e2e/real/: a minimal project
+# and a client-like one on Sales and Inventory, sharing the clone).
 on:
   schedule:
     - cron: '30 2 * * *'
