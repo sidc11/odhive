@@ -30,14 +30,23 @@ anyhow = "1.0.104"
 # macOS.
 notify-rust = { version = "4.19.0", default-features = false, features = ["d"] }
 odhive-core = { version = "0.0.1", path = "../odhive-core" }
+# Native ask dialogs for updates (GTK on Linux, not the xdg portal: no zbus).
+rfd = { version = "0.17.2", default-features = false, features = ["gtk3"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2.12.7", features = ["tray-icon"] }
+# Signed in-app updates from GitHub Releases, driven from Rust only.
+tauri-plugin-updater = "2.14.1"
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }
 
 [dev-dependencies]
+# A mock app for the updater tests.
+tauri = { version = "2.12.7", features = ["tray-icon", "test"] }
+# Signs test packages like a release.
+base64 = "0.22.1"
+minisign = "0.9.1"
 tempfile = "3.27.0"
 
 [profile.release]

@@ -35,6 +35,9 @@ exceptions = [
   { name = "cssparser-macros", allow = ["MPL-2.0"] },
   { name = "dtoa-short", allow = ["MPL-2.0"] },
   { name = "selectors", allow = ["MPL-2.0"] },
+  # Mozilla's root certificates as data (permissive), used by the updater's
+  # HTTPS client to check GitHub's certificate.
+  { name = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
 [bans]

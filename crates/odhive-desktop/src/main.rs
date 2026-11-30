@@ -8,7 +8,8 @@
 //! the user's browser. A tray icon starts and stops instances and can
 //! keep the app running when the window is closed; the tray and the app
 //! menu turn start on login on and off. Errors, tracebacks and crashes of
-//! the instances show as native notifications.
+//! the instances show as native notifications. Updates come from GitHub
+//! Releases, signed, and are only installed when the user says so.
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ mod prefs;
 mod private_dir;
 mod service;
 mod tray;
+mod update;
 mod window_state;
 
 use std::path::PathBuf;
@@ -89,6 +91,8 @@ fn main() -> anyhow::Result<()> {
     };
 
     let app = tauri::Builder::default()
+        // Driven from Rust only: the pages get no updater permission.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .menu(move |app| menu::build(app, login::enabled(&menu_paths)))
         // Gets the tray menu's clicks too.
         .on_menu_event(move |app, event| {
@@ -111,6 +115,7 @@ fn main() -> anyhow::Result<()> {
                 prefs: Mutex::new(prefs),
             });
             app.manage(login);
+            app.manage(update::Updates::default());
             // Some desktops have no tray; the app works without it.
             if let Err(e) = tray::create(app.handle(), options) {
                 eprintln!("odhive-desktop: no tray icon: {e:#}");
@@ -118,6 +123,7 @@ fn main() -> anyhow::Result<()> {
             let (loaded_tx, loaded_rx) = sync_channel(1);
             let window = open_window(app.handle(), port.clone(), loaded_tx)?;
             std::thread::spawn(move || connect(&window, &paths, &port, &loaded_rx));
+            update::check_at_start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -423,6 +429,7 @@ fn connect<R: Runtime>(
         Ok((up, service_port, url)) => {
             let _ = port.set(service_port);
             tray::connected(window.app_handle(), &up);
+            update::connected(window.app_handle(), &up);
             notify::watch(window.app_handle().clone(), up);
             if let Err(e) = window.navigate(url) {
                 eprintln!("odhive-desktop: could not open OdHive: {e}");
@@ -456,6 +463,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
         toggle_start_on_login(app);
         return;
     }
+    if action == menu::Action::CheckForUpdates {
+        update::check_now(app);
+        return;
+    }
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
@@ -469,7 +480,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
         menu::Action::ToggleFullscreen => window
             .is_fullscreen()
             .and_then(|full| window.set_fullscreen(!full)),
-        menu::Action::ToggleStartOnLogin => Ok(()),
+        menu::Action::ToggleStartOnLogin | menu::Action::CheckForUpdates => Ok(()),
         menu::Action::Quit => {
             app.exit(0);
             Ok(())

@@ -25,6 +25,9 @@ pub struct Prefs {
     /// Instances (`project/id`) whose notifications are not shown.
     #[serde(default)]
     pub muted: BTreeSet<String>,
+    /// When updates were last looked for (seconds since 1970).
+    #[serde(default)]
+    pub updates_checked: Option<u64>,
 }
 
 impl Prefs {
