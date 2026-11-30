@@ -54,6 +54,8 @@ describe('field checks', () => {
     expect(dbProblem('')).toBeNull()
     expect(dbProblem('Shop-19.0_x')).toBeNull()
     expect(dbProblem('a;b')).not.toBeNull()
+    for (const bad of ['.', '..', '-x']) expect(dbProblem(bad)).not.toBeNull()
+    expect(dbProblem('a..')).toBeNull()
     expect(portProblem('')).toBeNull()
     expect(portProblem('8070')).toBeNull()
     for (const bad of ['80', '65536', '80.5', '1e4', 'x']) expect(portProblem(bad)).not.toBeNull()

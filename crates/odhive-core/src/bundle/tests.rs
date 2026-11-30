@@ -34,7 +34,8 @@ fn golden_redaction_masks_odoo_secrets_and_tokens() {
     let mut got = r.redact_conf(conf);
     got.push_str(&r.redact(log));
     assert_eq!(got, GOLDEN_OUT);
-    for secret in [
+    // Fixture secrets are named by position, never printed.
+    for (i, secret) in [
         "master pass",
         "pg-Secret-42",
         "s3cret-mail",
@@ -46,8 +47,14 @@ fn golden_redaction_masks_odoo_secrets_and_tokens() {
         "abcd1234efgh",
         "shh-its-secret",
         "env-key-value-99",
-    ] {
-        assert!(!got.contains(secret), "{secret} left in the bundle");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            !got.contains(secret),
+            "fixture secret #{i} left in the bundle"
+        );
     }
 }
 
@@ -94,13 +101,16 @@ fn project_toml_masks_secret_options_and_variables() {
     let p = project();
     let r = Redactor::for_project(&p);
     let toml = r.redact_project(&p).expect("toml");
-    for secret in [
+    for (i, secret) in [
         "master pass",
         "pg-Secret-42",
         "env-key-value-99",
         "sk_live_instance_1",
-    ] {
-        assert!(!toml.contains(secret), "{secret} in {toml}");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(!toml.contains(secret), "fixture secret #{i} in odhive.toml");
     }
     assert!(toml.contains("PYTHONWARNINGS = \"ignore\""), "{toml}");
     assert!(toml.contains("db_user = \"odoo\""), "{toml}");

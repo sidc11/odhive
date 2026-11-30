@@ -21,7 +21,8 @@ export const CLONE_VERSIONS = ['19.0', '20.0'] as const
 
 // Same rules as the server (odhive-core `names`).
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
-const DB_RE = /^[A-Za-z0-9_.-]{1,63}$/
+// Not starting with '-', and not '.' or '..' (they would name a folder above the filestore).
+const DB_RE = /^(?!-)(?!\.\.?$)[A-Za-z0-9_.-]{1,63}$/
 const MIN_PORT = 1024
 const MAX_PORT = 65535
 

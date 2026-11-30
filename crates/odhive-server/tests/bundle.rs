@@ -138,14 +138,22 @@ async fn the_bundle_has_every_part_with_secrets_masked() {
         let mut f = z.by_index(i).expect("entry");
         f.read_to_string(&mut all).expect("read");
     }
-    for secret in [
+    // Fixture secrets are named by position: printing them in a failure
+    // message is what this test guards against.
+    for (i, secret) in [
         "toml-master-pw",
         "sk_test_env_123",
         "conf master pw",
         "conf-db-pw",
         "sql-plain-pw",
-    ] {
-        assert!(!all.contains(secret), "{secret} left in the bundle");
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(
+            !all.contains(secret),
+            "fixture secret #{i} left in the bundle"
+        );
     }
     assert!(file(&mut z, "odoo.conf").contains("http_port = 8069\n"));
     let log = file(&mut z, "logs/main.log");
