@@ -270,6 +270,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('OdHive keeps running in the background, and so do your Odoo servers. To stop everything, run:'),
           command('odhive quit'),
+          p('To sign this browser out, choose **Sign out** in the Help menu at the top. Every browser tab is signed out; run `odhive` to get a new sign-in link. To replace the API token itself (the CLI and the desktop app read the new one by themselves), run:'),
+          command('odhive token rotate'),
         ],
       },
     ],

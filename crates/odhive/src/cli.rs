@@ -60,6 +60,15 @@ pub enum Command {
     /// Let systemd start the service at login.
     #[command(subcommand)]
     Service(ServiceCommand),
+    /// Manage the API token the CLI and the desktop app sign in with.
+    #[command(subcommand)]
+    Token(TokenCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TokenCommand {
+    /// Replace the API token and sign every browser out.
+    Rotate,
 }
 
 #[derive(Debug, Subcommand)]

@@ -136,6 +136,13 @@ impl AppPaths {
         self.data_dir.join(crate::token::TOKEN_FILE_NAME)
     }
 
+    /// The session secret file (what the web UI's cookie carries), see
+    /// [`crate::token`].
+    #[must_use]
+    pub fn session_file(&self) -> PathBuf {
+        self.data_dir.join(crate::token::SESSION_FILE_NAME)
+    }
+
     /// Default workspace root: `~/OdHive`.
     #[must_use]
     pub fn default_workspace_root(&self) -> PathBuf {

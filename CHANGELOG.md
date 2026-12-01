@@ -24,6 +24,10 @@ notes of its GitHub release and of the desktop app's update dialog.
   is refused. When a set port is taken, the error offers **Use another
   port**, which opens the Settings at the port.
 
+- **Sign out and `odhive token rotate`.** The Help menu has **Sign out**
+  (every browser tab is signed out; run `odhive` to sign in again), and
+  `odhive token rotate` replaces the API token and signs every browser out.
+
 ### Changed
 
 - **A new look of its own.** Neutral greys with a honey amber accent replace
@@ -43,6 +47,13 @@ notes of its GitHub release and of the desktop app's update dialog.
   `.app`), macOS command-line builds, Homebrew formula or cask, or launchd
   login service. The macOS files of 0.1.0 stay on its release page, but they
   get no updates.
+
+### Security
+
+- **The session cookie no longer carries the API token.** It holds a separate
+  random session secret (`<data dir>/session`, `0600`), replaced on sign-out
+  and on `odhive token rotate`; an old cookie is refused after either. The
+  token stays in its `0600` file and in bearer headers only.
 
 ## [0.1.0] - 2026-12-01
 

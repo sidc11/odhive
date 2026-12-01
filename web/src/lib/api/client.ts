@@ -178,6 +178,11 @@ export class ApiClient {
     return this.post('/service/quit')
   }
 
+  /** Signs every browser out (the session secret is replaced). */
+  signOut(): Promise<void> {
+    return this.post('/auth/sign-out')
+  }
+
   // Sources
 
   listSources(): Promise<Ok<'list_sources', 200>> {

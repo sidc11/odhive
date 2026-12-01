@@ -3,8 +3,10 @@
   import { helpTopic, ISSUES_URL } from '../help/topics'
   import { shortcutLabel } from '../palette/palette.svelte'
   import { routeHref, router, type Route } from '../router.svelte'
-  import { connection, palette, shortcuts } from '../stores'
+  import { desktopApp } from '../desktop'
+  import { api, connection, palette, shortcuts, toasts } from '../stores'
   import ConnectionStatus from './ConnectionStatus.svelte'
+  import { SIGN_OUT_HINT, signOut } from './signout'
   import ThemeToggle from './ThemeToggle.svelte'
 
   let {
@@ -63,6 +65,8 @@
     { label: 'Keyboard shortcuts', onselect: () => shortcuts.show(), title: 'Press ? anywhere' },
     { label: 'Report a problem', href: ISSUES_URL, external: true },
     { label: 'About OdHive', href: routeHref({ name: 'about' }) },
+    // The desktop window signs itself in with the API token: no sign-out there.
+    ...(desktopApp() === null ? [{ label: 'Sign out', onselect: () => void signOut(api, toasts), title: SIGN_OUT_HINT }] : []),
   ]
 </script>
 

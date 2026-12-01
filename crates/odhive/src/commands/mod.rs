@@ -92,7 +92,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         Command::Stop(args) => run::stop(&ctx, &args.target).await,
         Command::Status(args) => status::status(&ctx, args.target.as_ref()),
         Command::Logs(args) => logs::logs(&ctx, &args.target.target, args.follow, args.lines).await,
-        Command::Serve(_) | Command::Quit | Command::Service(_) => {
+        Command::Serve(_) | Command::Quit | Command::Service(_) | Command::Token(_) => {
             unreachable!("handled by the service module")
         }
         Command::Db(_) | Command::DebugBundle(_) | Command::Update(_) => {

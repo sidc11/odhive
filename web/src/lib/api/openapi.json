@@ -44,6 +44,54 @@
         }
       }
     },
+    "/api/v1/auth/rotate": {
+      "post": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Replaces the API token (in its `0600` file, which clients read again)\nand the session secret: every browser is signed out and older tokens\nand sign-in codes stop working.",
+        "operationId": "rotate_token",
+        "responses": {
+          "204": {
+            "description": "New token written; every browser is signed out"
+          },
+          "500": {
+            "description": "The new token could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/sign-out": {
+      "post": {
+        "tags": [
+          "service"
+        ],
+        "summary": "Signs out every browser: the session secret is replaced, so every\nsession cookie handed out so far stops working, and this browser's\ncookie is removed. The API token (CLI, desktop app) stays.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Signed out; the cookie is removed"
+          },
+          "500": {
+            "description": "The new secret could not be written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/environment": {
       "get": {
         "tags": [

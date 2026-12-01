@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
@@ -31,7 +32,10 @@ pub const BIN_ENV: &str = "ODHIVE_BIN";
 #[derive(Clone)]
 pub struct Up {
     pub state: ServiceState,
-    token: Token,
+    /// Read again from `token_file` when the service refuses it (after
+    /// `odhive token rotate`).
+    token: Arc<Mutex<Token>>,
+    token_file: PathBuf,
 }
 
 /// Makes sure the service runs (starting it if needed) and answers.
@@ -100,7 +104,11 @@ fn wait_ready(paths: &AppPaths) -> anyhow::Result<Up> {
             && http::request(state.port, &token, "GET", "/api/v1/health")
                 .is_ok_and(|reply| reply.is_success())
         {
-            return Ok(Up { state, token });
+            return Ok(Up {
+                state,
+                token: Arc::new(Mutex::new(token)),
+                token_file: paths.token_file(),
+            });
         }
         if Instant::now() >= deadline {
             bail!(
@@ -120,15 +128,41 @@ struct LoginCode {
 impl Up {
     /// Sends `method path` to the service, waiting up to `wait`.
     pub fn call(&self, method: &str, path: &str, wait: Duration) -> anyhow::Result<http::Reply> {
-        http::request_within(self.state.port, &self.token, method, path, wait)
+        let send = |token: &Token| http::request_within(self.state.port, token, method, path, wait);
+        let sent = self.token();
+        let reply = send(&sent)?;
+        if reply.status != 401 {
+            return Ok(reply);
+        }
+        // The token was rotated meanwhile: the file holds the new one.
+        match fresh_token(&self.token_file, &sent) {
+            Some(token) => {
+                *self.token.lock().unwrap_or_else(PoisonError::into_inner) = token.clone();
+                send(&token)
+            }
+            None => Ok(reply),
+        }
     }
 
     /// A fresh one-time sign-in link (valid 60 s, once) for the window.
     pub fn login_url(&self) -> anyhow::Result<String> {
-        let code: LoginCode =
-            http::request(self.state.port, &self.token, "POST", "/api/v1/auth/codes")?.json()?;
+        let code: LoginCode = self
+            .call("POST", "/api/v1/auth/codes", http::TIMEOUT)?
+            .json()?;
         login_url(self.state.port, &code.path)
     }
+
+    fn token(&self) -> Token {
+        self.token
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// The token in `file` when it differs from `sent`.
+fn fresh_token(file: &Path, sent: &Token) -> Option<Token> {
+    token::load(file).ok().flatten().filter(|t| t != sent)
 }
 
 /// `http://localhost:<port><path>` for a `/login?t=<hex>` path only.
@@ -143,6 +177,71 @@ fn login_url(port: u16, path: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A service on a loopback port that answers 200 to `good` and 401 to
+    /// anything else, for `requests` requests; returns its port.
+    fn fake_service(good: Token, requests: usize) -> u16 {
+        use std::io::{BufRead as _, Write as _};
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for _ in 0..requests {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = std::io::BufReader::new(stream);
+                let mut ok = false;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    ok |= line.trim_end() == format!("Authorization: Bearer {}", good.to_hex());
+                }
+                let status = if ok { "200 OK" } else { "401 Unauthorized" };
+                write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 {status}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+                )
+                .unwrap();
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn a_rotated_token_is_read_again_from_its_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("token");
+        let new = token::load_or_create(&file).unwrap();
+        let old = Token::generate().unwrap();
+        let up = Up {
+            state: ServiceState {
+                pid: 1,
+                port: fake_service(new.clone(), 3),
+                version: "0".into(),
+            },
+            token: Arc::new(Mutex::new(old)),
+            token_file: file.clone(),
+        };
+        // Refused with the old token, then sent again with the file's.
+        assert_eq!(
+            up.call("GET", "/api/v1/health", http::TIMEOUT)
+                .unwrap()
+                .status,
+            200
+        );
+        assert_eq!(up.token(), new);
+        // Kept from then on: one request.
+        assert_eq!(
+            up.call("GET", "/api/v1/health", http::TIMEOUT)
+                .unwrap()
+                .status,
+            200
+        );
+        // A file with the same (refused) token: the refusal is the answer.
+        assert!(fresh_token(&file, &new).is_none());
+        assert!(fresh_token(&dir.path().join("missing"), &new).is_none());
+    }
 
     #[test]
     fn login_links_only_take_a_hex_code() {

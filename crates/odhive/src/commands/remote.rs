@@ -72,7 +72,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         Command::Logs(args) => {
             return logs(c, &args.target.target, args.follow, args.lines).await;
         }
-        Command::Serve(_) | Command::Quit | Command::Service(_) => {
+        Command::Serve(_) | Command::Quit | Command::Service(_) | Command::Token(_) => {
             unreachable!("handled by the service module")
         }
         Command::Db(_) | Command::DebugBundle(_) | Command::Update(_) => {
