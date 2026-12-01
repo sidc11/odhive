@@ -244,7 +244,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             '**Open Odoo** — opens Odoo in a new browser tab.',
             '**More** → **Restart**, **Debug mode** (Odoo with its developer tools on), **Log**, **Databases**, **Odoo settings** and **Settings**.',
           ),
-          p('The [command palette](/help/shortcuts) does the same: press Ctrl+K (⌘K on a Mac) and type “start”.'),
+          p('The [command palette](/help/shortcuts) does the same: press Ctrl+K and type “start”.'),
         ],
       },
       {
@@ -387,7 +387,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('Each Odoo server’s page shows its log live. Open [Logs](/logs) in the side bar to pick one.'),
           list(
-            '**Search** finds text in the log (Ctrl+F, or ⌘F on a Mac). Enter goes to the next match.',
+            '**Search** finds text in the log (Ctrl+F). Enter goes to the next match.',
             '**Errors only** shows only errors.',
             '**Filter** opens more choices: levels, sources and the logger name.',
             'Long errors (tracebacks) are folded; open them to see each line. A `file:line` in a traceback opens that file in your editor.',

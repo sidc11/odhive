@@ -299,7 +299,7 @@ async fn start_service(paths: &AppPaths, port: u16) -> anyhow::Result<Up> {
             Ok(()) => {
                 return wait_ready(paths, None)
                     .await
-                    .with_context(|| format!("see {}", autostart::log_hint(paths)));
+                    .with_context(|| format!("see {}", autostart::log_hint()));
             }
             Err(e) => eprintln!("note: {e:#}; starting OdHive directly"),
         }

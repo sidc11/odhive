@@ -7648,8 +7648,7 @@
         "enum": [
           "apt",
           "pacman",
-          "dnf",
-          "brew"
+          "dnf"
         ]
       },
       "PortChange": {

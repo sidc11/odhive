@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh | sh
 #
-# Linux (static musl build) and macOS, x86_64 and arm64. Installs into
+# Linux (static musl build), x86_64 and arm64. Installs into
 # ~/.local/bin (or $ODHIVE_INSTALL_DIR) for the current user; never uses sudo.
 # The archive's SHA-256 is checked against the one published with it. For
 # a check against the build itself, see `gh attestation verify` in the
@@ -23,8 +23,7 @@ fi
 
 case "$(uname -s)" in
 	Linux) os=unknown-linux-musl ;;
-	Darwin) os=apple-darwin ;;
-	*) fail "unsupported system $(uname -s): OdHive runs on Linux and macOS" ;;
+	*) fail "unsupported system $(uname -s): OdHive runs on Linux only" ;;
 esac
 case "$(uname -m)" in
 	x86_64 | amd64) arch=x86_64 ;;

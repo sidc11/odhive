@@ -290,10 +290,10 @@
     return lines.matches.indexOf(current) + 1
   })
 
-  // Ctrl/Cmd+F inside the log searches the log (the browser's find can't
+  // Ctrl+F inside the log searches the log (the browser's find can't
   // see rows that aren't rendered).
   function onkeydown(event: KeyboardEvent): void {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+    if (event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'f') {
       event.preventDefault()
       searchInput?.focus()
       searchInput?.select()

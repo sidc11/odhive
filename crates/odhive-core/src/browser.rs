@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use crate::python::find_executable;
 
 /// The program that opens a link in the browser: the first entry of
-/// `$BROWSER` (a program, run without a shell), else `open` on macOS and
-/// `xdg-open` on Linux when there is a display.
+/// `$BROWSER` (a program, run without a shell), else `xdg-open` when there
+/// is a display.
 #[must_use]
 pub fn opener() -> Option<PathBuf> {
     let display = ["DISPLAY", "WAYLAND_DISPLAY"]
@@ -19,12 +19,11 @@ pub fn opener() -> Option<PathBuf> {
     pick(
         std::env::var("BROWSER").ok().as_deref(),
         &std::env::var_os("PATH").unwrap_or_default(),
-        cfg!(target_os = "macos"),
         display,
     )
 }
 
-fn pick(browser: Option<&str>, path: &OsStr, macos: bool, display: bool) -> Option<PathBuf> {
+fn pick(browser: Option<&str>, path: &OsStr, display: bool) -> Option<PathBuf> {
     let find = |name: &str| {
         let p = Path::new(name);
         if p.is_absolute() {
@@ -38,9 +37,6 @@ fn pick(browser: Option<&str>, path: &OsStr, macos: bool, display: bool) -> Opti
     if let Some(browser) = browser.filter(|b| !b.is_empty()) {
         let first = browser.split(':').next().unwrap_or_default().trim();
         return find(first);
-    }
-    if macos {
-        return find("open");
     }
     if display { find("xdg-open") } else { None }
 }
@@ -64,24 +60,22 @@ mod tests {
         let xdg = program(dir.path(), "xdg-open");
         let path = dir.path().as_os_str();
         assert_eq!(
-            pick(Some("firefox:chromium"), path, false, true),
+            pick(Some("firefox:chromium"), path, true),
             Some(firefox.clone())
         );
         let absolute = firefox.to_str().unwrap();
-        assert_eq!(pick(Some(absolute), path, false, true), Some(firefox));
-        assert_eq!(pick(Some("./firefox"), path, false, true), None);
-        assert_eq!(pick(Some("missing"), path, false, true), None);
-        assert_eq!(pick(Some(""), path, false, true), Some(xdg));
+        assert_eq!(pick(Some(absolute), path, true), Some(firefox));
+        assert_eq!(pick(Some("./firefox"), path, true), None);
+        assert_eq!(pick(Some("missing"), path, true), None);
+        assert_eq!(pick(Some(""), path, true), Some(xdg));
     }
 
     #[test]
-    fn linux_needs_a_display_and_macos_uses_open() {
+    fn xdg_open_needs_a_display() {
         let dir = tempfile::tempdir().unwrap();
         let xdg = program(dir.path(), "xdg-open");
-        let open = program(dir.path(), "open");
         let path = dir.path().as_os_str();
-        assert_eq!(pick(None, path, false, true), Some(xdg));
-        assert_eq!(pick(None, path, false, false), None);
-        assert_eq!(pick(None, path, true, false), Some(open));
+        assert_eq!(pick(None, path, true), Some(xdg));
+        assert_eq!(pick(None, path, false), None);
     }
 }

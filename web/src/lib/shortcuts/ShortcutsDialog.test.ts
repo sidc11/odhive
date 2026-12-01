@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import ShortcutsDialog from './ShortcutsDialog.svelte'
 import { ShortcutsStore } from './shortcuts.svelte'
 
-function setup(platform = 'Mozilla/5.0 (X11; Linux x86_64)') {
+function setup() {
   const store = new ShortcutsStore()
-  render(ShortcutsDialog, { store, platform })
+  render(ShortcutsDialog, { store })
   return store
 }
 
@@ -21,14 +21,6 @@ describe('ShortcutsDialog', () => {
     }
     const everywhere = within(dialog).getByRole('region', { name: 'Everywhere' })
     expect(within(everywhere).getByText('Open the command palette').nextElementSibling?.textContent).toMatch(/Ctrl\s*K/)
-  })
-
-  it('writes ⌘ on a Mac', async () => {
-    const store = setup('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')
-    store.show()
-    const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
-    expect(within(dialog).getAllByText('⌘').length).toBeGreaterThan(0)
-    expect(within(dialog).queryByText('Ctrl')).toBeNull()
   })
 
   it('ignores "?" typed in a field', async () => {

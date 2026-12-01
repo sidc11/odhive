@@ -1,6 +1,10 @@
 //! OdHive core: all domain logic lives here. Server, CLI and UI only consume it.
 #![forbid(unsafe_code)]
 
+// OdHive supports Linux only.
+#[cfg(not(target_os = "linux"))]
+compile_error!("OdHive supports Linux only");
+
 pub mod autofix;
 pub mod autostart;
 pub mod browser;

@@ -2,9 +2,9 @@
   import { shortcutGroups } from './shortcuts.svelte'
 
   /** `level` is the heading level of the group titles. */
-  let { platform, level = 3 }: { platform?: string; level?: 2 | 3 } = $props()
+  let { level = 3 }: { level?: 2 | 3 } = $props()
 
-  const groups = $derived(shortcutGroups(platform))
+  const groups = $derived(shortcutGroups())
   const uid = $props.id()
 </script>
 

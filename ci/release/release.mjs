@@ -98,14 +98,12 @@ export function changelogNotes(text, version) {
  * The updater platform of a signed bundle, by its file name; null for
  * bundles the app does not replace itself (`.deb`, `.rpm`).
  *
- * Only an AppImage and a macOS `.app` update themselves (see
- * crates/odhive-desktop/src/update.rs); package installs read the version.
+ * Only an AppImage updates itself (see crates/odhive-desktop/src/update.rs);
+ * package installs read the version.
  */
 export function platformOf(name) {
 	const linux = name.match(/_(amd64|aarch64)\.AppImage$/);
 	if (linux) return `linux-${linux[1] === 'amd64' ? 'x86_64' : 'aarch64'}`;
-	const mac = name.match(/_(x64|aarch64)\.app\.tar\.gz$/);
-	if (mac) return `darwin-${mac[1] === 'x64' ? 'x86_64' : 'aarch64'}`;
 	return null;
 }
 
@@ -126,7 +124,7 @@ export function latestJson({ version, notes, pubDate, url, bundles }) {
 		if (!sig) throw new Error(`empty signature for ${name}`);
 		platforms[platform] = { signature: sig, url: `${url.replace(/\/$/, '')}/${encodeURIComponent(name)}` };
 	}
-	const missing = ['linux-x86_64', 'darwin-x86_64', 'darwin-aarch64'].filter((p) => !platforms[p]);
+	const missing = ['linux-x86_64'].filter((p) => !platforms[p]);
 	if (missing.length) throw new Error(`no signed bundle for ${missing.join(', ')}`);
 	return { version, notes, pub_date: pubDate, platforms };
 }

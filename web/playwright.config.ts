@@ -8,9 +8,8 @@ const WEBKITGTK_USER_AGENT =
 // the fake odoo-bin. Build both first: `pnpm build && cargo build -p odhive`.
 // One service is shared by all tests, so they run one at a time.
 //
-// Two engines: Chromium (the browser tab) and WebKit, which on Linux is the
-// WebKitGTK port the desktop app's window runs on (macOS's WKWebView is
-// WebKit too). The tests change the service's state, so run one engine per
+// Two engines: Chromium (the browser tab) and WebKit, the engine of the
+// WebKitGTK port the desktop app's window runs on. The tests change the service's state, so run one engine per
 // `pnpm e2e --project=<name>` (CI runs each in its own job).
 export default defineConfig({
   testDir: './e2e',
@@ -30,8 +29,8 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    // As the desktop window on Linux: WebKitGTK, which says X11/Linux (so the
-    // UI writes Ctrl, not ⌘), at the Safari device's size and scale 1.
+    // As the desktop window: WebKitGTK, which says X11/Linux, at the Safari
+    // device's size and scale 1.
     {
       name: 'webkit',
       use: {

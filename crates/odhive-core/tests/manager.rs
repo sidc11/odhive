@@ -2,7 +2,7 @@
 //! instances side by side, the port-race retry, and re-attached instances.
 //!
 //! Ports come from 27000–29500, away from the other test files' ranges and
-//! below the ephemeral range (Linux 32768–60999, macOS 49152–65535): polling
+//! below the Linux ephemeral range (32768–60999): polling
 //! a port there with connects can make a socket connect to itself, which then
 //! holds the port. Each test scans its own block.
 

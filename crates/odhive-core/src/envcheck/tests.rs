@@ -142,13 +142,13 @@ fn python_is_judged_per_requirement() {
     let new = python_check(
         &found(vec![interpreter("/usr/bin/python3.15", 15, "cpython")]),
         &reqs,
-        Some(PackageManager::Brew),
+        Some(PackageManager::Dnf),
         false,
     );
     assert_eq!(new.status, Status::Error);
     let fix = new.fix.expect("fix");
     assert!(fix.text.contains("Newer versions"), "{fix:?}");
-    assert_eq!(fix.commands, ["brew install python@3.14"]);
+    assert_eq!(fix.commands, ["sudo dnf install python3"]);
 }
 
 #[tokio::test]

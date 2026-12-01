@@ -8,9 +8,10 @@ afterEach(() => {
 })
 
 describe('isPaletteShortcut', () => {
-  it('takes Ctrl+K and Cmd+K only', () => {
+  it('takes Ctrl+K only', () => {
     expect(isPaletteShortcut(key({ key: 'k', ctrlKey: true }))).toBe(true)
-    expect(isPaletteShortcut(key({ key: 'K', metaKey: true }))).toBe(true)
+    expect(isPaletteShortcut(key({ key: 'K', ctrlKey: true }))).toBe(true)
+    expect(isPaletteShortcut(key({ key: 'k', metaKey: true }))).toBe(false)
     expect(isPaletteShortcut(key({ key: 'k' }))).toBe(false)
     expect(isPaletteShortcut(key({ key: 'k', ctrlKey: true, shiftKey: true }))).toBe(false)
     expect(isPaletteShortcut(key({ key: 'k', ctrlKey: true, altKey: true }))).toBe(false)
@@ -20,9 +21,8 @@ describe('isPaletteShortcut', () => {
 })
 
 describe('shortcutLabel', () => {
-  it('follows the platform', () => {
-    expect(shortcutLabel('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toBe('⌘K')
-    expect(shortcutLabel('Mozilla/5.0 (X11; Linux x86_64)')).toBe('Ctrl K')
+  it('is written with Ctrl', () => {
+    expect(shortcutLabel()).toBe('Ctrl K')
   })
 })
 

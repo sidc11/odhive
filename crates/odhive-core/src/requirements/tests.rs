@@ -702,7 +702,7 @@ async fn uv_install_gets_a_fixed_argument_vector_and_validated_file() {
     );
     assert!(rec("perm").starts_with("drwx------"), "{}", rec("perm"));
     // Ran inside the private dir, which is gone afterwards.
-    // Compared by the random dir name: on macOS `pwd` reports /private/var.
+    // Compared by the random dir name (`pwd` may report a resolved path).
     let cwd = PathBuf::from(rec("cwd").trim());
     let work = Path::new(&argv[6]).parent().expect("parent");
     assert_eq!(cwd.file_name(), work.file_name());

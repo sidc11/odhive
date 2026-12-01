@@ -217,11 +217,7 @@ fn journal_failed(e: &JournalError) -> PostgresLog {
 }
 
 fn not_found_hint() -> String {
-    if cfg!(target_os = "macos") {
-        "Homebrew's PostgreSQL logs to $(brew --prefix)/var/log/postgresql@<version>.log. Choose the log file of your server.".to_owned()
-    } else {
-        "Debian and Ubuntu log to /var/log/postgresql/; servers run by a postgresql.service unit are read from the journal. If your server logs elsewhere (its log_directory), choose that file.".to_owned()
-    }
+    "Debian and Ubuntu log to /var/log/postgresql/; servers run by a postgresql.service unit are read from the journal. If your server logs elsewhere (its log_directory), choose that file.".to_owned()
 }
 
 /// The entries `q` asks for, after reading what is new.

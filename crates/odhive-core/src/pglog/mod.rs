@@ -3,10 +3,9 @@
 //! OdHive never writes to it or changes the server's logging; it only reads
 //! a log file the user can already read:
 //!
-//! - [`detect`] lists the usual log files: on Linux
+//! - [`detect`] lists the usual log files:
 //!   `/var/log/postgresql/postgresql*.log` (Debian, Ubuntu) and
-//!   `/var/lib/pgsql/data/log/*.log` (Fedora, RHEL); on macOS Homebrew's
-//!   `{/opt/homebrew,/usr/local}/var/log/postgres*.log`.
+//!   `/var/lib/pgsql/data/log/*.log` (Fedora, RHEL).
 //! - A project may name its own file instead (`postgres_log` in
 //!   `odhive.toml`), checked by [`check_log_path`]: an absolute path
 //!   without `.`/`..` parts, resolved through links, to a regular file
@@ -76,17 +75,10 @@ impl SearchDir {
 /// The folders [`detect`] searches on this system.
 #[must_use]
 pub fn default_search_dirs() -> Vec<SearchDir> {
-    if cfg!(target_os = "macos") {
-        vec![
-            SearchDir::new("/opt/homebrew/var/log", "postgres"),
-            SearchDir::new("/usr/local/var/log", "postgres"),
-        ]
-    } else {
-        vec![
-            SearchDir::new("/var/log/postgresql", "postgresql"),
-            SearchDir::new("/var/lib/pgsql/data/log", "postgresql"),
-        ]
-    }
+    vec![
+        SearchDir::new("/var/log/postgresql", "postgresql"),
+        SearchDir::new("/var/lib/pgsql/data/log", "postgresql"),
+    ]
 }
 
 /// A log file found by [`detect`].
@@ -232,10 +224,6 @@ pub fn permission_hint(path: &Path) -> String {
         .filter(|m| m.mode() & 0o040 != 0)
         .and_then(|m| group_name(Path::new("/etc/group"), m.gid()));
     match group {
-        Some(g) if cfg!(target_os = "macos") => format!(
-            "{} can be read by the group {g}. Add your user to it, or choose a log file you can read.",
-            path.display()
-        ),
         Some(g) => format!(
             "{} can be read by the group {g}. Add your user to it (sudo usermod -aG {g} $USER, then log in again), or choose a log file you can read.",
             path.display()

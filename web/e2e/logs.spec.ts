@@ -277,7 +277,7 @@ test('log text selects and copies natively, and as whole entries', async ({ page
     // Selecting pauses follow, so new lines don't scroll the selection away.
     await expect(page.getByRole('button', { name: /Jump to latest/ })).toBeVisible()
 
-    // Ctrl/Cmd+C copies what is shown, one row per line, without the buttons.
+    // Ctrl+C copies what is shown, one row per line, without the buttons.
     await page.keyboard.press('ControlOrMeta+C')
     const shown = await clipboard()
     if (shown !== null) {

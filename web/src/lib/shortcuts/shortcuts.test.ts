@@ -62,19 +62,18 @@ describe('isHelpShortcut', () => {
 })
 
 describe('shortcutGroups', () => {
-  const keysOf = (platform: string): string[] =>
-    shortcutGroups(platform).flatMap((group) =>
+  const keysOf = (): string[] =>
+    shortcutGroups().flatMap((group) =>
       group.shortcuts.flatMap((shortcut) => shortcut.keys.map((combo) => combo.join('+'))),
     )
 
-  it('writes the modifier as the platform does', () => {
-    expect(keysOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)')).toContain('⌘+K')
-    expect(keysOf('Mozilla/5.0 (X11; Linux x86_64)')).toContain('Ctrl+K')
-    expect(keysOf('Mozilla/5.0 (X11; Linux x86_64)')).not.toContain('⌘+K')
+  it('writes the modifier as Ctrl', () => {
+    expect(keysOf()).toContain('Ctrl+K')
+    expect(keysOf()).toContain('Ctrl+F')
   })
 
   it('names each group once and each action once per group', () => {
-    const groups = shortcutGroups('Linux')
+    const groups = shortcutGroups()
     expect(groups.map((group) => group.title)).toEqual(['Everywhere', 'Command palette', 'Logs', 'Menus'])
     for (const group of groups) {
       const does = group.shortcuts.map((shortcut) => shortcut.does)

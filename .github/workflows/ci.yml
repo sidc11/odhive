@@ -61,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -110,7 +110,7 @@ jobs:
       fail-fast: false
       matrix:
         # 22.04: the oldest WebKitGTK 4.1 the .deb is built against.
-        os: [ubuntu-22.04, macos-latest]
+        os: [ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -120,7 +120,6 @@ jobs:
         with:
           persist-credentials: false
       - name: WebKitGTK and friends
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev
@@ -135,24 +134,21 @@ jobs:
         with:
           tool: cargo-nextest,cargo-deny,cargo-audit
       - name: fmt
-        if: runner.os == 'Linux'
         run: cargo fmt --check
       - name: clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: test
         run: cargo nextest run --locked
       - name: cargo-deny
-        if: runner.os == 'Linux'
         run: cargo deny --config deny.toml check all
       # Ignored, all in Tauri's GTK3 stack with no fixed Tauri v2 release:
       # 2024-0429 glib VariantStrIter (not used), 2024-0370 proc-macro-error
       # (build-time macro), 2026-0543 chrono (unmaintained).
       - name: cargo-audit
-        if: runner.os == 'Linux'
         run: cargo audit --deny warnings --ignore RUSTSEC-2024-0429 --ignore RUSTSEC-2024-0370 --ignore RUSTSEC-2026-0543
 
-  # WebKit is the engine of the desktop app's window (WebKitGTK on Linux,
-  # WKWebView on macOS); Playwright's WebKit build runs on Ubuntu 24.04.
+  # WebKit is the engine of the desktop app's window (WebKitGTK);
+  # Playwright's WebKit build runs on Ubuntu 24.04.
   e2e:
     name: E2E (Playwright, ${{ matrix.browser }})
     needs: frontend

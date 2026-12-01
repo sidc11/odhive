@@ -1356,7 +1356,7 @@ async fn snapshots_are_refused_before_anything_runs() {
     let source = api.add_source(&env.source_dir()).await;
     api.create_project("shop", &source).await;
     // Client tools are looked up before the snapshot folder: fake ones, so
-    // the answers below do not depend on psql being installed (macOS CI).
+    // the answers below do not depend on psql being installed.
     let tools = env.project_dir("shop").join("pgbin");
     dummy_pg_tools(&tools, &["psql", "createdb", "pg_dump", "pg_restore"]);
     let (status, body) = api

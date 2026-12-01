@@ -1,9 +1,9 @@
 // Whether the command palette is open, and where focus goes back to.
 
-/** Ctrl+K, or Cmd+K on macOS; no other modifiers. */
+/** Ctrl+K; no other modifiers. */
 export function isPaletteShortcut(event: KeyboardEvent): boolean {
   if (event.key.toLowerCase() !== 'k' || event.shiftKey || event.altKey) return false
-  return event.ctrlKey !== event.metaKey
+  return event.ctrlKey && !event.metaKey
 }
 
 export class PaletteStore {
@@ -32,7 +32,7 @@ export class PaletteStore {
   }
 }
 
-/** How the shortcut is written on this machine. */
-export function shortcutLabel(platform = navigator.userAgent): string {
-  return /Mac|iPhone|iPad/.test(platform) ? '⌘K' : 'Ctrl K'
+/** How the shortcut is written. */
+export function shortcutLabel(): string {
+  return 'Ctrl K'
 }

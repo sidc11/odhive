@@ -134,7 +134,7 @@ fn reload_action(events: &[ManagerEvent]) -> Option<&Action> {
 }
 
 /// The events from the reload of `file` on (a late batch of the project's
-/// own setup, delivered by FSEvents on macOS, may restart it first).
+/// own setup, delivered late by the watcher, may restart it first).
 fn from_reload_of<'a>(events: &'a [ManagerEvent], file: &Path) -> Option<&'a [ManagerEvent]> {
     let at = events.iter().position(|e| {
         matches!(&e.event, InstanceEvent::Manager(Notice::Reload { files, .. }) if files.iter().any(|f| f == file))
@@ -161,7 +161,7 @@ async fn start_watched(m: &Manager, rx: &mut Subscription<ManagerEvent>, plan: I
         watching && running(ev)
     })
     .await;
-    // FSEvents (macOS) may still deliver the writes that set the project up,
+    // The watcher may still deliver the writes that set the project up,
     // from just before watching began. Let them pass, and the restart they
     // cause settle, so each test sees only its own changes.
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -220,7 +220,7 @@ async fn touching_a_view_restarts_with_update_of_its_module() {
         .filter_map(|r| r.mark.as_ref().map(|m| m.mark.clone()))
         .filter(|m| matches!(m, Mark::Reload { .. }))
         .collect();
-    // The latest one is for the view (macOS FSEvents may replay the
+    // The latest one is for the view (the watcher may replay the
     // project's creation as an earlier batch).
     assert_eq!(
         marks.last(),
@@ -312,7 +312,7 @@ async fn a_crashed_instance_waits_for_a_fix_and_restarts_on_it() {
         assert!(tokio::time::Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // As in `start_watched`: FSEvents (macOS) may still deliver the writes
+    // As in `start_watched`: the watcher may still deliver the writes
     // that set the project up, which count as a fix. Let that restart crash
     // again, so only the write below is judged.
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -325,7 +325,7 @@ async fn a_crashed_instance_waits_for_a_fix_and_restarts_on_it() {
 
     fs::write(dir.path().join("addons/m1/models.py"), "fixed = True\n").expect("write");
     // Judge the reload this write caused: a late setup write may still come
-    // first on macOS and restart (with `-u`) on its own.
+    // first and restart (with `-u`) on its own.
     let fix_reload = |ev: &[ManagerEvent]| {
         ev.iter().position(|e| {
             matches!(&e.event, InstanceEvent::Manager(Notice::Reload { files, .. })
@@ -340,7 +340,7 @@ async fn a_crashed_instance_waits_for_a_fix_and_restarts_on_it() {
     let InstanceEvent::Manager(Notice::Reload { action, files, .. }) = &events[at].event else {
         unreachable!("fix_reload finds reload notices");
     };
-    // The fix restarts the instance. On macOS a late setup write may have
+    // The fix restarts the instance. A late setup write may have
     // left a pending `-u` (or be batched with this one), which rides along
     // with the restart, so `Update` counts too; only a browser refresh
     // would be wrong.

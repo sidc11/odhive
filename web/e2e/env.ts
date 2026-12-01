@@ -107,9 +107,9 @@ export async function serve(home: string, port: number): Promise<{ child: ChildP
   return { child, baseURL }
 }
 
-/** Config folder of `odhive` (the same as the data folder on macOS). */
+/** Config folder of `odhive`. */
 export function configDir(home: string): string {
-  return process.platform === 'darwin' ? dataDir(home) : join(home, '.config/odhive')
+  return join(home, '.config/odhive')
 }
 
 /**
@@ -128,7 +128,5 @@ export function fakeEditor(home: string): string {
 }
 
 export function dataDir(home: string): string {
-  return process.platform === 'darwin'
-    ? join(home, 'Library/Application Support/odhive')
-    : join(home, '.local/share/odhive')
+  return join(home, '.local/share/odhive')
 }

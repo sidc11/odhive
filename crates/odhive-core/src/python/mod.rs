@@ -361,10 +361,6 @@ pub async fn discover(opts: &DiscoverOptions) -> Discovery {
             continue;
         }
         seen.insert(path.clone(), None);
-        if let Some(reason) = excluded(&path) {
-            out.skipped.push(Skipped { path, reason });
-            continue;
-        }
         match probe(&path, opts.timeout).await {
             Ok(found) if found.venv => out.skipped.push(Skipped {
                 path,
@@ -531,16 +527,6 @@ fn merge(list: &mut Vec<Interpreter>, mut found: Interpreter, origin: Origin) ->
         list.push(found);
         list.len() - 1
     }
-}
-
-/// Candidates that must not be probed at all.
-fn excluded(path: &Path) -> Option<String> {
-    // macOS `/usr/bin/python3` is a shim that may open the "install developer
-    // tools" dialog, and is Python 3.9 at best (too old for Odoo 19/20).
-    if cfg!(target_os = "macos") && path.starts_with("/usr/bin") {
-        return Some("macOS system Python stub (too old for Odoo)".into());
-    }
-    None
 }
 
 /// `python3` and `python3.N` (`N` digits, optional `t` for free-threaded) in

@@ -828,7 +828,7 @@ impl Tail {
 }
 
 /// Whether an output line reports a failed bind ("[Errno 98] Address already
-/// in use" on Linux, errno 48 on macOS).
+/// in use").
 fn is_port_in_use(line: &str) -> bool {
     line.contains("Address already in use")
 }

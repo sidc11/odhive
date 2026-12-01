@@ -26,8 +26,7 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1.0.104"
 # Notifications sent from Rust (not the Tauri plugin, which pulls zbus,
-# flagged unmaintained by RustSec): libdbus on Linux, Notification Center on
-# macOS.
+# flagged unmaintained by RustSec): libdbus.
 notify-rust = { version = "4.19.0", default-features = false, features = ["d"] }
 odhive-core = { version = "0.1.0", path = "../odhive-core" }
 # Native ask dialogs for updates (GTK on Linux, not the xdg portal: no zbus).

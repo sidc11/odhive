@@ -3,7 +3,7 @@
   import HelpText from './HelpText.svelte'
   import type { Block } from './topics'
 
-  let { blocks, platform }: { blocks: Block[]; platform?: string } = $props()
+  let { blocks }: { blocks: Block[] } = $props()
 </script>
 
 {#each blocks as block, index (index)}
@@ -44,6 +44,6 @@
       {/each}
     </figure>
   {:else}
-    <ShortcutList {platform} level={3} />
+    <ShortcutList level={3} />
   {/if}
 {/each}

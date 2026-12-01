@@ -43,7 +43,7 @@ const selected = (): HTMLElement => {
 }
 
 describe('CommandPalette', () => {
-  it('opens with Ctrl+K and Cmd+K, closes with Esc and the shortcut', async () => {
+  it('opens with Ctrl+K, closes with Esc and the shortcut', async () => {
     const { palette } = setup()
     expect(screen.queryByRole('dialog')).toBeNull()
     const input = await open()
@@ -53,6 +53,8 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
 
     await fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     expect(await screen.findByRole('dialog')).toBeInTheDocument()
     await fireEvent.keyDown(window, { key: 'k', ctrlKey: true })
     expect(screen.queryByRole('dialog')).toBeNull()

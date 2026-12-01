@@ -6,7 +6,7 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { parseSums, packageFiles, pkgbuild, srcinfo, formula, cask, packages } from './packages.mjs';
+import { parseSums, packageFiles, pkgbuild, srcinfo, packages } from './packages.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..', '..');
@@ -35,15 +35,15 @@ function has(cmd) {
 test('reads sha256sum output and refuses anything else', () => {
 	const a = 'a'.repeat(64);
 	const B = 'B'.repeat(64);
-	assert.deepEqual(parseSums(`${a}  x.deb\n${B} *y.dmg\n\n`), { 'x.deb': a, 'y.dmg': 'b'.repeat(64) });
+	assert.deepEqual(parseSums(`${a}  x.deb\n${B} *y.rpm\n\n`), { 'x.deb': a, 'y.rpm': 'b'.repeat(64) });
 	assert.throws(() => parseSums('abc  x.deb'), /not a checksum line/);
 	assert.throws(() => parseSums(`${a}  dist/x.deb`), /path/);
 	assert.throws(() => parseSums(`${a}  x.deb\n${a}  x.deb`), /two checksums/);
 });
 
 test('every package names the files it misses and refuses pre-releases', () => {
-	const missing = ['odhive_0.1.0_amd64.deb', 'OdHive_0.1.0_x64.dmg'];
-	assert.throws(() => packages('0.1.0', sums('0.1.0', missing)), /SHA256SUMS has no odhive_0\.1\.0_amd64\.deb, OdHive_0\.1\.0_x64\.dmg/);
+	const missing = ['odhive_0.1.0_amd64.deb'];
+	assert.throws(() => packages('0.1.0', sums('0.1.0', missing)), /SHA256SUMS has no odhive_0\.1\.0_amd64\.deb/);
 	for (const bad of ['0.1.0-rc.1', 'v0.1.0', '0.1', '']) {
 		assert.throws(() => packages(bad, sums(bad)), /stable versions only/, bad);
 	}
@@ -91,64 +91,11 @@ test('the .SRCINFO is what makepkg prints for the PKGBUILD', { skip: !has('makep
 	}
 });
 
-test('the Homebrew formula installs the CLI for each platform with its own checksum', () => {
-	const s = sums();
-	const text = formula('0.1.0', s);
-	assert.match(text, /^class Odhive < Formula$/m);
-	assert.match(text, /^ {2}version "0\.1\.0"$/m);
-	const pairs = [...text.matchAll(/url "([^"]+)"\n\s+sha256 "([0-9a-f]{64})"/g)].map((m) => [m[1], m[2]]);
-	const base = 'https://github.com/sidc11/odhive/releases/download/v#{version}/';
-	assert.deepEqual(pairs, [
-		[`${base}odhive-aarch64-apple-darwin.tar.gz`, s['odhive-aarch64-apple-darwin.tar.gz']],
-		[`${base}odhive-x86_64-apple-darwin.tar.gz`, s['odhive-x86_64-apple-darwin.tar.gz']],
-		[`${base}odhive-aarch64-unknown-linux-musl.tar.gz`, s['odhive-aarch64-unknown-linux-musl.tar.gz']],
-		[`${base}odhive-x86_64-unknown-linux-musl.tar.gz`, s['odhive-x86_64-unknown-linux-musl.tar.gz']],
-	]);
-	assert.ok(text.includes('bin.install "odhive"'));
-	assert.ok(text.includes('shell_output("#{bin}/odhive --version")'));
-});
-
-test('the Homebrew cask installs the app from the .dmg of each architecture', () => {
-	const s = sums();
-	const text = cask('0.1.0', s);
-	assert.match(text, /^cask "odhive-desktop" do$/m);
-	assert.match(text, /^ {2}arch arm: "aarch64", intel: "x64"$/m);
-	assert.ok(text.includes(`sha256 arm:   "${s['OdHive_0.1.0_aarch64.dmg']}",`));
-	assert.ok(text.includes(`intel: "${s['OdHive_0.1.0_x64.dmg']}"`));
-	assert.ok(
-		text.includes('url "https://github.com/sidc11/odhive/releases/download/v#{version}/OdHive_#{version}_#{arch}.dmg"'),
-	);
-	assert.ok(text.includes('app "OdHive.app"'));
-	// The app's minimum macOS (11.0 = Big Sur) and identifier.
-	const conf = JSON.parse(readFileSync(join(ROOT, 'crates/odhive-desktop/tauri.release.conf.json'), 'utf8'));
-	assert.equal(conf.bundle.macOS.minimumSystemVersion, '11.0');
-	assert.ok(text.includes('depends_on macos: ">= :big_sur"'));
-	const id = JSON.parse(readFileSync(join(ROOT, 'crates/odhive-desktop/tauri.conf.json'), 'utf8')).identifier;
-	assert.ok(text.includes(`"~/Library/Application Support/${id}"`));
-	// Never removes the user's projects.
-	assert.ok(!text.includes('~/OdHive'));
-});
-
-test('the Ruby files parse', { skip: !has('ruby') && 'no ruby' }, () => {
-	for (const text of [formula('0.1.0', sums()), cask('0.1.0', sums())]) {
-		const run = spawnSync('ruby', ['-c'], { input: text, encoding: 'utf8' });
-		assert.equal(run.status, 0, run.stderr);
-	}
-});
-
 test('the packages download files the release workflow makes', () => {
 	const yml = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
-	for (const target of [
-		'x86_64-unknown-linux-musl',
-		'aarch64-unknown-linux-musl',
-		'aarch64-apple-darwin',
-		'x86_64-apple-darwin',
-	]) {
-		assert.ok(yml.includes(`target: ${target},`), target);
-	}
-	assert.ok(yml.includes('"dist/odhive-$TARGET.tar.gz"'));
 	assert.ok(yml.includes('test -f "dist/odhive_${VERSION}_amd64.deb"'));
-	assert.ok(yml.includes('arch: x64') && yml.includes('arch: aarch64'));
+	// Linux only.
+	assert.ok(!/darwin|macos|\.dmg/i.test(yml));
 	assert.ok(yml.includes('node ci/release/packages.mjs "$VERSION" dist/SHA256SUMS packages'));
 });
 
@@ -161,14 +108,10 @@ test('writes every file under the output folder', () => {
 			encoding: 'utf8',
 		});
 		assert.equal(run.status, 0, run.stderr);
-		for (const path of [
-			'aur/odhive-bin/PKGBUILD',
-			'aur/odhive-bin/.SRCINFO',
-			'homebrew-tap/Formula/odhive.rb',
-			'homebrew-tap/Casks/odhive-desktop.rb',
-		]) {
+		for (const path of ['aur/odhive-bin/PKGBUILD', 'aur/odhive-bin/.SRCINFO']) {
 			assert.ok(existsSync(join(out, path)), path);
 		}
+		assert.ok(!existsSync(join(out, 'homebrew-tap')), 'no Homebrew files');
 		assert.match(readFileSync(join(out, 'aur/odhive-bin/PKGBUILD'), 'utf8'), /^pkgver=1\.2\.3$/m);
 
 		copyFileSync(join(dir, 'SHA256SUMS'), join(dir, 'pre'));

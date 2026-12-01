@@ -48,11 +48,7 @@ test('the README names the files and packages a release publishes', () => {
 	const aur = /^pkgname=(\S+)$/m.exec(made['aur/odhive-bin/PKGBUILD'])[1];
 	assert.ok(README.includes(`yay -S ${aur}`), `no AUR line for ${aur}`);
 
-	const owner = REPO.split('/')[0];
-	const formula = /^class (\w+) < Formula/m.exec(made['homebrew-tap/Formula/odhive.rb'])[1].toLowerCase();
-	const cask = /^cask "([^"]+)"/m.exec(made['homebrew-tap/Casks/odhive-desktop.rb'])[1];
-	assert.ok(README.includes(`brew install ${owner}/tap/${formula}`), `no brew line for ${formula}`);
-	assert.ok(README.includes(`brew install --cask ${owner}/tap/${cask}`), `no brew cask line for ${cask}`);
+	assert.ok(!/brew|macos|\.dmg/i.test(README), 'README mentions macOS or Homebrew');
 
 	assert.ok(
 		README.includes(`curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sh`),

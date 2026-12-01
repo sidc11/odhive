@@ -19,9 +19,7 @@ use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-#[cfg(not(target_vendor = "apple"))]
-use rustix::net::SocketFlags;
-use rustix::net::{self, AddressFamily, SocketType, sockopt};
+use rustix::net::{self, AddressFamily, SocketFlags, SocketType, sockopt};
 use serde::Serialize;
 use thiserror::Error;
 
@@ -464,7 +462,7 @@ fn availability(
 
 /// Whether `port` can be bound on `127.0.0.1` and `0.0.0.0`, and on `::1` and `::`
 /// when the machine has IPv6. The wildcard probes catch servers listening on all
-/// interfaces, which a loopback-only probe misses on macOS. Probes set
+/// interfaces, which a loopback-only probe may miss. Probes set
 /// `SO_REUSEADDR` like Odoo does, so `TIME_WAIT` sockets left by a stopped instance
 /// do not count as busy. Probe sockets are only bound, never put into the listening
 /// state, so nothing is ever reachable on a non-loopback address.
@@ -497,14 +495,7 @@ fn probe_bind(addr: SocketAddr) -> io::Result<()> {
     } else {
         AddressFamily::INET6
     };
-    #[cfg(not(target_vendor = "apple"))]
     let fd = net::socket_with(family, SocketType::STREAM, SocketFlags::CLOEXEC, None)?;
-    #[cfg(target_vendor = "apple")]
-    let fd = {
-        let fd = net::socket(family, SocketType::STREAM, None)?;
-        rustix::io::fcntl_setfd(&fd, rustix::io::FdFlags::CLOEXEC)?;
-        fd
-    };
     sockopt::set_socket_reuseaddr(&fd, true)?;
     net::bind(&fd, &addr)?;
     Ok(())
