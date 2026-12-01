@@ -33,18 +33,26 @@ still reads "OdHive" (`packaging/odhive.desktop`).
    - `TAURI_SIGNING_PRIVATE_KEY` — the text of the private key.
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — its password.
 
-   The key made in 11.6 (`~/.tauri/odhive-updater.key`) has an empty password.
-   Either store it as is (password secret empty), or make a new one with a
-   password before the first release — nothing has been signed with the old
-   one yet:
+   The key is password-protected (minisign key ID `F880BF0213A28CC2`, made
+   before the first release; it replaced the passwordless 11.6 key, which
+   never signed anything). Its public key is `plugins.updater.pubkey` in
+   `crates/odhive-desktop/tauri.conf.json`. The private key lives at
+   `~/.tauri/odhive-updater.key` on the owner's machine, with an offline copy;
+   the password only in the owner's password manager and the secret. Never
+   pass the password with `-p` on a command line (shell history). Losing the
+   key or its password means installed apps can no longer update themselves.
+
+   To replace the key (only if it leaks — every installed app trusts it):
 
    ```sh
    cargo tauri signer generate -w ~/.tauri/odhive-updater.key
    ```
 
-   then put the new public key in `crates/odhive-desktop/tauri.conf.json`
-   (`plugins.updater.pubkey`) in a PR. Keep an offline copy of the private key:
-   losing it means installed apps can no longer update themselves.
+   then put the new public key in `plugins.updater.pubkey` and its key ID in
+   this paragraph in a PR, and update both secrets. Installed apps only accept
+   updates signed with the key they were built with: the first release that
+   carries the new public key must still be signed with the old key, and if
+   the old key is gone, users have to reinstall by hand.
 3. **Tag protection** (Settings → Rules → Rulesets): only the owner may create
    tags matching `v*`.
 
