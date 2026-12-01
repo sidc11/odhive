@@ -651,6 +651,27 @@ mod tests {
             .unwrap();
     }
 
+    #[test]
+    fn the_release_runbook_names_the_built_in_key() {
+        let public = base64::engine::general_purpose::STANDARD
+            .decode(config()["pubkey"].as_str().unwrap())
+            .unwrap();
+        let public = String::from_utf8(public).unwrap();
+        let id = public
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("untrusted comment: minisign public key: "))
+            .unwrap();
+        assert_eq!(id.len(), 16, "{id}");
+        let runbook = include_str!("../../../docs/RELEASING.md");
+        assert!(
+            runbook.contains(&format!("key ID `{id}`")),
+            "docs/RELEASING.md must name the updater key ID {id}"
+        );
+        // The passwordless key made in 11.6 never signed a release.
+        assert_ne!(id, "1DB923E0E24B64A8");
+    }
+
     // --- How OdHive was installed ------------------------------------------
 
     #[test]

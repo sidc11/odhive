@@ -25,7 +25,7 @@
       "endpoints": [
         "https://github.com/sidc11/odhive/releases/latest/download/latest.json"
       ],
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDFEQjkyM0UwRTI0QjY0QTgKUldTb1pFdmk0Q081SFRXanBrWlhtSVpFbk1zLzR4Y0JqZ09URGQwU09teUtJdDYzNHVBK1luYlEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY4ODBCRjAyMTNBMjhDQzIKUldUQ2pLSVRBcitBK0srLzBQSWZIYnRUUU9aKzNrdHNBVWlKQUJjOVJEdXZrN2o2d28vV3paZE4K",
       "requireSignedVersion": true
     }
   }
