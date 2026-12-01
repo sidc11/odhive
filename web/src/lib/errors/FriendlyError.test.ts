@@ -46,9 +46,18 @@ describe('FriendlyError', () => {
     expect(onrename).toHaveBeenCalledOnce()
   })
 
-  it('an unknown problem is its message, with no Details', () => {
+  it('an unknown problem is its message, with no Details and no help link', () => {
     render(FriendlyError, { failure: 'Something odd' })
     expect(screen.getByRole('alert')).toHaveTextContent('Something odd')
     expect(screen.queryByText('Details')).toBeNull()
+    expect(screen.queryByRole('link')).toBeNull()
+  })
+
+  it('links a known problem to its Troubleshooting entry', () => {
+    render(FriendlyError, { failure: new ApiRequestError(409, 'database_in_use', 'main runs on shop_main') })
+    expect(screen.getByRole('link', { name: 'More help with this problem' })).toHaveAttribute(
+      'href',
+      '/help/troubleshooting#database_in_use',
+    )
   })
 })

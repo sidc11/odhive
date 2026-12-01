@@ -58,6 +58,18 @@ export interface Context {
 export type Failure = ApiRequestError | { error: string; message: string } | Error | string
 
 export const MACHINE_HREF = '/environment'
+/** The Troubleshooting help page; `#<problem>` lands on that problem's entry. */
+export const TROUBLESHOOTING_HREF = '/help/troubleshooting'
+
+/** Where the help for `problem` is. */
+export function helpHref(problem: Problem): string {
+  return `${TROUBLESHOOTING_HREF}#${problem}`
+}
+
+/** Whatever was thrown, as something `explain` reads (API refusals keep their code). */
+export function failureOf(error: unknown): Failure {
+  return error instanceof Error ? error : String(error)
+}
 const checkMachine: Fix = { kind: 'link', label: 'Check this machine', href: MACHINE_HREF }
 
 function parts(failure: Failure): { code: string | null; message: string } {

@@ -276,7 +276,7 @@ describe('ProjectWizard', () => {
     await wizard.create()
     expect(wizard.phase).toEqual({ name: 'editing' })
     expect(wizard.stepId).toBe('modules')
-    expect(wizard.createError).toBe('/gone is not a folder')
+    expect((wizard.createError as Error).message).toBe('/gone is not a folder')
     expect(wizard.createErrorCode).toBe('bad_addons_path')
   })
 

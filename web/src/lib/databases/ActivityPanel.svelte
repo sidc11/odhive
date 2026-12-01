@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import { untrack } from 'svelte'
+  import FriendlyError from '../errors/FriendlyError.svelte'
   import { formatDuration } from '../format'
   import { ActivityPoller, countSessions, sessionAge, sessionKind, visibleSessions, type SessionKind } from './activity.svelte'
 
@@ -85,7 +86,7 @@
   </div>
 
   {#if poller.error}
-    <p class="text-sm text-state-crashed" role="alert">Could not read the activity: {poller.error}</p>
+    <FriendlyError failure={poller.error} lead="Couldn't read the activity: " />
   {/if}
 
   {#if activity?.error}

@@ -2,7 +2,7 @@
 // and API calls live here so they can be tested without a DOM.
 import type { CreateProject, Job, Project, PythonList, SourceEntry } from '../api'
 import { ApiRequestError, type ApiClient } from '../api/client'
-import type { Failure } from '../errors/friendly'
+import { failureOf, type Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
 import type { ProjectsStore } from '../projects.svelte'
 
@@ -122,7 +122,7 @@ export class ProjectWizard {
 
   phase = $state<Phase>({ name: 'editing' })
   /** Why the last create failed, shown on `step`. */
-  createError = $state<string | null>(null)
+  createError = $state<Failure | null>(null)
   /** Error code of the last failed create, if the server sent one. */
   createErrorCode = $state<string | null>(null)
 
@@ -375,7 +375,7 @@ export class ProjectWizard {
       project = await this.api.createProject(this.request())
     } catch (error) {
       this.phase = { name: 'editing' }
-      this.createError = message(error)
+      this.createError = failureOf(error)
       if (error instanceof ApiRequestError) {
         this.createErrorCode = error.code
         this.goto(STEPS.indexOf(stepOfError(error.code)), true)

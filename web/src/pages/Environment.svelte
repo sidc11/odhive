@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import CheckCard from '../lib/environment/CheckCard.svelte'
+  import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import { worstStatus, type EnvironmentStore } from '../lib/environment.svelte'
   import { environment as defaultEnvironment } from '../lib/stores'
 
@@ -65,7 +66,7 @@
 </div>
 
 {#if state.status === 'error'}
-  <p class="mt-4 text-sm text-state-crashed" role="alert">Could not run the check: {state.message}</p>
+  <FriendlyError class="mt-4" failure={state.failure} lead="Couldn't run the check: " />
 {/if}
 
 {#if report && worst}

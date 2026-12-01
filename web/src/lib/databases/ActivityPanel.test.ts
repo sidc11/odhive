@@ -85,6 +85,6 @@ describe('ActivityPanel', () => {
 
   it('reports a read that failed', async () => {
     setup(new Error('Network down'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read the activity: Network down')
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't read the activity: Network down")
   })
 })

@@ -1,6 +1,7 @@
 // The PostgreSQL server log of a project, polled from the API and kept in
 // the browser like an instance log (oldest rows dropped first).
 import type { PostgresLog } from '../api'
+import { failureOf, type Failure } from '../errors/friendly'
 import type { LogFeed } from './lines'
 import { entryLines, type LogRow } from './rows'
 import { MAX_ROWS, TAIL } from './stream.svelte'
@@ -28,7 +29,7 @@ export class PostgresLogStream implements LogFeed {
   /** The last answer; `null` before the first. */
   info = $state.raw<PostgresLogInfo | null>(null)
   /** Why the last read failed (network, server), if it did. */
-  error = $state<string | null>(null)
+  error = $state<Failure | null>(null)
 
   rows: LogRow[] = []
   dropped = 0
@@ -107,7 +108,7 @@ export class PostgresLogStream implements LogFeed {
           this.apply(log, asked !== 0)
         }
       } catch (error) {
-        if (generation === this.generation) this.error = error instanceof Error ? error.message : String(error)
+        if (generation === this.generation) this.error = failureOf(error)
       }
     }
     if (this.active && generation === this.generation) this.schedule(this.interval)

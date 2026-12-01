@@ -1,6 +1,7 @@
 // The live `pg_stat_activity` of a project, polled from the API while it
 // is shown and the page is visible.
 import type { PostgresActivity, PostgresSession } from '../api'
+import { failureOf, type Failure } from '../errors/friendly'
 
 /** How often the activity is read (ms). */
 export const ACTIVITY_INTERVAL = 2000
@@ -17,7 +18,7 @@ export class ActivityPoller {
   /** The last answer; `null` before the first. */
   activity = $state.raw<PostgresActivity | null>(null)
   /** Why the last read failed (network, server), if it did. */
-  error = $state<string | null>(null)
+  error = $state<Failure | null>(null)
   /** Paused by the user: the last answer stays as it is. */
   paused = $state(false)
   /** When the last answer came (ms since the epoch). */
@@ -71,7 +72,7 @@ export class ActivityPoller {
           this.error = null
         }
       } catch (error) {
-        if (this.active) this.error = error instanceof Error ? error.message : String(error)
+        if (this.active) this.error = failureOf(error)
       }
     }
     if (this.active && !this.paused) this.schedule()
