@@ -14,12 +14,21 @@ export class FixRunner {
   private readonly jobs: JobsStore
   private readonly toasts: ToastStore
   private readonly navigate: (href: string) => void
+  private readonly openPort: (project: string, instance: string) => void
 
-  constructor(api: FixApi, jobs: JobsStore, toasts: ToastStore, navigate: (href: string) => void) {
+  constructor(
+    api: FixApi,
+    jobs: JobsStore,
+    toasts: ToastStore,
+    navigate: (href: string) => void,
+    /** Opens an Odoo server's settings at its port. */
+    openPort: (project: string, instance: string) => void = () => {},
+  ) {
     this.api = api
     this.jobs = jobs
     this.toasts = toasts
     this.navigate = navigate
+    this.openPort = openPort
   }
 
   /** Runs `fix`; `rename` is the caller's (it knows the form). */
@@ -30,6 +39,9 @@ export class FixRunner {
         break
       case 'rename':
         rename?.()
+        break
+      case 'port':
+        this.openPort(fix.project, fix.instance)
         break
       case 'setup':
         await this.setup(fix.project, fix.recreate)
@@ -45,8 +57,8 @@ export class FixRunner {
   }
 
   /** Pushes `failure` as an error toast: plain words, fix button, raw message folded. */
-  toastError(title: string, failure: Failure, options: { key?: string; project?: string } = {}): void {
-    const friendly = explain(failure, { project: options.project })
+  toastError(title: string, failure: Failure, options: { key?: string; project?: string; instance?: string } = {}): void {
+    const friendly = explain(failure, { project: options.project, instance: options.instance })
     this.toasts.push({
       kind: 'error',
       key: options.key,

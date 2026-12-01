@@ -52,7 +52,8 @@
   /** How many advanced settings have a value while they are hidden. */
   const hiddenInUse = $derived.by(() => {
     if (!form || showAdvanced) return 0
-    return [form.sqlLog, form.argsText.trim() !== '', form.envRows.length > 0].filter(Boolean).length
+    return [form.sqlLog, form.argsText.trim() !== '', form.envRows.length > 0, form.geventPort.trim() !== ''].filter(Boolean)
+      .length
   })
 
   // A fresh form for each instance the drawer opens on.
@@ -65,8 +66,12 @@
     }
     const next = new SettingsForm(api, t.project, t.instance)
     form = next
-    void next.load()
     void tick().then(() => panel?.focus())
+    void next.load().then(async () => {
+      if (t.focus !== 'port' || next.status !== 'ready') return
+      await tick()
+      panel?.querySelector<HTMLInputElement>('#settings-http-port')?.focus()
+    })
   })
 
   // It belongs to the page it was opened on (e.g. browser back closes it).
@@ -103,7 +108,7 @@
       return
     }
     // Problems are only in the advanced fields: show them.
-    if (form.argNotes.some((n) => n.blocking) || Object.keys(form.envProblems).length > 0) {
+    if (form.argNotes.some((n) => n.blocking) || Object.keys(form.envProblems).length > 0 || form.geventPortProblem) {
       advanced.set('settings', true)
     }
   }
@@ -172,6 +177,8 @@
         </div>
       {:else}
         {@const f = form}
+        {@const httpProblem = f.tried || f.httpPort.trim() !== '' ? f.httpPortProblem : null}
+        {@const geventProblem = f.tried || f.geventPort.trim() !== '' ? f.geventPortProblem : null}
         <form class="flex min-h-0 flex-1 flex-col" onsubmit={save} novalidate>
           <div class="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
             <fieldset class="flex flex-col gap-2">
@@ -200,6 +207,28 @@
               {/each}
             </fieldset>
 
+            <div class="flex flex-col gap-2">
+              <label for="settings-http-port" class="text-sm font-medium">Port</label>
+              <input
+                id="settings-http-port"
+                class="{input} font-mono"
+                bind:value={f.httpPort}
+                inputmode="numeric"
+                placeholder="Automatic"
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={httpProblem !== null}
+                aria-describedby="settings-http-port-help{httpProblem ? ' settings-http-port-problem' : ''}"
+              />
+              <p id="settings-http-port-help" class="text-sm text-fg-muted">
+                Where this Odoo server opens in the browser. Leave it empty to use 8069, or the next free port, at each start. A
+                port set here is always used, and the start stops if another program has it.
+              </p>
+              {#if httpProblem}
+                <p id="settings-http-port-problem" class="text-sm text-state-crashed">{httpProblem}</p>
+              {/if}
+            </div>
+
             <AdvancedToggle
               section="settings"
               {advanced}
@@ -208,6 +237,27 @@
             />
 
             <div id="settings-advanced" class="flex flex-col gap-6" hidden={!showAdvanced}>
+            <div class="flex flex-col gap-2">
+              <label for="settings-gevent-port" class="text-sm font-medium">Live chat port (gevent)</label>
+              <input
+                id="settings-gevent-port"
+                class="{input} font-mono"
+                bind:value={f.geventPort}
+                inputmode="numeric"
+                placeholder="Automatic"
+                autocomplete="off"
+                spellcheck="false"
+                aria-invalid={geventProblem !== null}
+                aria-describedby="settings-gevent-port-help{geventProblem ? ' settings-gevent-port-problem' : ''}"
+              />
+              <p id="settings-gevent-port-help" class="text-sm text-fg-muted">
+                Odoo's long-polling port (<code>--gevent-port</code>). Leave it empty to pick a free one at each start.
+              </p>
+              {#if geventProblem}
+                <p id="settings-gevent-port-problem" class="text-sm text-state-crashed">{geventProblem}</p>
+              {/if}
+            </div>
+
             <fieldset class="flex flex-col gap-2">
               <legend class="mb-2 text-sm font-medium">Database queries</legend>
               <label class={option}>

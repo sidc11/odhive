@@ -1322,6 +1322,88 @@
         }
       }
     },
+    "/api/v1/projects/{name}/instances": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Adds an Odoo server (instance) to a project. It uses the project's\nOdoo, Python and modules, with its own database and ports. Refused while\nthe project is being set up.",
+        "operationId": "add_instance",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddInstance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id is taken, a port is set for another server, or a setup runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid input, e.g. a database another server of the project uses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances/{id}/fix/confirm": {
       "post": {
         "tags": [
@@ -1651,7 +1733,7 @@
         "tags": [
           "instances"
         ],
-        "summary": "Replaces the settings of an instance. A running instance keeps its old\nsettings until it is restarted. Refused while the project is being set\nup.",
+        "summary": "Replaces the settings of an instance. A running instance keeps its old\nsettings (and ports) until it is restarted. Refused while the project is\nbeing set up, and for a port another project's instance has set.",
         "operationId": "put_instance_settings",
         "parameters": [
           {
@@ -1715,7 +1797,7 @@
             }
           },
           "409": {
-            "description": "A setup of the project runs",
+            "description": "A setup of the project runs, or a port is set for another project's server",
             "content": {
               "application/json": {
                 "schema": {
@@ -1725,7 +1807,7 @@
             }
           },
           "422": {
-            "description": "Invalid settings, e.g. a managed option or a bad variable name",
+            "description": "Invalid settings, e.g. a managed option, a bad variable name or a port below 1024 or used twice",
             "content": {
               "application/json": {
                 "schema": {
@@ -3457,6 +3539,37 @@
             "description": "The connection settings used (never the password)."
           }
         }
+      },
+      "AddInstance": {
+        "type": "object",
+        "description": "An Odoo server to add to an existing project.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "db": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Database; omitted = `<project>_<instance>`."
+          },
+          "http_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pinned HTTP port; omitted = the first free port from 8069 at each\nstart.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Instance id (same rules as a project name), unique in the project.",
+            "example": "test"
+          }
+        },
+        "additionalProperties": false
       },
       "AutofixMode": {
         "type": "string",
@@ -5486,6 +5599,25 @@
               "--dev=xml",
               "--log-level=debug"
             ]
+          },
+          "gevent_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pinned gevent (live chat / bus) port. Left out or `null` = allocated\nat each start.",
+            "minimum": 0
+          },
+          "http_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pinned HTTP port (1024 or higher; never moved, the start fails while\nit is taken). Left out or `null` = the first free port from 8069 at\neach start.",
+            "example": 8070,
+            "minimum": 0
           },
           "reload_mode": {
             "$ref": "#/components/schemas/ReloadMode",

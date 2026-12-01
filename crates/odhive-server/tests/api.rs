@@ -609,7 +609,7 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body["settings"],
-        json!({ "reload_mode": "auto", "autofix_mode": "auto", "sql_log": false, "extra_args": [], "env": {} })
+        json!({ "reload_mode": "auto", "autofix_mode": "auto", "sql_log": false, "extra_args": [], "env": {}, "http_port": 19_120, "gevent_port": 19_121 })
     );
     assert_eq!(body["project_env"], json!(["SHARED", "STAGE"]));
     assert!(
@@ -627,6 +627,8 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
         "sql_log": true,
         "extra_args": ["--log-env=STAGE", "--log-env=SHARED"],
         "env": { "STAGE": "instance" },
+        "http_port": 19_122,
+        "gevent_port": 19_121,
     });
     for (patch, code, error) in [
         (
@@ -666,6 +668,21 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
         ),
         (
             json!({ "sql_log": "yes" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_body",
+        ),
+        (
+            json!({ "http_port": 80 }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "http_port": 19_121 }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "http_port": 70_000 }),
             StatusCode::UNPROCESSABLE_ENTITY,
             "bad_body",
         ),
@@ -714,11 +731,9 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
     // Env values stay out of the project view.
     assert!(!project.to_string().contains("STAGE"), "{project}");
     let saved = odhive_core::project::ProjectConfig::load(&dir).expect("load");
-    assert_eq!(
-        saved.instances[0].http_port,
-        Some(19_120),
-        "other settings kept"
-    );
+    assert_eq!(saved.instances[0].http_port, Some(19_122), "port saved");
+    assert_eq!(saved.instances[0].gevent_port, Some(19_121));
+    assert_eq!(main["http_port"], 19_122);
 
     // The instance runs with them: its own env wins over the project's.
     let (status, info) = api
@@ -755,6 +770,11 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["settings"]["sql_log"], false, "left out = off");
+    assert_eq!(
+        body["settings"]["http_port"],
+        Value::Null,
+        "left out = automatic"
+    );
     let (status, _) = api
         .post("/api/v1/projects/shop/instances/main/stop", None)
         .await;
@@ -765,6 +785,124 @@ async fn instance_settings_are_saved_and_used_at_the_next_start() {
             .instances[0]
             .env
             .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn odoo_servers_are_added_to_a_project_and_ports_stay_unique() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    api.create_project("blog", &source).await;
+    let dir = env.project_dir("shop");
+    let url = "/api/v1/projects/shop/instances";
+
+    // Pin a port on another project.
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/blog/instances/main/settings",
+            json!({ "reload_mode": "auto", "autofix_mode": "auto", "extra_args": [], "env": {}, "http_port": 19_300 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let before = std::fs::read_to_string(dir.join("odhive.toml")).expect("read");
+    for (req, code, error) in [
+        (
+            json!({ "id": "main" }),
+            StatusCode::CONFLICT,
+            "instance_exists",
+        ),
+        (
+            json!({ "id": "Test" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "id": "test", "db": "shop_main" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "id": "test", "db": "a b" }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "id": "test", "http_port": 80 }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_project",
+        ),
+        (
+            json!({ "id": "test", "http_port": 19_300 }),
+            StatusCode::CONFLICT,
+            "port_pinned",
+        ),
+        (
+            json!({ "id": "test", "workers": 2 }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_body",
+        ),
+        (json!({}), StatusCode::UNPROCESSABLE_ENTITY, "bad_body"),
+    ] {
+        let (status, body) = api.post(url, Some(req.clone())).await;
+        assert_eq!(
+            (status, body["error"].as_str()),
+            (code, Some(error)),
+            "{req} → {body}"
+        );
+    }
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/nope/instances",
+            Some(json!({ "id": "test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("odhive.toml")).expect("read"),
+        before,
+        "nothing written"
+    );
+
+    let (status, project) = api
+        .post(url, Some(json!({ "id": "test", "http_port": 19_301 })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let ids: Vec<&str> = project["instances"]
+        .as_array()
+        .expect("instances")
+        .iter()
+        .filter_map(|i| i["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["main", "test"]);
+    assert_eq!(project["instances"][1]["db"], "shop_test");
+    assert_eq!(project["instances"][1]["http_port"], 19_301);
+    let (status, project) = api
+        .post(url, Some(json!({ "id": "demo", "db": "demo_db" })))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    assert_eq!(project["instances"][2]["db"], "demo_db");
+    assert_eq!(project["instances"][2]["http_port"], Value::Null);
+
+    // Settings can't take a port set for another project either.
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/instances/test/settings",
+            json!({ "reload_mode": "auto", "autofix_mode": "auto", "extra_args": [], "env": {}, "gevent_port": 19_300 }),
+        )
+        .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("port_pinned")),
+        "{body}"
+    );
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("blog/main")),
+        "{body}"
     );
 }
 

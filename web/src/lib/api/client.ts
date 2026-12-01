@@ -230,6 +230,11 @@ export class ApiClient {
     return this.call('DELETE', `/projects/${segment(name)}`)
   }
 
+  /** Adds an Odoo server (instance) to a project. */
+  addInstance(project: string, body: Body<'add_instance'>): Promise<Ok<'add_instance', 201>> {
+    return this.post(`/projects/${segment(project)}/instances`, body)
+  }
+
   setupProject(name: string, body: Body<'setup_project'>): Promise<Ok<'setup_project', 202>> {
     return this.post(`/projects/${segment(name)}/setup`, body)
   }

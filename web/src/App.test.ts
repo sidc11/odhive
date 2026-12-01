@@ -133,6 +133,16 @@ describe('App shell', () => {
     expect(await screen.findByText('None of your projects has an Odoo server set up yet.')).toBeInTheDocument()
   })
 
+  it('adds an Odoo server from the project page', async () => {
+    router.navigate('/projects/shop')
+    renderApp()
+    await fireEvent.click(await screen.findByRole('button', { name: 'Add Odoo server' }))
+    const dialog = screen.getByRole('dialog', { name: 'Add an Odoo server' })
+    expect(dialog).toHaveAccessibleDescription('shop')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('renders unknown paths as not found', () => {
     router.navigate('/somewhere/else')
     renderApp()

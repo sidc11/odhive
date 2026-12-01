@@ -11,6 +11,8 @@ export type Fix =
   | { kind: 'setup'; label: string; project: string; recreate: boolean }
   /** Pick another name in the form that was refused. */
   | { kind: 'rename'; label: string }
+  /** Open the Odoo server's settings at its port. */
+  | { kind: 'port'; label: string; project: string; instance: string }
 
 /** A problem explained. */
 export interface Friendly {
@@ -48,6 +50,8 @@ export type Problem =
 /** What the refused request was about, for fixes that need it. */
 export interface Context {
   project?: string
+  /** The Odoo server it was about (with `project`). */
+  instance?: string
 }
 
 /** Something that failed: an API refusal, a job's `{error, message}`, or any error. */
@@ -101,11 +105,27 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
       )
     case 'ports_unavailable': {
       const range = PORT_RANGE.exec(message)
-      const ports = range ? `Ports ${range[1]}–${range[2]} are` : 'All the ports OdHive tries are'
-      return known('port_taken', `${ports} in use, so Odoo has nowhere to listen.`, message, [
-        { text: 'Stop an Odoo server you don’t need, or close the program using those ports, then start again.' },
-      ])
+      const single = range !== null && range[1] === range[2]
+      const ports = single ? `Port ${range[1]} is` : range ? `Ports ${range[1]}–${range[2]} are` : 'All the ports OdHive tries are'
+      const instance = context.instance
+      const fix: Fix | null =
+        project && instance ? { kind: 'port', label: 'Use another port', project, instance } : null
+      return known(
+        'port_taken',
+        `${ports} in use, so Odoo has nowhere to listen.`,
+        message,
+        [
+          single
+            ? { text: 'Close the program using that port, or give this Odoo server another port in its Settings.' }
+            : { text: 'Stop an Odoo server you don’t need, or close the program using those ports, then start again.' },
+        ],
+        fix,
+      )
     }
+    case 'port_pinned':
+      return known('port_taken', 'Another Odoo server is already set to use that port.', message, [
+        { text: 'Choose another port, or leave it empty so OdHive picks a free one.' },
+      ])
     case 'no_venv':
       return known(
         'python_missing',
@@ -126,6 +146,7 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
     case 'filestore_exists':
     case 'snapshot_exists':
     case 'backup_exists':
+    case 'instance_exists':
     case 'exists': {
       const what =
         code === 'snapshot_exists'
@@ -136,7 +157,9 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
               ? 'Attachments of an old database'
               : code === 'database_exists'
                 ? 'A database'
-                : 'Something'
+                : code === 'instance_exists'
+                  ? 'An Odoo server'
+                  : 'Something'
       return known(
         'name_taken',
         `${what} with that name already exists.`,

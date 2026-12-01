@@ -16,7 +16,8 @@ function runner(routes: Parameters<typeof routedFetch>[0]) {
   const jobs = new JobsStore()
   const toasts = new ToastStore()
   const navigate = vi.fn()
-  return { fixes: new FixRunner(new ApiClient(fetcher), jobs, toasts, navigate), jobs, toasts, navigate, calls }
+  const openPort = vi.fn()
+  return { fixes: new FixRunner(new ApiClient(fetcher), jobs, toasts, navigate, openPort), jobs, toasts, navigate, openPort, calls }
 }
 
 describe('FixRunner', () => {
@@ -27,6 +28,21 @@ describe('FixRunner', () => {
     const rename = vi.fn()
     await fixes.run({ kind: 'rename', label: 'Choose another name' }, rename)
     expect(rename).toHaveBeenCalledOnce()
+  })
+
+  it('opens the Odoo server settings at its port, also from a toast', async () => {
+    const { fixes, openPort, toasts } = runner({})
+    await fixes.run({ kind: 'port', label: 'Use another port', project: 'shop', instance: 'test' })
+    expect(openPort).toHaveBeenCalledWith('shop', 'test')
+    fixes.toastError(
+      'Could not start shop / test',
+      { error: 'ports_unavailable', message: 'no free port in range 8070..=8070' },
+      { project: 'shop', instance: 'test' },
+    )
+    const action = toasts.items.at(-1)?.actions?.[0]
+    expect(action?.label).toBe('Use another port')
+    await action?.run()
+    expect(openPort).toHaveBeenCalledTimes(2)
   })
 
   it('sets up Python and says when it is done', async () => {

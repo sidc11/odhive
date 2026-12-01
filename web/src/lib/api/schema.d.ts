@@ -440,6 +440,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adds an Odoo server (instance) to a project. It uses the project's
+         *     Odoo, Python and modules, with its own database and ports. Refused while
+         *     the project is being set up.
+         */
+        post: operations["add_instance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/fix/confirm": {
         parameters: {
             query?: never;
@@ -527,8 +548,8 @@ export interface paths {
         get: operations["get_instance_settings"];
         /**
          * Replaces the settings of an instance. A running instance keeps its old
-         *     settings until it is restarted. Refused while the project is being set
-         *     up.
+         *     settings (and ports) until it is restarted. Refused while the project is
+         *     being set up, and for a port another project's instance has set.
          */
         put: operations["put_instance_settings"];
         post?: never;
@@ -1087,6 +1108,22 @@ export interface components {
             sessions: components["schemas"]["Session"][];
             /** @description The connection settings used (never the password). */
             settings: components["schemas"]["ConnectionSettings"];
+        };
+        /** @description An Odoo server to add to an existing project. */
+        AddInstance: {
+            /** @description Database; omitted = `<project>_<instance>`. */
+            db?: string | null;
+            /**
+             * Format: int32
+             * @description Pinned HTTP port; omitted = the first free port from 8069 at each
+             *     start.
+             */
+            http_port?: number | null;
+            /**
+             * @description Instance id (same rules as a project name), unique in the project.
+             * @example test
+             */
+            id: string;
         };
         /**
          * @description What happens on `ModuleNotFoundError`.
@@ -1856,6 +1893,20 @@ export interface components {
              *     ]
              */
             extra_args: string[];
+            /**
+             * Format: int32
+             * @description Pinned gevent (live chat / bus) port. Left out or `null` = allocated
+             *     at each start.
+             */
+            gevent_port?: number | null;
+            /**
+             * Format: int32
+             * @description Pinned HTTP port (1024 or higher; never moved, the start fails while
+             *     it is taken). Left out or `null` = the first free port from 8069 at
+             *     each start.
+             * @example 8070
+             */
+            http_port?: number | null;
             /** @description What happens when files of the project's modules change. */
             reload_mode: components["schemas"]["ReloadMode"];
             /**
@@ -4294,6 +4345,69 @@ export interface operations {
             };
         };
     };
+    add_instance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddInstance"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The id is taken, a port is set for another server, or a setup runs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid input, e.g. a database another server of the project uses */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     confirm_fix: {
         parameters: {
             query?: never;
@@ -4562,7 +4676,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A setup of the project runs */
+            /** @description A setup of the project runs, or a port is set for another project's server */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4571,7 +4685,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Invalid settings, e.g. a managed option or a bad variable name */
+            /** @description Invalid settings, e.g. a managed option, a bad variable name or a port below 1024 or used twice */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -30,6 +30,26 @@ describe('explain', () => {
     expect(friendly.steps[0]?.text).toMatch(/Stop an Odoo server/)
   })
 
+  it('one set port taken: offers another port for that Odoo server', () => {
+    const failure = api('ports_unavailable', 'no free port in range 8070..=8070')
+    const friendly = explain(failure, { project: 'shop', instance: 'test' })
+    expect(friendly.problem).toBe('port_taken')
+    expect(friendly.sentence).toBe('Port 8070 is in use, so Odoo has nowhere to listen.')
+    expect(friendly.steps[0]?.text).toMatch(/another port in its Settings/)
+    expect(friendly.fix).toEqual({ kind: 'port', label: 'Use another port', project: 'shop', instance: 'test' })
+    // Without the server there is nothing to open.
+    expect(explain(failure, { project: 'shop' }).fix).toBeNull()
+  })
+
+  it('a port set for another server reads as taken, a server name as a name', () => {
+    const pinned = explain(api('port_pinned', 'port 8070 is set for blog/main; choose another port for shop/test'))
+    expect(pinned.problem).toBe('port_taken')
+    expect(pinned.sentence).toBe('Another Odoo server is already set to use that port.')
+    const exists = explain(api('instance_exists', 'project shop already has an Odoo server named "test"'))
+    expect(exists.problem).toBe('name_taken')
+    expect(exists.sentence).toBe('An Odoo server with that name already exists.')
+  })
+
   it('port taken without a range still reads', () => {
     expect(explain(api('ports_unavailable', 'failed to bind')).sentence).toMatch(/^All the ports OdHive tries are in use/)
   })

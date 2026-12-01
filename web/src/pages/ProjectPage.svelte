@@ -4,6 +4,7 @@
   import { actions, api, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
+  import AddServerDialog from '../lib/project/AddServerDialog.svelte'
   import { routeHref, router } from '../lib/router.svelte'
 
   let { name }: { name: string } = $props()
@@ -12,6 +13,8 @@
   const several = $derived((project?.instances.length ?? 0) > 1)
 
   $effect(() => usage.start())
+
+  let adding = $state(false)
 
   const link =
     'inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken'
@@ -51,7 +54,16 @@
         {/each}
       </div>
     {/if}
+    {#if !project.error}
+      <div class="mt-4 border-t border-line pt-4">
+        <button type="button" class={link} onclick={() => (adding = true)}>Add Odoo server</button>
+      </div>
+    {/if}
   </section>
+
+  {#if adding}
+    <AddServerDialog {project} {api} onclose={() => (adding = false)} onadded={() => void projects.load()} />
+  {/if}
 
   <nav aria-label="Project" class="mt-4 flex flex-wrap gap-2">
     <a href={routeHref({ name: 'databases', project: name })} class={link} onclick={router.link}>Databases</a>
