@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiRequestError } from '../api/client'
-import { explain, MACHINE_HREF, summary } from './friendly'
+import { helpTopic } from '../help/topics'
+import { explain, failureOf, helpHref, MACHINE_HREF, summary } from './friendly'
 
 const api = (code: string, message: string, status = 409) => new ApiRequestError(status, code, message)
 
@@ -142,5 +143,31 @@ describe('summary', () => {
     expect(summary(explain('x\nhint: libldap; install with: sudo dnf install openldap-devel'))).toBe(
       'A system library is missing: libldap.\nInstall it, then try again:\nsudo dnf install openldap-devel',
     )
+  })
+})
+
+describe('help links', () => {
+  it('every problem links to a Troubleshooting section that exists', () => {
+    const ids = new Set(helpTopic('troubleshooting').sections.map((section) => section.id))
+    for (const failure of [
+      new ApiRequestError(503, 'postgres_unavailable', 'x'),
+      new ApiRequestError(409, 'ports_unavailable', 'x'),
+      new ApiRequestError(409, 'no_venv', 'x'),
+      new ApiRequestError(409, 'database_in_use', 'x'),
+      'x\nhint: libpq',
+      "No module named 'yaml'",
+    ]) {
+      const problem = explain(failure).problem
+      if (problem === null) throw new Error(`not recognised: ${String(failure)}`)
+      expect(helpHref(problem)).toBe(`/help/troubleshooting#${problem}`)
+      expect(ids.has(problem)).toBe(true)
+    }
+  })
+
+  it('keeps an API refusal as it is, so its code is read', () => {
+    const refusal = new ApiRequestError(503, 'postgres_unavailable', 'down')
+    expect(failureOf(refusal)).toBe(refusal)
+    expect(explain(failureOf(refusal)).problem).toBe('postgres_down')
+    expect(failureOf(42)).toBe('42')
   })
 })

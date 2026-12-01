@@ -7,6 +7,8 @@
 
 <script lang="ts">
   import { untrack } from 'svelte'
+  import FriendlyError from '../errors/FriendlyError.svelte'
+  import { failureOf, type Failure } from '../errors/friendly'
   import LogView from './LogView.svelte'
   import { PostgresLogStream } from './postgres.svelte'
 
@@ -37,7 +39,7 @@
   let choice = $state('')
   let custom = $state('')
   let saving = $state(false)
-  let saveError = $state<string | null>(null)
+  let saveError = $state<Failure | null>(null)
 
   function startChoosing(): void {
     const configured = info?.configured ?? ''
@@ -62,7 +64,7 @@
       choosing = false
       stream.restart()
     } catch (error) {
-      saveError = error instanceof Error ? error.message : String(error)
+      saveError = failureOf(error)
     } finally {
       saving = false
     }
@@ -116,7 +118,7 @@
         </label>
       {/if}
       {#if saveError}
-        <p class="text-sm text-state-crashed" role="alert">{saveError}</p>
+        <FriendlyError failure={saveError} />
       {/if}
       <div class="flex gap-2">
         <button type="submit" class={filled(small, 'border-transparent bg-accent text-accent-fg hover:opacity-90')} disabled={saving}>Save</button>
@@ -134,7 +136,7 @@
     </div>
   {/if}
   {#if stream.error}
-    <p class="text-sm text-state-crashed" role="alert">Could not read the log: {stream.error}</p>
+    <FriendlyError failure={stream.error} lead="Couldn't read the log: " />
   {/if}
 
   <div class="flex h-[28rem] min-h-0 flex-col">

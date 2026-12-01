@@ -10,13 +10,14 @@ type Body = ManagerEvent extends infer E ? (E extends ManagerEvent ? Omit<E, 'pr
 function setup(routes: Parameters<typeof routedFetch>[0] = {}) {
   const { fetcher, calls } = routedFetch(routes)
   const toasts = new ToastStore()
-  const notifier = new Notifier(toasts, new ApiClient(fetcher))
+  const navigate = vi.fn<(href: string) => void>()
+  const notifier = new Notifier(toasts, new ApiClient(fetcher), navigate)
   const send = (...events: Body[]): void =>
     notifier.handle({
       type: 'events',
       events: events.map((e) => ({ project: 'shop', instance: 'main', ...e }) as ManagerEvent),
     })
-  return { toasts, send, calls }
+  return { toasts, send, calls, navigate }
 }
 
 const exit = { code: 1, port_in_use: false, tail: 'Traceback…\nKeyError: x' }
@@ -83,7 +84,39 @@ describe('Notifier', () => {
       error: 'uv failed',
       hint: { library: 'compiler', command: 'sudo apt install build-essential', commands: [], manager: 'apt' },
     })
-    expect(toasts.items).toMatchObject([{ kind: 'error', body: 'sudo apt install build-essential' }])
+    expect(toasts.items).toMatchObject([
+      {
+        kind: 'error',
+        body: 'It needs a system library first (compiler). Install it, then start again:\nsudo apt install build-essential',
+      },
+    ])
+  })
+
+  it('links log-derived problems to their Troubleshooting entry', async () => {
+    const { toasts, send, navigate } = setup()
+    send({ event: 'system_library_missing', hint: { library: 'libpq', command: 'sudo apt install libpq-dev', commands: [] } })
+    send({ event: 'dependency_missing', module: 'x', package: 'x', action: { kind: 'report' } })
+    const [syslib, report] = toasts.items
+    expect(syslib?.actions?.map((a) => a.label)).toEqual(['How to fix'])
+    await syslib?.actions?.[0]?.run()
+    expect(navigate).toHaveBeenLastCalledWith('/help/troubleshooting#system_library_missing')
+    await report?.actions?.[0]?.run()
+    expect(navigate).toHaveBeenLastCalledWith('/help/troubleshooting#python_package_missing')
+    // Same Odoo server and topic: replaces the report.
+    send({ event: 'dependency_failed', package: 'zz', error: 'not on PyPI' })
+    const failed = toasts.items.at(-1)
+    expect(failed?.body).toBe('not on PyPI')
+    await failed?.actions?.[0]?.run()
+    expect(navigate).toHaveBeenLastCalledWith('/help/troubleshooting#python_package_missing')
+  })
+
+  it('has no help button without a way to navigate', () => {
+    const toasts = new ToastStore()
+    new Notifier(toasts, new ApiClient(routedFetch({}).fetcher)).handle({
+      type: 'events',
+      events: [{ project: 'shop', instance: 'main', event: 'system_library_missing', hint: { library: 'ffi', commands: [] } }],
+    })
+    expect(toasts.items[0]?.actions).toEqual([])
   })
 
   it('asks before installing an untrusted package and confirms over the API', async () => {
@@ -177,7 +210,7 @@ describe('Notifier', () => {
       ['warning', 'shop/main: log file not written'],
       ['warning', 'shop/main: ports taken during start'],
     ])
-    expect(toasts.items[0]?.body).toBe('apt: apt install wkhtmltopdf\nOr download it.')
+    expect(toasts.items[0]?.body).toBe('Odoo needs it. Install it, then start again:\napt: apt install wkhtmltopdf\nOr download it.')
     expect(toasts.items[0]?.timeout).toBeNull()
   })
 

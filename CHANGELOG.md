@@ -30,6 +30,13 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Changed
 
+- **Plain-language errors everywhere.** The wizard's create error, the
+  This machine check, the database activity and the PostgreSQL log now say
+  what went wrong and what to do, with the exact message behind **Details**.
+  Every known problem links to its Troubleshooting entry (**More help with
+  this problem**), and the notices for a missing system library or Python
+  package read from the log say how to fix it and offer **How to fix**.
+
 - **A new look of its own.** Neutral greys with a honey amber accent replace
   the purple theme, in light and dark. Starting instances now show blue,
   external ones cyan and log warnings orange, so amber only marks the main

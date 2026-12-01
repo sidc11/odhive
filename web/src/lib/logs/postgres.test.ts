@@ -102,7 +102,7 @@ describe('PostgresLogStream', () => {
     const { stream } = setup([log({ records: records(1, 1), next: 2 })])
     stream.start()
     await vi.advanceTimersByTimeAsync(1000)
-    expect(stream.error).toBe('offline')
+    expect(stream.error).toEqual(new Error('offline'))
     expect(seqs(stream.rows)).toEqual([1])
     stream.stop()
   })

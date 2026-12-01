@@ -96,5 +96,5 @@ export function connectStores(stores: Stores = defaultStores()): () => void {
 }
 
 function defaultStores(): Stores {
-  return { connection, projects, jobs, notifier: new Notifier(toasts, api) }
+  return { connection, projects, jobs, notifier: new Notifier(toasts, api, (href) => router.navigate(href)) }
 }

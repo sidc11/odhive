@@ -71,7 +71,7 @@ describe('ActivityPoller', () => {
     poller.start()
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(100)
-    expect(poller.error).toBe('offline')
+    expect(poller.error).toEqual(new Error('offline'))
     expect(poller.activity?.sessions).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(100)
     expect(poller.error).toBeNull()

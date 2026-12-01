@@ -449,7 +449,7 @@
           <p class="text-sm text-state-crashed" role="alert">{problem}</p>
         {/if}
         {#if wizard.createError}
-          <p class="text-sm text-state-crashed" role="alert">Could not create the project: {wizard.createError}</p>
+          <FriendlyError failure={wizard.createError} lead="Couldn't create the project: " />
         {/if}
 
         <div class="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-4">

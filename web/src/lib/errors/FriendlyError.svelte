@@ -1,7 +1,7 @@
 <script lang="ts">
   import { router } from '../router.svelte'
   import type { FixRunner } from './fixes.svelte'
-  import { explain, type Failure } from './friendly'
+  import { explain, helpHref, type Failure } from './friendly'
 
   let {
     failure,
@@ -54,6 +54,13 @@
         <button type="button" class={action} onclick={onrename}>{fix.label}</button>
       {/if}
     </div>
+  {/if}
+  {#if friendly.problem !== null}
+    <p>
+      <a class="text-link underline-offset-2 hover:underline" href={helpHref(friendly.problem)} onclick={router.link}
+        >More help with this problem</a
+      >
+    </p>
   {/if}
   {#if friendly.details}
     <details>

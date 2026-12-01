@@ -80,6 +80,6 @@ describe('Environment', () => {
   it('reports a failed check', async () => {
     const { fetcher } = routedFetch({ 'GET /environment': [500, { error: 'internal', message: 'config unreadable' }] })
     render(Environment, { environment: new EnvironmentStore(new ApiClient(fetcher)) })
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not run the check: config unreadable')
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't run the check: config unreadable")
   })
 })

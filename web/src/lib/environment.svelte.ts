@@ -2,6 +2,7 @@
 // wkhtmltopdf, git and uv, each with a fix when something is off.
 import type { EnvCheck, EnvCheckId, EnvCheckReport, EnvStatus } from './api'
 import type { ApiClient } from './api/client'
+import { failureOf, type Failure } from './errors/friendly'
 
 export const CHECK_LABELS: Record<EnvCheckId, string> = {
   postgresql: 'PostgreSQL',
@@ -43,7 +44,7 @@ export type EnvState =
   | { status: 'idle' }
   | { status: 'loading'; previous: EnvCheckReport | null }
   | { status: 'ready'; report: EnvCheckReport; checkedAt: number }
-  | { status: 'error'; message: string; previous: EnvCheckReport | null }
+  | { status: 'error'; message: string; failure: Failure; previous: EnvCheckReport | null }
 
 export class EnvironmentStore {
   state = $state<EnvState>({ status: 'idle' })
@@ -75,7 +76,7 @@ export class EnvironmentStore {
     } catch (error) {
       if (run === this.run) {
         const message = error instanceof Error ? error.message : String(error)
-        this.state = { status: 'error', message, previous }
+        this.state = { status: 'error', message, failure: failureOf(error), previous }
       }
     }
   }
