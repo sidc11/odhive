@@ -25,11 +25,17 @@ export const connection = new LiveConnection()
 /** Live logs, one stream per instance shared by every view of it. */
 export const logStreams = new StreamPool(connection)
 export const usage = new UsageStore(api)
-export const fixes = new FixRunner(api, jobs, toasts, (href) => router.navigate(href))
+export const settingsDrawer = new SettingsDrawerStore()
+export const fixes = new FixRunner(
+  api,
+  jobs,
+  toasts,
+  (href) => router.navigate(href),
+  (project, instance) => settingsDrawer.show(project, instance, 'port'),
+)
 export const actions = new InstanceActions(api, projects, toasts, fixes)
 export const environment = new EnvironmentStore(api)
 export const palette = new PaletteStore()
-export const settingsDrawer = new SettingsDrawerStore()
 export const updateDialog = new UpdateDialogStore()
 export const shortcuts = new ShortcutsStore()
 

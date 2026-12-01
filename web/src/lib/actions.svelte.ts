@@ -68,7 +68,7 @@ export class InstanceActions {
       }
       return true
     } catch (error) {
-      const friendly = explain(error instanceof Error ? error : String(error), { project })
+      const friendly = explain(error instanceof Error ? error : String(error), { project, instance })
       this.toasts.push({
         kind: 'error',
         title: `Could not ${VERB[action]} ${key}`,

@@ -6,6 +6,7 @@
   let {
     failure,
     project,
+    instance,
     lead = '',
     fixes,
     onrename,
@@ -13,6 +14,8 @@
   }: {
     failure: Failure
     project?: string
+    /** The Odoo server it was about, for a "Use another port" fix. */
+    instance?: string
     /** Put before the sentence, e.g. "Couldn't back up: ". */
     lead?: string
     /** Runs a Set up Python fix; without it that button is left out. */
@@ -22,7 +25,7 @@
     class?: string
   } = $props()
 
-  const friendly = $derived(explain(failure, { project }))
+  const friendly = $derived(explain(failure, { project, instance }))
   const fix = $derived(friendly.fix)
   const busy = $derived(fix?.kind === 'setup' && fixes?.settingUp[fix.project] === true)
   const action =
@@ -45,6 +48,8 @@
         <button type="button" class={action} disabled={busy} onclick={() => fixes.run(fix)}>
           {busy ? 'Setting up Python…' : fix.label}
         </button>
+      {:else if fix.kind === 'port' && fixes}
+        <button type="button" class={action} onclick={() => fixes.run(fix)}>{fix.label}</button>
       {:else if fix.kind === 'rename' && onrename}
         <button type="button" class={action} onclick={onrename}>{fix.label}</button>
       {/if}

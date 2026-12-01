@@ -16,6 +16,13 @@ notes of its GitHub release and of the desktop app's update dialog.
   shows its output, and `odhive debug-bundle <project>` saves the debug zip.
   Names are checked as in the web UI, a delete asks you to type the name (or
   takes `--yes`), progress goes to stderr and Ctrl+C cancels a database job.
+- **Add an Odoo server to a project from the web UI.** The project page has
+  **Add Odoo server** (name, and optionally a database and a port); the new
+  server uses the project's Odoo, Python and modules with its own database.
+- **Ports in an Odoo server's Settings.** Set or clear the port (and, with
+  Advanced on, the live chat port); a port another project's server has set
+  is refused. When a set port is taken, the error offers **Use another
+  port**, which opens the Settings at the port.
 
 ### Changed
 

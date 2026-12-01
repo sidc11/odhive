@@ -102,10 +102,13 @@ export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
   port_taken: {
     heading: 'The ports are in use, so Odoo has nowhere to listen',
     blocks: [
-      p('Each Odoo server needs a free port. OdHive picks one by itself, but every port it tries is taken.'),
+      p(
+        'Each Odoo server needs a free port. OdHive picks one by itself, but every port it tries is taken — or the server has its own port set, and another program has it.',
+      ),
       list(
         'Stop an Odoo server you don’t need, then start again.',
         'Close another program that listens on those ports (an Odoo started by hand, for example).',
+        'Give this Odoo server another port: **Use another port** on the message, or **Port** in its Settings. Leave it empty to let OdHive pick.',
       ),
     ],
   },
@@ -407,7 +410,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     group: 'How to',
     title: 'Settings',
     summary: 'Odoo settings (odoo.conf) and the settings of each Odoo server.',
-    keywords: ['config', 'odoo.conf', 'options', 'workers', 'admin password', 'arguments', 'environment', 'advanced'],
+    keywords: ['config', 'odoo.conf', 'options', 'workers', 'admin password', 'arguments', 'environment', 'advanced', 'port', 'instance', 'add server'],
     sections: [
       {
         id: 'odoo-settings',
@@ -421,8 +424,15 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'server-settings',
         heading: 'Settings of an Odoo server',
         blocks: [
-          p('**More** → **Settings** opens what OdHive does for that server: [what happens when you save a file](/help/reload) and when a Python package is missing.'),
-          p('With Advanced on: **Show database queries in the log**, **Extra Odoo command-line arguments** and **Environment variables**.'),
+          p('**More** → **Settings** opens what OdHive does for that server: [what happens when you save a file](/help/reload), when a Python package is missing, and its **Port**. Leave the port empty and OdHive uses 8069, or the next free port, at each start.'),
+          p('With Advanced on: **Live chat port (gevent)**, **Show database queries in the log**, **Extra Odoo command-line arguments** and **Environment variables**.'),
+        ],
+      },
+      {
+        id: 'more-servers',
+        heading: 'More than one Odoo server',
+        blocks: [
+          p('A project can run several Odoo servers, for example a test copy next to your main one. On the project page, **Add Odoo server** asks for a name, and optionally a database and a port. The new server uses the project’s Odoo, Python and modules with its own database.'),
         ],
       },
       {

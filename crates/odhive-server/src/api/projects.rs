@@ -298,6 +298,97 @@ fn registered(cfg: &GlobalConfig, id: &str) -> ApiResult<String> {
         .ok_or_else(|| ApiError::not_found("unknown_source", format!("no source with id {id:?}")))
 }
 
+/// An Odoo server to add to an existing project.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AddInstance {
+    /// Instance id (same rules as a project name), unique in the project.
+    #[schema(example = "test")]
+    pub id: String,
+    /// Database; omitted = `<project>_<instance>`.
+    #[serde(default)]
+    pub db: Option<String>,
+    /// Pinned HTTP port; omitted = the first free port from 8069 at each
+    /// start.
+    #[serde(default)]
+    pub http_port: Option<u16>,
+}
+
+/// Adds an Odoo server (instance) to a project. It uses the project's
+/// Odoo, Python and modules, with its own database and ports. Refused while
+/// the project is being set up.
+#[utoipa::path(operation_id = "add_instance", post, path = "/projects/{name}/instances", tag = "projects", request_body = AddInstance,
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = CREATED, description = "Added", body = Project),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = CONFLICT, description = "The id is taken, a port is set for another server, or a setup runs", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid input, e.g. a database another server of the project uses", body = ErrorBody),
+    ))]
+pub(super) async fn add_instance(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+    Body(req): Body<AddInstance>,
+) -> ApiResult<(StatusCode, Json<Project>)> {
+    let cfg = svc.config()?;
+    let project = svc
+        .edit_project(&name, |c| {
+            if c.instances.iter().any(|i| i.id == req.id) {
+                return Err(ApiError::conflict(
+                    "instance_exists",
+                    format!(
+                        "project {name} already has an Odoo server named {:?}",
+                        req.id
+                    ),
+                ));
+            }
+            ensure_ports_free(&cfg, &name, &req.id, [req.http_port])?;
+            let mut instance = Instance::new(req.id.clone());
+            instance.db = req.db.clone();
+            instance.http_port = req.http_port;
+            c.instances.push(instance);
+            Ok(())
+        })
+        .await
+        .and_then(|()| svc.project(&name).map(|(_, p)| p))?;
+    Ok((StatusCode::CREATED, Json(view(&svc, &cfg, &project)?)))
+}
+
+/// Refuses ports another project's instance has pinned (ports inside the
+/// project are checked by its own validation). Projects that cannot be read
+/// are skipped.
+pub(super) fn ensure_ports_free(
+    cfg: &GlobalConfig,
+    project: &str,
+    instance: &str,
+    ports: impl IntoIterator<Item = Option<u16>>,
+) -> ApiResult<()> {
+    let wanted: Vec<u16> = ports.into_iter().flatten().collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    for entry in cfg.projects.iter().filter(|e| e.name != project) {
+        let Ok(other) = launch::load_project(cfg, &entry.name) else {
+            continue;
+        };
+        for i in &other.config.instances {
+            for port in [i.http_port, i.gevent_port].into_iter().flatten() {
+                if wanted.contains(&port) {
+                    return Err(ApiError::conflict(
+                        "port_pinned",
+                        format!(
+                            "port {port} is set for {}/{}; choose another port for {project}/{instance}",
+                            entry.name, i.id
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// How to set up a project's Python environment.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]

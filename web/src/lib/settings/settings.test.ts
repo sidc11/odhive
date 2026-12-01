@@ -46,6 +46,33 @@ describe('SettingsForm', () => {
     expect(form.dirty).toBe(true)
   })
 
+  it('edits the ports: empty = automatic, checked like the server', async () => {
+    const api = fakeApi()
+    api.getInstanceSettings.mockResolvedValueOnce(info({ ...SAVED, http_port: 8070, gevent_port: null }))
+    const { form } = await loaded(api)
+    expect(form.httpPort).toBe('8070')
+    expect(form.geventPort).toBe('')
+    expect(form.dirty).toBe(false)
+    form.httpPort = '80'
+    expect(form.httpPortProblem).toMatch(/from 1024 to 65535/)
+    expect(form.canSave).toBe(false)
+    form.httpPort = '8071'
+    form.geventPort = '8071'
+    expect(form.geventPortProblem).toBe('Use a different port from the web port.')
+    expect(form.canSave).toBe(false)
+    form.geventPort = '8072'
+    expect(form.canSave).toBe(true)
+    expect(await form.save()).toBe(true)
+    expect(api.putInstanceSettings).toHaveBeenLastCalledWith(
+      'shop',
+      'main',
+      expect.objectContaining({ http_port: 8071, gevent_port: 8072 }),
+    )
+    form.httpPort = ' '
+    expect(form.current.http_port).toBeNull()
+    expect(form.httpPortProblem).toBeNull()
+  })
+
   it('is dirty only while it differs from what is saved', async () => {
     const { form } = await loaded()
     form.reloadMode = 'off'
@@ -71,6 +98,8 @@ describe('SettingsForm', () => {
       sql_log: false,
       extra_args: ['--log-level=debug', '-u', 'sale'],
       env: { STAGE: 'dev', TOKEN: 's3cret' },
+      http_port: null,
+      gevent_port: null,
     })
     expect(form.savedNow).toBe(true)
     expect(form.dirty).toBe(false)
@@ -119,6 +148,14 @@ describe('SettingsForm', () => {
 })
 
 describe('SettingsDrawerStore', () => {
+  it('remembers a field to focus only when asked', () => {
+    const drawer = new SettingsDrawerStore()
+    drawer.show('shop', 'main', 'port')
+    expect(drawer.target).toEqual({ project: 'shop', instance: 'main', focus: 'port' })
+    drawer.show('shop', 'test')
+    expect(drawer.target).toEqual({ project: 'shop', instance: 'test' })
+  })
+
   afterEach(() => {
     document.body.innerHTML = ''
   })

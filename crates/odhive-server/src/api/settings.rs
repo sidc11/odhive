@@ -33,6 +33,16 @@ pub struct InstanceSettings {
     /// Environment variables for this instance only; they override the
     /// project's variables of the same name.
     pub env: BTreeMap<String, String>,
+    /// Pinned HTTP port (1024 or higher; never moved, the start fails while
+    /// it is taken). Left out or `null` = the first free port from 8069 at
+    /// each start.
+    #[serde(default)]
+    #[schema(example = 8070)]
+    pub http_port: Option<u16>,
+    /// Pinned gevent (live chat / bus) port. Left out or `null` = allocated
+    /// at each start.
+    #[serde(default)]
+    pub gevent_port: Option<u16>,
 }
 
 impl InstanceSettings {
@@ -43,6 +53,8 @@ impl InstanceSettings {
             sql_log: i.sql_log,
             extra_args: i.extra_args.clone(),
             env: i.env.0.clone(),
+            http_port: i.http_port,
+            gevent_port: i.gevent_port,
         }
     }
 
@@ -52,6 +64,8 @@ impl InstanceSettings {
         i.sql_log = self.sql_log;
         i.extra_args = self.extra_args;
         i.env = EnvVars(self.env);
+        i.http_port = self.http_port;
+        i.gevent_port = self.gevent_port;
     }
 }
 
@@ -108,8 +122,8 @@ pub(super) async fn get(
 }
 
 /// Replaces the settings of an instance. A running instance keeps its old
-/// settings until it is restarted. Refused while the project is being set
-/// up.
+/// settings (and ports) until it is restarted. Refused while the project is
+/// being set up, and for a port another project's instance has set.
 #[utoipa::path(operation_id = "put_instance_settings", put, path = "/projects/{name}/instances/{id}/settings", tag = "instances",
     request_body = InstanceSettings,
     params(
@@ -120,14 +134,15 @@ pub(super) async fn get(
         (status = OK, description = "Saved", body = InstanceSettingsInfo),
         (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "A setup of the project runs", body = ErrorBody),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid settings, e.g. a managed option or a bad variable name", body = ErrorBody),
+        (status = CONFLICT, description = "A setup of the project runs, or a port is set for another project's server", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid settings, e.g. a managed option, a bad variable name or a port below 1024 or used twice", body = ErrorBody),
     ))]
 pub(super) async fn put(
     State(svc): State<Service>,
     Params((name, id)): Params<(String, String)>,
     Body(req): Body<InstanceSettings>,
 ) -> ApiResult<Json<InstanceSettingsInfo>> {
+    let cfg = svc.config()?;
     let out = svc
         .edit_project(&name, |c| {
             let i = c
@@ -135,6 +150,7 @@ pub(super) async fn put(
                 .iter_mut()
                 .find(|i| i.id == id)
                 .ok_or_else(|| unknown(&name, &id))?;
+            super::projects::ensure_ports_free(&cfg, &name, &id, [req.http_port, req.gevent_port])?;
             req.apply(i);
             let i = i.clone();
             Ok(info(&c.env, &i))

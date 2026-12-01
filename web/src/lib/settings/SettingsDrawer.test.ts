@@ -64,6 +64,32 @@ describe('SettingsDrawer', () => {
     expect(within(dialog).getByRole('radio', { name: /^Only restart/ })).toBeChecked()
   })
 
+  it('edits the port by default and the gevent port behind Advanced', async () => {
+    const advanced = advancedStore()
+    const { drawer, api } = setup(instanceView('main'), advanced)
+    const dialog = await open(drawer)
+    const port = within(dialog).getByRole('textbox', { name: 'Port' })
+    expect(port).toHaveValue('')
+    expect(within(dialog).queryByRole('textbox', { name: 'Live chat port (gevent)' })).toBeNull()
+    await fireEvent.input(port, { target: { value: '99999' } })
+    expect(port).toHaveAccessibleDescription(/from 1024 to 65535/)
+    await fireEvent.input(port, { target: { value: '8070' } })
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await vi.waitFor(() =>
+      expect(api.putInstanceSettings).toHaveBeenCalledWith('shop', 'main', expect.objectContaining({ http_port: 8070, gevent_port: null })),
+    )
+    await fireEvent.click(within(dialog).getByRole('switch', { name: 'Show advanced options' }))
+    expect(within(dialog).getByRole('textbox', { name: 'Live chat port (gevent)' })).toHaveValue('')
+  })
+
+  it('opened from "Use another port", puts focus on the port', async () => {
+    const { drawer } = setup()
+    drawer.show('shop', 'main', 'port')
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    const port = await within(dialog).findByRole('textbox', { name: 'Port' })
+    await vi.waitFor(() => expect(port).toHaveFocus())
+  })
+
   it('shows the saved settings of the instance it opens on', async () => {
     const { drawer, api } = setup()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -100,6 +126,8 @@ describe('SettingsDrawer', () => {
       sql_log: true,
       extra_args: ['--dev=xml', '--log-level=debug'],
       env: { STAGE: 'dev' },
+      http_port: null,
+      gevent_port: null,
     })
     expect(projects.load).toHaveBeenCalled()
   })
