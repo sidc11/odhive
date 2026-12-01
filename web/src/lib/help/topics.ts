@@ -315,11 +315,18 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('Open the Odoo server’s **More** → **Settings**. Under **When you save a file**:'),
           list(
-            '**Reload Odoo for me** — Python changes restart Odoo, changed views and data update their module, CSS and JavaScript only refresh the browser.',
+            '**Reload Odoo for me** — Python changes restart Odoo, changed views and data update their module. CSS and JavaScript changes need no restart: refresh the Odoo page yourself (OdHive can’t reach into Odoo’s browser tab).',
             '**Only restart** — code and data changes restart Odoo without updating modules.',
             '**Do nothing** — saved files are not watched.',
           ),
           p('Only your module folders are watched, not Odoo’s own code.'),
+        ],
+      },
+      {
+        id: 'new-module',
+        heading: 'A new module',
+        blocks: [
+          p('When a new module folder appears in your module folders, OdHive asks whether to install it. **Install** restarts Odoo once with that module installed into its database; **Not now** leaves it for later (Odoo’s Apps menu, after **Update Apps List**).'),
         ],
       },
       {

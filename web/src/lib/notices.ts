@@ -1,6 +1,7 @@
 // Turns WebSocket events into toasts: crashes, port switches, auto-fix
 // progress (with Install / Not now for packages that need a yes), Smart
-// Reload problems and finished jobs. Routine events (running, reloads,
+// Reload problems, new modules (Install / Not now → restart with `-i`) and
+// finished jobs. Routine events (running, reloads,
 // output) stay quiet.
 import type { ExitInfo, Hint, Job, ManagerEvent, ServerMessage } from './api'
 import { ApiRequestError, type ApiClient } from './api/client'
@@ -165,13 +166,21 @@ export class Notifier {
       case 'reload_failed':
         push({ kind: 'warning', key: `${name}:reload`, title: `${name}: Smart Reload stopped`, body: clip(event.error) })
         break
-      case 'module_added':
+      case 'module_added': {
+        const key = `${name}:module:${event.module}`
         push({
           kind: 'info',
+          key,
           title: `${name}: new module “${event.module}”`,
-          body: 'Install it from Odoo’s Apps menu.',
+          body: 'Install it now? Odoo restarts and installs it into the database.',
+          timeout: null,
+          actions: [
+            { label: 'Install', run: () => this.install(event.project, event.instance, event.module, key) },
+            { label: 'Not now', run: () => this.toasts.dismissKey(key) },
+          ],
         })
         break
+      }
       case 'log_file':
         push({ kind: 'warning', key: `${name}:log`, title: `${name}: log file not written`, body: clip(event.error) })
         break
@@ -219,6 +228,20 @@ export class Notifier {
         this.toasts.push({ kind: 'error', key, title: `${name}: missing Python ${what}`, body: why })
         break
       }
+    }
+  }
+
+  private async install(project: string, instance: string, module: string, key: string): Promise<void> {
+    this.toasts.dismissKey(key)
+    try {
+      await this.api.installModules(project, instance, { modules: [module] })
+    } catch (error) {
+      this.toasts.push({
+        kind: 'error',
+        key,
+        title: `${project}/${instance}: installing “${module}” failed`,
+        body: error instanceof ApiRequestError ? error.message : undefined,
+      })
     }
   }
 

@@ -573,14 +573,14 @@ impl Output {
                         modules.join(",")
                     ),
                     Action::RefreshBrowser { modules } => format!(
-                        "{owner}: static files of {} changed; refresh the browser",
+                        "{owner}: static files of {} changed; refresh the Odoo page",
                         modules.join(", ")
                     ),
                 });
             }
             InstanceEvent::Manager(Notice::ModuleAdded { module }) => {
                 say(format!(
-                    "{owner}: new module {module}; install it from Apps (after Update Apps List) or with -i {module}"
+                    "{owner}: new module {module}; install it from the OdHive UI, from Apps (after Update Apps List) or with -i {module}"
                 ));
             }
         }

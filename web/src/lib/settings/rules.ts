@@ -14,12 +14,12 @@ export const RELOAD_MODES: ModeChoice<ReloadMode>[] = [
     value: 'auto',
     label: 'Reload Odoo for me',
     description:
-      'Python changes restart Odoo, changed views and data update their module (-u), CSS/JS only refresh the browser.',
+      'Python changes restart Odoo, changed views and data update their module (-u); for CSS/JS, refresh the Odoo page.',
   },
   {
     value: 'restart',
     label: 'Only restart',
-    description: 'Code and data changes restart Odoo without updating modules; CSS/JS refresh the browser.',
+    description: 'Code and data changes restart Odoo without updating modules; for CSS/JS, refresh the Odoo page.',
   },
   { value: 'off', label: 'Do nothing', description: 'Saved files are not watched.' },
 ]

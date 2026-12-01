@@ -499,6 +499,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances/{id}/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restarts an instance (or starts it, if stopped) with `-i <modules>` for
+         *     that run only, so Odoo installs those modules into its database. Used for
+         *     a module Smart Reload found new. Later restarts don't repeat it.
+         */
+        post: operations["install_modules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/logs": {
         parameters: {
             query?: never;
@@ -1842,6 +1863,14 @@ export interface components {
             count: number;
             /** @enum {string} */
             event: "finished";
+        };
+        /** @description Modules to install. */
+        InstallModules: {
+            /**
+             * @description Technical names, e.g. `["my_module"]` (not `all`). At most
+             *     [`odhive_core::modules::MAX_UPDATE_MODULES`].
+             */
+            modules: string[];
         };
         /** @description One event of one instance. */
         InstanceEvent: components["schemas"]["Event"] | components["schemas"]["Notice"];
@@ -4484,6 +4513,62 @@ export interface operations {
                 };
             };
             /** @description Nothing awaits confirmation */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    install_modules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Instance id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallModules"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceInfo"];
+                };
+            };
+            /** @description No, too many, invalid or unknown modules, or `all` */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Running elsewhere, no venv, database or ports taken */
             409: {
                 headers: {
                     [name: string]: unknown;

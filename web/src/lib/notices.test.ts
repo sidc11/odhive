@@ -99,6 +99,38 @@ describe('Notifier', () => {
     expect(toasts.items).toHaveLength(0)
   })
 
+  it('offers to install a new module: Install restarts with it, Not now drops it', async () => {
+    const { toasts, send, calls } = setup({
+      'POST /projects/shop/instances/main/install': [200, {}],
+    })
+    send({ event: 'module_added', module: 'my_mod' }, { event: 'module_added', module: 'other' })
+    const [ask, other] = toasts.items
+    expect(ask).toMatchObject({ kind: 'info', title: 'shop/main: new module “my_mod”', timeout: null })
+    expect(ask?.body).toContain('Odoo restarts')
+    expect(ask?.actions?.map((a) => a.label)).toEqual(['Install', 'Not now'])
+    // Nothing runs before a click.
+    expect(calls).toHaveLength(0)
+    await ask?.actions?.[0]?.run()
+    expect(calls).toMatchObject([
+      { method: 'POST', path: '/projects/shop/instances/main/install', body: { modules: ['my_mod'] } },
+    ])
+    expect(toasts.items.map((t) => t.title)).toEqual(['shop/main: new module “other”'])
+    await other?.actions?.[1]?.run()
+    expect(toasts.items).toHaveLength(0)
+    expect(calls).toHaveLength(1)
+  })
+
+  it('shows a refused module install', async () => {
+    const { toasts, send } = setup({
+      'POST /projects/shop/instances/main/install': [409, { error: 'running_elsewhere', message: 'runs in another service' }],
+    })
+    send({ event: 'module_added', module: 'my_mod' })
+    await toasts.items[0]?.actions?.[0]?.run()
+    expect(toasts.items).toMatchObject([
+      { kind: 'error', title: 'shop/main: installing “my_mod” failed', body: 'runs in another service' },
+    ])
+  })
+
   it('declines, and shows a failed answer', async () => {
     const { toasts, send, calls } = setup({
       'POST /projects/shop/instances/main/fix/decline': [409, { error: 'no_pending_fix', message: 'nothing awaits confirmation' }],

@@ -1526,6 +1526,87 @@
         }
       }
     },
+    "/api/v1/projects/{name}/instances/{id}/install": {
+      "post": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "Restarts an instance (or starts it, if stopped) with `-i <modules>` for\nthat run only, so Odoo installs those modules into its database. Used for\na module Smart Reload found new. Later restarts don't repeat it.",
+        "operationId": "install_modules",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Instance id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallModules"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No, too many, invalid or unknown modules, or `all`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Running elsewhere, no venv, database or ports taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances/{id}/logs": {
       "get": {
         "tags": [
@@ -5465,6 +5546,23 @@
           }
         ],
         "description": "Progress of [`install`]."
+      },
+      "InstallModules": {
+        "type": "object",
+        "description": "Modules to install.",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Technical names, e.g. `[\"my_module\"]` (not `all`). At most\n[`odhive_core::modules::MAX_UPDATE_MODULES`]."
+          }
+        },
+        "additionalProperties": false
       },
       "InstanceEvent": {
         "oneOf": [

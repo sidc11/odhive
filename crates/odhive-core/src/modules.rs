@@ -1,6 +1,6 @@
 //! The Odoo modules a project can load: subfolders with a `__manifest__.py`
 //! in its addons paths. Offered when choosing modules to update, and used to
-//! check module names before they become a `-u` argument.
+//! check module names before they become a `-u` or `-i` argument.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -55,15 +55,18 @@ pub fn list_modules(custom: &[PathBuf], source: &[PathBuf]) -> Vec<ModuleEntry> 
     out
 }
 
-/// Modules to update can't be used.
+/// Modules to update or install can't be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum UpdateError {
     /// No module given.
-    #[error("choose at least one module to update")]
+    #[error("choose at least one module")]
     Empty,
     /// More than [`MAX_UPDATE_MODULES`].
-    #[error("at most {MAX_UPDATE_MODULES} modules can be updated at once")]
+    #[error("at most {MAX_UPDATE_MODULES} modules at once")]
     TooMany,
+    /// `all` given to install: only an update takes it.
+    #[error("\"all\" only works for an update; name the modules to install")]
+    All,
     /// Not a technical module name.
     #[error(
         "{0:?} is not a module name (lowercase letters, digits and '_', up to {MAX_MODULE_LEN})"
@@ -84,6 +87,24 @@ pub fn update_args(
     modules: &[String],
     known: &[ModuleEntry],
 ) -> Result<Vec<OsString>, UpdateError> {
+    Ok(vec!["-u".into(), checked(modules, known, true)?.into()])
+}
+
+/// The `-i` arguments that install `modules` (trimmed, duplicates dropped,
+/// order kept), after checking each one is a module of `known`. Unlike an
+/// update, `all` is refused.
+///
+/// # Errors
+/// See [`UpdateError`].
+pub fn install_args(
+    modules: &[String],
+    known: &[ModuleEntry],
+) -> Result<Vec<OsString>, UpdateError> {
+    Ok(vec!["-i".into(), checked(modules, known, false)?.into()])
+}
+
+/// `modules` checked and joined with commas.
+fn checked(modules: &[String], known: &[ModuleEntry], all: bool) -> Result<String, UpdateError> {
     let mut wanted: Vec<&str> = Vec::new();
     for m in modules.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
         if !wanted.contains(&m) {
@@ -99,6 +120,9 @@ pub fn update_args(
     if let Some(bad) = wanted.iter().find(|m| !is_module_name(m)) {
         return Err(UpdateError::Invalid((*bad).to_owned()));
     }
+    if !all && wanted.contains(&"all") {
+        return Err(UpdateError::All);
+    }
     let unknown: Vec<String> = wanted
         .iter()
         .filter(|m| **m != "all" && !known.iter().any(|k| k.name == **m))
@@ -107,7 +131,7 @@ pub fn update_args(
     if !unknown.is_empty() {
         return Err(UpdateError::Unknown(unknown));
     }
-    Ok(vec!["-u".into(), wanted.join(",").into()])
+    Ok(wanted.join(","))
 }
 
 #[cfg(test)]
@@ -186,5 +210,23 @@ mod tests {
         );
         let many: Vec<String> = (0..=MAX_UPDATE_MODULES).map(|i| format!("m{i}")).collect();
         assert_eq!(update_args(&many, &k), Err(UpdateError::TooMany));
+    }
+
+    #[test]
+    fn install_builds_one_i_argument_and_refuses_all() {
+        let k = known(&["sale", "my_mod"]);
+        let args =
+            install_args(&["my_mod".into(), " sale".into(), "my_mod".into()], &k).expect("ok");
+        assert_eq!(args, vec![OsString::from("-i"), "my_mod,sale".into()]);
+        assert_eq!(install_args(&["all".into()], &k), Err(UpdateError::All));
+        assert_eq!(install_args(&[], &k), Err(UpdateError::Empty));
+        assert_eq!(
+            install_args(&["--init=base".into()], &k),
+            Err(UpdateError::Invalid("--init=base".into()))
+        );
+        assert_eq!(
+            install_args(&["gone".into()], &k),
+            Err(UpdateError::Unknown(vec!["gone".into()]))
+        );
     }
 }
