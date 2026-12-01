@@ -79,7 +79,10 @@ pub async fn run(port: u16, mode: Mode) -> anyhow::Result<ExitCode> {
     // Refuses a token file others could read: they could drive OdHive.
     let token = token::load_or_create(&paths.token_file())
         .context("could not read the OdHive API token")?;
-    let auth = odhive_server::Auth::new(token);
+    // The web UI's cookie carries this secret, never the token itself.
+    let session = token::load_or_create(&paths.session_file())
+        .context("could not read the OdHive session secret")?;
+    let auth = odhive_server::Auth::new(token, session);
 
     let listeners = bind_loopback(port, DEFAULT_PORT_ATTEMPTS)
         .await
@@ -248,20 +251,9 @@ pub async fn open(port: u16, browser: bool) -> anyhow::Result<ExitCode> {
 pub async fn quit() -> anyhow::Result<ExitCode> {
     let paths = AppPaths::discover()?;
     // A service that is starting up is waited for, then asked to quit.
-    let deadline = Instant::now() + START_WAIT;
-    let state = loop {
-        match service_lock::probe(&paths.data_dir)? {
-            None => {
-                eprintln!("OdHive is not running");
-                return Ok(ExitCode::SUCCESS);
-            }
-            Some(Some(state)) => break state,
-            Some(None) if Instant::now() >= deadline => bail!(
-                "OdHive is still starting up after {} s",
-                START_WAIT.as_secs()
-            ),
-            Some(None) => tokio::time::sleep(POLL).await,
-        }
+    let Some(state) = running(&paths).await? else {
+        eprintln!("OdHive is not running");
+        return Ok(ExitCode::SUCCESS);
     };
     let client = Client::new(state.port, &read_token(&paths)?);
     let reply = client.post("/api/v1/service/quit").await?;
@@ -281,6 +273,45 @@ pub async fn quit() -> anyhow::Result<ExitCode> {
         tokio::time::sleep(POLL).await;
     }
     eprintln!("OdHive stopped");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The state of the running service, waiting for one that is starting up;
+/// `None` when none runs.
+async fn running(paths: &AppPaths) -> anyhow::Result<Option<ServiceState>> {
+    let deadline = Instant::now() + START_WAIT;
+    loop {
+        match service_lock::probe(&paths.data_dir)? {
+            None => return Ok(None),
+            Some(Some(state)) => return Ok(Some(state)),
+            Some(None) if Instant::now() >= deadline => bail!(
+                "OdHive is still starting up after {} s",
+                START_WAIT.as_secs()
+            ),
+            Some(None) => tokio::time::sleep(POLL).await,
+        }
+    }
+}
+
+/// `odhive token rotate`: a new API token and session secret. A running
+/// service writes and uses them at once (so nothing is ever out of step);
+/// otherwise the files are replaced here and read at the next start.
+/// Either way every browser is signed out.
+pub async fn rotate_token() -> anyhow::Result<ExitCode> {
+    let paths = AppPaths::discover()?;
+    if let Some(state) = running(&paths).await? {
+        let client = Client::new(state.port, &read_token(&paths)?);
+        let reply = client.post("/api/v1/auth/rotate").await?;
+        if !reply.status.is_success() {
+            bail!("{}", reply.error_text());
+        }
+    } else {
+        token::replace(&paths.token_file()).context("could not replace the OdHive API token")?;
+        token::replace(&paths.session_file())
+            .context("could not replace the OdHive session secret")?;
+    }
+    println!("New API token written to {}", paths.token_file().display());
+    eprintln!("Every browser is signed out: run `odhive` to sign in again.");
     Ok(ExitCode::SUCCESS)
 }
 

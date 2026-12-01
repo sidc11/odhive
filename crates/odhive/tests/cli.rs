@@ -590,10 +590,22 @@ fn serve_creates_a_private_token_and_prints_a_one_time_sign_in_link() {
     let resp = http_get(port, &format!("/{path}"));
     assert!(resp.starts_with("HTTP/1.1 303"), "{resp}");
     assert!(resp.contains("\r\nlocation: /\r\n"), "{resp}");
+    // The cookie carries the session secret, never the token.
+    let session = data_dir(&env).join("session");
+    let mode = fs::metadata(&session)
+        .expect("session")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o600);
+    let secret = fs::read_to_string(&session).expect("read");
+    let secret = secret.trim_end().to_owned();
+    assert_ne!(secret, hex);
     assert!(
-        resp.contains(&format!("set-cookie: odhive_session={hex}; ")),
+        resp.contains(&format!("set-cookie: odhive_session={secret}; ")),
         "{resp}"
     );
+    assert!(!resp.contains(hex), "{resp}");
     let again = http_get(port, &format!("/{path}"));
     assert!(again.starts_with("HTTP/1.1 401"), "reused: {again}");
     let api = http_get(port, "/api/v1/health");
@@ -608,6 +620,11 @@ fn serve_creates_a_private_token_and_prints_a_one_time_sign_in_link() {
     let mut run = env.start(&["--port", "18950", "serve", "--foreground"]);
     run.wait_for("Open OdHive");
     assert_eq!(fs::read_to_string(&token).expect("read").trim_end(), hex);
+    assert_eq!(
+        fs::read_to_string(&session).expect("read").trim_end(),
+        secret,
+        "a restart keeps browsers signed in"
+    );
     kill_process(run.pid(), Signal::INT).expect("SIGINT");
     assert!(run.finish().0);
 }
@@ -787,6 +804,72 @@ fn serve_starts_the_service_without_a_browser_and_quit_stops_its_instances() {
     assert!(env.run(&["quit"]).status.success());
     eventually("the service exits", || !alive(pid));
     eventually("port 18960 free", || port_free(18_960));
+}
+
+/// Status line of `GET /api/v1/health` on the service at `port` with
+/// `Authorization: Bearer <token>`.
+fn health_status(port: u16, token: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+    write!(
+        stream,
+        "GET /api/v1/health HTTP/1.1\r\nHost: localhost:{port}\r\n\
+         Authorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    )
+    .expect("send");
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).expect("reply");
+    reply.lines().next().unwrap_or_default().to_owned()
+}
+
+fn read_secret(env: &Env, name: &str) -> String {
+    let path = data_dir(env).join(name);
+    let mode = fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "{name}");
+    fs::read_to_string(path).expect("read").trim().to_owned()
+}
+
+#[test]
+fn token_rotate_replaces_the_token_and_session_secret() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    // No service: the files are replaced in place.
+    let out = env.run(&["token", "rotate"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("signed out"), "{err}");
+    let (token, session) = (read_secret(&env, "token"), read_secret(&env, "session"));
+    assert_eq!(token.len(), 64);
+    assert_ne!(token, session);
+
+    // A running service picks them up and replaces them at once.
+    let out = env.run(&["--port", "18956", "serve"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let (pid, port) = service_state(&env).expect("state");
+    assert_eq!(read_secret(&env, "token"), token, "kept at start");
+    assert!(health_status(port, &token).contains("200"));
+
+    assert!(env.run(&["token", "rotate"]).status.success());
+    let new_token = read_secret(&env, "token");
+    assert_ne!(new_token, token);
+    assert_ne!(read_secret(&env, "session"), session);
+    assert!(
+        health_status(port, &token).contains("401"),
+        "old token refused"
+    );
+    assert!(health_status(port, &new_token).contains("200"));
+    // The CLI reads the new token from the file.
+    let out = env.run(&["--no-browser"]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("/login?t="), "{err}");
+
+    assert!(env.run(&["quit"]).status.success());
+    eventually("the service exits", || !alive(pid));
 }
 
 #[test]

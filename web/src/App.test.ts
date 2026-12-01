@@ -190,6 +190,7 @@ describe('App shell', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     const menu = screen.getByRole('menu', { name: 'Help' })
     expect(within(menu).getByRole('menuitem', { name: 'Report a problem' })).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toHaveAttribute('title', expect.stringContaining('every browser tab'))
     await fireEvent.click(within(menu).getByRole('menuitem', { name: 'Troubleshooting' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Troubleshooting' })).toBeInTheDocument()
     expect(router.path).toBe('/help/troubleshooting')

@@ -22,7 +22,7 @@ use odhive_core::pidfile::RunDir;
 use odhive_core::project::{Instance, ProjectConfig};
 use odhive_core::python::{DiscoverOptions, find_executable};
 use odhive_core::sources::CloneOptions;
-use odhive_core::token::Token;
+use odhive_core::token::{self, Token};
 use odhive_core::workspace::bootstrap;
 use odhive_server::{AppConfig, Auth, Service, ServiceOptions, app};
 use serde_json::Value;
@@ -165,11 +165,18 @@ impl Env {
             stop_timeout: Duration::from_secs(5),
             ..manager
         });
-        let cookie = format!("{}={}", odhive_server::auth::SESSION_COOKIE, token.to_hex());
+        // The session secret is written where the service keeps it, as the
+        // `odhive` binary does at start.
+        let session = token::load_or_create(&self.paths.session_file()).expect("session");
+        let cookie = format!(
+            "{}={}",
+            odhive_server::auth::SESSION_COOKIE,
+            session.to_hex()
+        );
         let bearer = format!("Bearer {}", token.to_hex());
         let service = Service::with_options(
             self.paths.clone(),
-            Auth::with_code_ttl(token, ttl),
+            Auth::with_code_ttl(token, session, ttl),
             boot.workspace,
             manager,
             opts,

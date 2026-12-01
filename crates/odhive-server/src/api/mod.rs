@@ -65,6 +65,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(health))
         .routes(routes!(quit))
         .routes(routes!(crate::auth::create_code))
+        .routes(routes!(crate::auth::sign_out))
+        .routes(routes!(crate::auth::rotate))
         .routes(routes!(sources::list, sources::add))
         .routes(routes!(sources::clone))
         .routes(routes!(sources::remove))

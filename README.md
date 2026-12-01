@@ -129,6 +129,7 @@ odhive quit             # stop the service and the Odoo servers it runs
 odhive service install  # start it at login (systemd user unit)
 odhive service uninstall                 # stop it and its servers, remove it
 odhive service uninstall --keep-running  # no longer at login, keep it running
+odhive token rotate     # new API token, every browser signed out
 ```
 
 With `odhive service install`, systemd owns the service: it starts at login,
@@ -189,7 +190,10 @@ to be reachable by you alone:
 - **Local only.** The service listens on `127.0.0.1` only and refuses to run
   as root.
 - **Signed in.** A 256-bit token in a file only you can read (`0600`) becomes
-  a one-time sign-in link, then an `HttpOnly`, `SameSite=Strict` cookie.
+  a one-time sign-in link, then an `HttpOnly`, `SameSite=Strict` cookie. The
+  cookie holds a separate session secret, never the token; **Sign out** (Help
+  menu) and `odhive token rotate` replace it, so every older cookie stops
+  working.
 - **No other websites.** Requests whose `Host` isn't `localhost`,
   `127.0.0.1` or `[::1]` (DNS rebinding) or whose `Origin` doesn't match
   (CSRF) are refused, WebSocket upgrades included; no CORS. A strict Content

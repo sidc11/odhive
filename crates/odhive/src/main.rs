@@ -13,7 +13,7 @@ use clap::Parser;
 use odhive_core::platform::{effective_uid, ensure_not_root};
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{Cli, Command, ServiceCommand};
+use crate::cli::{Cli, Command, ServiceCommand, TokenCommand};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<ExitCode> {
@@ -43,6 +43,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         }
         Some(Command::Serve(_)) => service::start(cli.port).await,
         Some(Command::Quit) => service::quit().await,
+        Some(Command::Token(TokenCommand::Rotate)) => service::rotate_token().await,
         Some(Command::Service(ServiceCommand::Install)) => autostart::install(cli.port).await,
         Some(Command::Service(ServiceCommand::Uninstall(args))) => {
             autostart::uninstall(args.keep_running).await
@@ -86,6 +87,8 @@ mod tests {
         assert_eq!(cli.port, 7070);
         assert!(Cli::try_parse_from(["odhive", "serve", "--detached"]).is_err());
         assert!(Cli::try_parse_from(["odhive", "quit"]).is_ok());
+        assert!(Cli::try_parse_from(["odhive", "token", "rotate"]).is_ok());
+        assert!(Cli::try_parse_from(["odhive", "token"]).is_err());
         let cli =
             Cli::try_parse_from(["odhive", "--port", "7070", "service", "install"]).expect("parse");
         assert!(matches!(

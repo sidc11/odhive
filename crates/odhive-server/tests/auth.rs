@@ -2,6 +2,7 @@
 //! cookie or the bearer token; `/login` trades a one-time code for the
 //! cookie.
 
+use std::os::unix::fs::PermissionsExt;
 use std::time::Duration;
 
 use axum::body::Body;
@@ -275,4 +276,151 @@ async fn websocket_without_the_cookie_is_refused() {
         .expect("open")
         .expect("message");
     assert!(hello.to_text().expect("text").contains("hello"));
+}
+
+/// Status of `GET /api/v1/health` with these headers.
+async fn health(api: &Api, extra: &[(header::HeaderName, &str)]) -> StatusCode {
+    api.send(request(Method::GET, "/api/v1/health", extra))
+        .await
+        .status()
+}
+
+/// The cookie `Set-Cookie` sets, or `None` when the response sets none.
+fn set_cookie(resp: &Response) -> Option<String> {
+    resp.headers()
+        .get(header::SET_COOKIE)
+        .map(|v| v.to_str().expect("ascii").to_owned())
+}
+
+#[tokio::test]
+async fn signing_out_refuses_every_old_cookie() {
+    let env = Env::new();
+    let api = env.app();
+    let session_file = env.paths.session_file();
+    let old_secret = std::fs::read_to_string(&session_file).expect("session file");
+    // The cookie carries the session secret, never the token.
+    assert_eq!(
+        api.cookie,
+        format!("{SESSION_COOKIE}={}", old_secret.trim())
+    );
+    let token = api.bearer.strip_prefix("Bearer ").expect("bearer");
+    assert!(!api.cookie.contains(token));
+    assert_eq!(
+        health(&api, &[(header::COOKIE, &api.cookie)]).await,
+        StatusCode::OK
+    );
+
+    let resp = api
+        .send(request(
+            Method::POST,
+            "/api/v1/auth/sign-out",
+            &[(header::COOKIE, &api.cookie)],
+        ))
+        .await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    let cleared = set_cookie(&resp).expect("cookie removed");
+    assert!(
+        cleared.starts_with(&format!("{SESSION_COOKIE}=;")),
+        "{cleared}"
+    );
+    assert!(cleared.contains("Max-Age=0"), "{cleared}");
+
+    // The old cookie is refused from now on, everywhere; the bearer stays.
+    assert_eq!(
+        health(&api, &[(header::COOKIE, &api.cookie)]).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        health(&api, &[(header::AUTHORIZATION, &api.bearer)]).await,
+        StatusCode::OK
+    );
+    let new_secret = std::fs::read_to_string(&session_file).expect("session file");
+    assert_ne!(new_secret, old_secret);
+    assert_eq!(
+        std::fs::metadata(&session_file)
+            .expect("meta")
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+
+    // Signing in again (a code from the token holder) gives a cookie with
+    // the new secret.
+    let (status, code) = split(
+        api.send(request(
+            Method::POST,
+            "/api/v1/auth/codes",
+            &[(header::AUTHORIZATION, &api.bearer)],
+        ))
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{code}");
+    let resp = login(&api, code["path"].as_str().expect("path"), None).await;
+    let fresh = set_cookie(&resp).expect("cookie");
+    let pair = fresh.split(';').next().expect("pair").to_owned();
+    assert_eq!(pair, format!("{SESSION_COOKIE}={}", new_secret.trim()));
+    assert_eq!(
+        health(&api, &[(header::COOKIE, &pair)]).await,
+        StatusCode::OK
+    );
+
+    // Signing out needs a signed-in caller and X-OdHive like any mutation.
+    let resp = api
+        .send(request(Method::POST, "/api/v1/auth/sign-out", &[]))
+        .await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn rotating_the_token_refuses_the_old_token_and_cookie() {
+    let env = Env::new();
+    let api = env.app();
+    let old_bearer = api.bearer.clone();
+    let code = new_code(&api).await;
+
+    let resp = api
+        .send(request(
+            Method::POST,
+            "/api/v1/auth/rotate",
+            &[(header::AUTHORIZATION, &old_bearer)],
+        ))
+        .await;
+    assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+    assert!(
+        set_cookie(&resp)
+            .expect("cookie removed")
+            .contains("Max-Age=0")
+    );
+
+    for refused in [
+        (header::AUTHORIZATION, old_bearer.as_str()),
+        (header::COOKIE, api.cookie.as_str()),
+    ] {
+        assert_eq!(
+            health(&api, std::slice::from_ref(&refused)).await,
+            StatusCode::UNAUTHORIZED,
+            "{refused:?}"
+        );
+    }
+    // Codes issued to the old token holder are gone too.
+    let resp = login(&api, code["path"].as_str().expect("path"), None).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // The new token is in the 0600 file, where clients read it.
+    let file = env.paths.token_file();
+    let token = odhive_core::token::load(&file)
+        .expect("load")
+        .expect("token");
+    let bearer = format!("Bearer {}", token.to_hex());
+    assert_ne!(bearer, old_bearer);
+    assert_eq!(
+        health(&api, &[(header::AUTHORIZATION, &bearer)]).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        std::fs::metadata(&file).expect("meta").permissions().mode() & 0o777,
+        0o600
+    );
 }
