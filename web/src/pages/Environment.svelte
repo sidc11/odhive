@@ -47,7 +47,7 @@
 
 <div class="flex flex-wrap items-start gap-3">
   <div class="min-w-0 flex-1">
-    <h1 class="text-2xl font-semibold">This machine</h1>
+    <h1 class="text-2xl font-semibold tracking-tight">This machine</h1>
     <p class="mt-1 text-sm text-fg-muted">Whether this computer has what Odoo needs: PostgreSQL, Python and a few tools.</p>
   </div>
   <button

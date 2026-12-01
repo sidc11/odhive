@@ -66,7 +66,7 @@
   ]
 </script>
 
-<header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface-raised px-2 md:px-4">
+<header class="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface/90 px-2 backdrop-blur md:px-6">
   <button
     bind:this={menuButton}
     type="button"
@@ -87,7 +87,7 @@
         {#if index > 0}
           <li aria-hidden="true" class="text-fg-muted">/</li>
         {/if}
-        <li class="min-w-0 truncate {index === trail.length - 1 ? 'font-semibold' : 'text-fg-muted'}">
+        <li class="min-w-0 truncate {index === trail.length - 1 ? 'font-medium' : 'text-fg-muted'}">
           {#if crumb.href}
             <a href={crumb.href} class="hover:text-fg hover:underline" onclick={router.link}>{crumb.label}</a>
           {:else}

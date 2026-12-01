@@ -71,7 +71,7 @@
   >
     <header class="flex items-start gap-2 border-b border-line p-4">
       <div class="min-w-0 flex-1">
-        <h2 id="{id}-title" class="text-lg font-semibold">{title}</h2>
+        <h2 id="{id}-title" class="text-lg font-semibold tracking-tight">{title}</h2>
         {#if subtitle}<p id="{id}-subtitle" class="truncate text-sm text-fg-muted">{subtitle}</p>{/if}
       </div>
       <button type="button" class={button} aria-label="Close dialog" onclick={onclose}>

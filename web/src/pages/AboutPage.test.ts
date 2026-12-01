@@ -73,6 +73,7 @@ describe('AboutPage', () => {
     render(AboutPage, { api: healthy() })
     const web = screen.getByRole('list', { name: 'Web parts' })
     expect(within(web).getByRole('link', { name: /^Svelte/ })).toBeInTheDocument()
-    expect(within(web).getByText('OFL-1.1')).toBeInTheDocument()
+    expect(within(web).getAllByText('OFL-1.1')).toHaveLength(2)
+    expect(within(web).getByRole('link', { name: /^Inter typeface/ })).toBeInTheDocument()
   })
 })

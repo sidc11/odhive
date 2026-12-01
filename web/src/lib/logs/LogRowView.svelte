@@ -74,7 +74,7 @@
   } as const
 
   // Buttons stay out of selected text (so copying lines copies the log).
-  const TOOL = 'rounded border border-line px-1 text-fg-muted select-none hover:bg-surface-sunken hover:text-fg'
+  const TOOL = 'rounded-md border border-line px-1 text-fg-muted select-none hover:bg-surface-sunken hover:text-fg'
 </script>
 
 <!-- One line of markup per row on purpose: whitespace at block edges is trimmed, so separators live inside the spans. -->

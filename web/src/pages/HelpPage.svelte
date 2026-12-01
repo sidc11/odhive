@@ -36,13 +36,13 @@
     void tick().then(() => document.getElementById(hash)?.scrollIntoView())
   })
 
-  const card = 'block rounded-lg border border-line bg-surface-raised p-4 hover:border-accent hover:bg-surface-sunken'
+  const card = 'block rounded-lg border border-line bg-surface-raised p-5 hover:border-accent hover:bg-surface-sunken'
   const navItem =
     'block rounded-md px-2 py-1.5 text-sm text-fg-muted hover:bg-surface-sunken hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-fg'
 </script>
 
 {#if topic === null}
-  <h1 class="text-2xl font-semibold">Help</h1>
+  <h1 class="text-2xl font-semibold tracking-tight">Help</h1>
   <p class="mt-1 max-w-prose text-sm text-fg-muted">
     How to run Odoo with OdHive, and what to do when something goes wrong. This help comes with the app, so it works offline.
   </p>
@@ -50,7 +50,7 @@
   {#each HELP_GROUPS as group (group)}
     {@const topics = HELP_TOPICS.filter((entry) => entry.group === group)}
     <section aria-labelledby="help-group-{group.replace(/\W+/g, '-')}" class="mt-6">
-      <h2 id="help-group-{group.replace(/\W+/g, '-')}" class="mb-2 text-sm font-semibold tracking-wide text-fg-muted uppercase">
+      <h2 id="help-group-{group.replace(/\W+/g, '-')}" class="mb-2 text-sm font-medium text-fg-muted">
         {group}
       </h2>
       <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -67,7 +67,7 @@
   {/each}
 
   <section aria-labelledby="help-links" class="mt-6">
-    <h2 id="help-links" class="mb-2 text-sm font-semibold tracking-wide text-fg-muted uppercase">Online</h2>
+    <h2 id="help-links" class="mb-2 text-sm font-medium text-fg-muted">Online</h2>
     <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {#each links as link (link.href)}
         <li>
@@ -107,12 +107,12 @@
       <a href={routeHref({ name: 'help', topic: null })} class="text-sm text-fg-muted hover:text-fg hover:underline lg:hidden" onclick={router.link}
         >← All help</a
       >
-      <h1 id="help-title" class="text-2xl font-semibold">{topic.title}</h1>
+      <h1 id="help-title" class="text-2xl font-semibold tracking-tight">{topic.title}</h1>
       <p class="mt-1 text-sm text-fg-muted">{topic.summary}</p>
 
       {#if topic.sections.length > 3}
         <nav aria-label="On this page" class="mt-4 rounded-lg border border-line bg-surface-raised p-3">
-          <p class="mb-1 text-xs font-semibold tracking-wide text-fg-muted uppercase">On this page</p>
+          <p class="mb-1 text-xs font-medium text-fg-muted">On this page</p>
           <ul class="flex flex-col gap-0.5 text-sm">
             {#each topic.sections as section (section.id)}
               <li><a href="#{section.id}" class="text-link hover:underline">{section.heading}</a></li>
@@ -123,7 +123,7 @@
 
       {#each topic.sections as section (section.id)}
         <section id={section.id} aria-labelledby="{section.id}-heading" class="mt-6 scroll-mt-20">
-          <h2 id="{section.id}-heading" class="text-lg font-semibold">{section.heading}</h2>
+          <h2 id="{section.id}-heading" class="text-lg font-semibold tracking-tight">{section.heading}</h2>
           <div class="mt-2 flex flex-col gap-3 text-sm leading-relaxed">
             <HelpBlocks blocks={section.blocks} />
           </div>

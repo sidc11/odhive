@@ -30,6 +30,7 @@ export const CRATES: ThirdParty[] = crateList.map((entry) => ({
 export const WEB_PARTS: ThirdParty[] = [
   { name: 'Svelte', license: 'MIT', url: 'https://github.com/sveltejs/svelte' },
   { name: 'Tailwind CSS', license: 'MIT', url: 'https://github.com/tailwindlabs/tailwindcss' },
+  { name: 'Inter typeface (text)', license: 'OFL-1.1', url: 'https://github.com/rsms/inter' },
   { name: 'Outfit typeface (logo lettering)', license: 'OFL-1.1', url: 'https://github.com/Outfitio/Outfit-Fonts' },
 ]
 

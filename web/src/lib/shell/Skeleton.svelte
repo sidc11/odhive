@@ -19,7 +19,7 @@
     class?: string
   } = $props()
 
-  const bar = 'rounded bg-surface-sunken motion-safe:animate-pulse'
+  const bar = 'rounded-md bg-surface-sunken motion-safe:animate-pulse'
   // Varied widths read as text rather than as a striped box.
   const widths = ['w-3/4', 'w-1/2', 'w-2/3', 'w-5/12']
 </script>
@@ -29,7 +29,7 @@
   {#if shape === 'cards'}
     <div class="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3" aria-hidden="true">
       {#each { length: count }, i (i)}
-        <div class="flex flex-col gap-3 rounded-lg border border-line bg-surface-raised p-4">
+        <div class="flex flex-col gap-3 rounded-lg border border-line bg-surface-raised p-5">
           <div class="h-5 w-1/3 {bar}"></div>
           <div class="h-4 w-1/4 {bar}"></div>
           <div class="mt-2 h-4 w-1/2 {bar}"></div>

@@ -17,7 +17,7 @@
     'inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken'
 </script>
 
-<h1 class="truncate text-2xl font-semibold">{name}</h1>
+<h1 class="truncate text-2xl font-semibold tracking-tight">{name}</h1>
 
 {#if project}
   {#if project.error}
@@ -27,8 +27,8 @@
     {project.odoo_version ? `Odoo ${project.odoo_version}` : 'Odoo version unknown'}{project.enterprise ? ' Enterprise' : ''}
   </p>
 
-  <section aria-labelledby="odoo-heading" class="mt-4 rounded-lg border border-line bg-surface-raised p-4">
-    <h2 id="odoo-heading" class={several ? 'mb-3 text-lg font-semibold' : 'sr-only'} title="Instances">
+  <section aria-labelledby="odoo-heading" class="mt-4 rounded-lg border border-line bg-surface-raised p-5">
+    <h2 id="odoo-heading" class={several ? 'mb-3 text-lg font-semibold tracking-tight' : 'sr-only'} title="Instances">
       {several ? 'Odoo servers' : 'Odoo'}
     </h2>
     {#if project.instances.length === 0}

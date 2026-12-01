@@ -213,7 +213,7 @@
   }
 
   const toggleClass = (on: boolean): string =>
-    `inline-flex min-h-8 min-w-8 items-center justify-center rounded px-1.5 font-mono text-xs ${
+    `inline-flex min-h-8 min-w-8 items-center justify-center rounded-md px-1.5 font-mono text-xs ${
       on ? 'bg-accent text-accent-fg' : 'text-fg-muted hover:bg-surface-sunken'
     }`
 </script>
@@ -221,7 +221,7 @@
 <div class="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="log-toolbar">
   <div class="flex min-w-0 flex-[2] basis-64 items-center gap-1" role="search">
     <div
-      class={`flex min-w-0 flex-1 items-center rounded border bg-surface-raised has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-focus ${error ? 'border-level-error' : 'border-line'}`}
+      class={`flex min-w-0 flex-1 items-center rounded-md border bg-surface-raised has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-focus ${error ? 'border-level-error' : 'border-line'}`}
     >
       <input
         bind:this={searchInput}
@@ -261,7 +261,7 @@
     >
     <button
       type="button"
-      class="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-fg-muted hover:bg-surface-sunken disabled:opacity-50"
+      class="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken disabled:opacity-50"
       aria-label="Previous match"
       title="Previous match (Shift+Enter)"
       disabled={matches === 0}
@@ -269,7 +269,7 @@
     >
     <button
       type="button"
-      class="inline-flex min-h-8 min-w-8 items-center justify-center rounded text-fg-muted hover:bg-surface-sunken disabled:opacity-50"
+      class="inline-flex min-h-8 min-w-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken disabled:opacity-50"
       aria-label="Next match"
       title="Next match (Enter)"
       disabled={matches === 0}
@@ -279,7 +279,7 @@
   <div class="flex items-center gap-1">
     <button
       type="button"
-      class={`inline-flex min-h-8 items-center rounded border px-2 text-xs ${
+      class={`inline-flex min-h-8 items-center rounded-md border px-2 text-xs ${
         errorsOnly ? 'border-transparent bg-accent text-accent-fg' : 'border-line text-fg-muted hover:bg-surface-sunken hover:text-fg'
       }`}
       aria-pressed={errorsOnly}
@@ -288,7 +288,7 @@
     >
     <button
       type="button"
-      class="inline-flex min-h-8 items-center gap-1 rounded border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg"
+      class="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg"
       aria-expanded={filterOpen}
       aria-controls={filterId}
       title="Levels, sources, loggers, match case and regular expressions"
@@ -303,7 +303,7 @@
   <div class="flex items-center gap-1" role="group" aria-label="Copy and export">
     <button
       type="button"
-      class="inline-flex min-h-8 items-center rounded border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
+      class="inline-flex min-h-8 items-center rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
       title="Copy the entries on screen as log text"
       aria-live="polite"
       onmousedown={keepSelection}
@@ -312,7 +312,7 @@
     >
     <button
       type="button"
-      class="inline-flex min-h-8 items-center rounded border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
+      class="inline-flex min-h-8 items-center rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
       title="Copy the whole entries the selection touches as log text (tracebacks included)"
       aria-live="polite"
       onmousedown={keepSelection}
@@ -325,7 +325,7 @@
         <button
           bind:this={exportButton}
           type="button"
-          class="inline-flex min-h-8 items-center gap-1 rounded border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
+          class="inline-flex min-h-8 items-center gap-1 rounded-md border border-line px-2 text-xs text-fg-muted hover:bg-surface-sunken hover:text-fg disabled:opacity-50"
           title="Download the entries the filters show"
           aria-expanded={exportOpen}
           aria-controls={exportId}
@@ -348,7 +348,7 @@
             {#each EXPORT_FORMATS as format (format)}
               <button
                 type="button"
-                class="flex min-h-8 flex-col items-start rounded px-2 py-1 text-left hover:bg-surface-sunken"
+                class="flex min-h-8 flex-col items-start rounded-md px-2 py-1 text-left hover:bg-surface-sunken"
                 onclick={() => runExport(format)}
                 ><span class="font-mono text-fg">Download .{format}</span><span class="text-fg-muted"
                   >{EXPORT_TITLES[format]}</span
@@ -401,7 +401,7 @@
       <input
         bind:value={loggers}
         type="text"
-        class="min-h-8 w-full min-w-0 rounded border border-line bg-surface-raised px-2 font-mono text-xs"
+        class="min-h-8 w-full min-w-0 rounded-md border border-line bg-surface-raised px-2 font-mono text-xs"
         placeholder="odoo.addons.sale, -werkzeug"
         autocomplete="off"
         spellcheck="false"

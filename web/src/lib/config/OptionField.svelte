@@ -73,7 +73,7 @@
       <span class="font-mono text-xs text-fg-muted">{option.flags.join(', ')}</span>
     {/if}
     {#if form.isSet(option) && !secret}
-      <span class="rounded bg-accent-soft px-1.5 text-xs">set</span>
+      <span class="rounded-md bg-accent-soft px-1.5 text-xs">set</span>
     {/if}
   </div>
 

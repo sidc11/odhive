@@ -97,7 +97,7 @@
   }
 
   const item =
-    'flex min-h-9 w-full items-center rounded px-3 text-left text-sm hover:bg-surface-sunken focus:bg-surface-sunken focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
+    'flex min-h-9 w-full items-center rounded-md px-3 text-left text-sm hover:bg-surface-sunken focus:bg-surface-sunken focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50'
 </script>
 
 <svelte:window onclick={onwindowclick} />

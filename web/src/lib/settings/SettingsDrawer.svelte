@@ -153,7 +153,7 @@
     >
       <header class="flex items-start gap-2 border-b border-line p-4">
         <div class="min-w-0 flex-1">
-          <h2 id="settings-title" class="text-lg font-semibold">Settings</h2>
+          <h2 id="settings-title" class="text-lg font-semibold tracking-tight">Settings</h2>
           <p id="settings-subtitle" class="truncate text-sm text-fg-muted">{target.project} / {target.instance}</p>
         </div>
         <button type="button" class="{button} px-2" aria-label="Close" onclick={requestClose}>

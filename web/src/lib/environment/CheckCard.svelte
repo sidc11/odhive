@@ -32,13 +32,13 @@
 </script>
 
 <article
-  class="flex flex-col gap-3 rounded-lg border border-line bg-surface-raised p-4"
+  class="flex flex-col gap-3 rounded-lg border border-line bg-surface-raised p-5"
   aria-labelledby={headingId}
   data-status={check.status}
 >
   <header class="flex flex-wrap items-start gap-x-3 gap-y-1">
     <div class="min-w-0 flex-1">
-      <h2 id={headingId} class="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold">
+      <h2 id={headingId} class="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold tracking-tight">
         <span>{CHECK_LABELS[check.id]}</span>
         {#if check.version}
           <span class="text-sm font-normal text-fg-muted tabular-nums">{check.version}</span>
@@ -72,7 +72,7 @@
           {#each check.fix.commands as command, i (i)}
             <li class="flex items-stretch gap-2">
               <code
-                class="min-w-0 flex-1 rounded border border-line bg-surface-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap"
+                class="min-w-0 flex-1 rounded-md border border-line bg-surface-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap"
                 >{command}</code
               >
               <button

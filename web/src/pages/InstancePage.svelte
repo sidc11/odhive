@@ -19,7 +19,7 @@
 <!-- The page fills the viewport below the top bar; the log takes the rest. -->
 <div class="flex h-[calc(100dvh-7rem)] min-h-96 flex-col md:h-[calc(100dvh-8.5rem)]">
   <div class="flex flex-wrap items-center gap-3">
-    <h1 class="min-w-48 flex-1 truncate text-2xl font-semibold" title="Instance {instance}">{title}</h1>
+    <h1 class="min-w-48 flex-1 truncate text-2xl font-semibold tracking-tight" title="Instance {instance}">{title}</h1>
     {#if view}
       <a
         href={routeHref({ name: 'logs', panes: [{ project, instance }] })}

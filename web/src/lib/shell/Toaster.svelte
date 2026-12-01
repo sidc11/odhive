@@ -62,7 +62,7 @@
             {#if toast.details}
               <details class="mt-1 text-sm">
                 <summary class="cursor-pointer text-fg-muted hover:text-fg">Details</summary>
-                <pre class="mt-1 max-h-40 overflow-auto rounded bg-surface-sunken p-2 font-mono text-xs break-words whitespace-pre-wrap">{toast.details}</pre>
+                <pre class="mt-1 max-h-40 overflow-auto rounded-md bg-surface-sunken p-2 font-mono text-xs break-words whitespace-pre-wrap">{toast.details}</pre>
               </details>
             {/if}
           </div>

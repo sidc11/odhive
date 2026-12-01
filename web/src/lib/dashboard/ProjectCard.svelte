@@ -28,9 +28,9 @@
   const several = $derived(project.instances.length > 1)
 </script>
 
-<article class="flex w-full flex-col gap-4 rounded-lg border border-line bg-surface-raised p-4" aria-labelledby={headingId}>
+<article class="flex w-full flex-col gap-4 rounded-lg border border-line bg-surface-raised p-5" aria-labelledby={headingId}>
   <header class="min-w-0">
-    <h3 id={headingId} class="truncate text-lg font-semibold">
+    <h3 id={headingId} class="truncate text-lg font-semibold tracking-tight">
       <a href={routeHref({ name: 'project', project: project.name })} class="hover:underline" onclick={router.link}>{project.name}</a>
     </h3>
     <p class="truncate text-sm text-fg-muted">

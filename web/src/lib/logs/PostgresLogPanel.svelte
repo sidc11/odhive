@@ -70,7 +70,7 @@
 
   const small =
     'inline-flex min-h-8 items-center justify-center rounded-md border border-line px-2 text-xs font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const field = 'min-h-8 w-full min-w-0 rounded border border-line bg-surface-raised px-2 font-mono text-xs'
+  const field = 'min-h-8 w-full min-w-0 rounded-md border border-line bg-surface-raised px-2 font-mono text-xs'
 </script>
 
 <div class="flex flex-col gap-2">

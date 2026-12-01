@@ -23,7 +23,7 @@
                 {#if comboIndex > 0}<span class="text-xs text-fg-muted">or</span>{/if}
                 <span class="inline-flex gap-0.5">
                   {#each combo as key, keyIndex (keyIndex)}
-                    <kbd class="rounded border border-line bg-surface-sunken px-1.5 py-0.5 font-sans text-xs">{key}</kbd>
+                    <kbd class="rounded-md border border-line bg-surface-sunken px-1.5 py-0.5 font-sans text-xs">{key}</kbd>
                   {/each}
                 </span>
               {/each}
