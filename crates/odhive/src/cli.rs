@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
+use odhive_core::db::BackupFormat;
 use odhive_core::launch::Target;
 use odhive_core::ports::DEFAULT_UI_PORT;
 use odhive_core::version::OdooVersion;
@@ -44,6 +45,14 @@ pub enum Command {
     Status(StatusArgs),
     /// Show an instance's log.
     Logs(LogsArgs),
+    /// Restart an instance with `-u <modules>` once and show its output.
+    Update(UpdateArgs),
+    /// Back up, restore, copy, delete and snapshot a project's databases.
+    #[command(subcommand)]
+    Db(DbCommand),
+    /// Save a project's debug bundle (settings, logs, environment; secrets
+    /// masked) as a zip.
+    DebugBundle(DebugBundleArgs),
     /// Start the background service that serves the web UI and API.
     Serve(ServeArgs),
     /// Stop the background service and the instances it runs.
@@ -195,4 +204,196 @@ pub struct LogsArgs {
     /// Number of lines to show first.
     #[arg(short = 'n', long, default_value_t = 50)]
     pub lines: usize,
+}
+
+#[derive(Debug, Args)]
+pub struct UpdateArgs {
+    /// `<project>#<instance>`, or `<project>` when it has one instance.
+    #[arg(value_name = "PROJECT[#INSTANCE]")]
+    pub target: Target,
+    /// Technical module names; `all` updates every installed module.
+    #[arg(required = true, value_name = "MODULE")]
+    pub modules: Vec<String>,
+    /// Do not print instance output (it is still written to the log file).
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DbCommand {
+    /// List the databases the project's Odoo offers.
+    List(ProjectArg),
+    /// Back up a database into the project's `backups/` folder.
+    Backup(DbBackupArgs),
+    /// Restore a dump (Odoo backup zip, `pg_dump` file or SQL script) as a
+    /// new database. Restore only dumps you trust.
+    Restore(DbRestoreArgs),
+    /// Copy a database with its filestore.
+    Duplicate(DbDuplicateArgs),
+    /// Delete a database and its filestore.
+    Delete(DbDeleteArgs),
+    /// Take, list, restore and delete instant restore points.
+    #[command(subcommand)]
+    Snapshot(SnapshotCommand),
+}
+
+#[derive(Debug, Args)]
+pub struct ProjectArg {
+    /// Project name.
+    pub project: String,
+}
+
+#[derive(Debug, Args)]
+pub struct DbArg {
+    /// Project name.
+    pub project: String,
+    /// Database name.
+    pub database: String,
+}
+
+#[derive(Debug, Args)]
+pub struct StopInstancesArg {
+    /// Stop the project's instances running on the database first (and
+    /// start them again afterwards).
+    #[arg(long)]
+    pub stop_instances: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DbBackupArgs {
+    #[command(flatten)]
+    pub db: DbArg,
+    /// `zip`: Odoo's backup with the filestore; `dump`: a `pg_dump` archive only.
+    #[arg(long, value_enum, default_value_t = BackupFormatArg::Zip)]
+    pub format: BackupFormatArg,
+}
+
+/// [`BackupFormat`] on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum BackupFormatArg {
+    Zip,
+    Dump,
+}
+
+impl From<BackupFormatArg> for BackupFormat {
+    fn from(f: BackupFormatArg) -> Self {
+        match f {
+            BackupFormatArg::Zip => Self::Zip,
+            BackupFormatArg::Dump => Self::Dump,
+        }
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct DbRestoreArgs {
+    /// Project name.
+    pub project: String,
+    /// The dump file.
+    pub file: PathBuf,
+    /// Name of the new database.
+    #[arg(long, value_name = "DATABASE")]
+    pub name: String,
+    /// Keep the database as it was: no neutralization (mail servers and
+    /// crons stay on).
+    #[arg(long)]
+    pub no_neutralize: bool,
+    /// Keep the database UUID (a moved database, not a copy).
+    #[arg(long)]
+    pub keep_uuid: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DbDuplicateArgs {
+    #[command(flatten)]
+    pub db: DbArg,
+    /// Name of the copy.
+    pub name: String,
+    /// Neutralize the copy (mail servers off, crons off, …).
+    #[arg(long)]
+    pub neutralize: bool,
+    #[command(flatten)]
+    pub stop: StopInstancesArg,
+}
+
+#[derive(Debug, Args)]
+pub struct DbDeleteArgs {
+    #[command(flatten)]
+    pub db: DbArg,
+    /// Delete without asking to type the name.
+    #[arg(short, long)]
+    pub yes: bool,
+    /// Take a snapshot first, to undo the delete with.
+    #[arg(long)]
+    pub snapshot: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SnapshotCommand {
+    /// Take a snapshot of a database.
+    Create(SnapshotCreateArgs),
+    /// List a project's snapshots.
+    List(ProjectArg),
+    /// Put a database back as it was when the snapshot was taken.
+    Restore(SnapshotRestoreArgs),
+    /// Delete a snapshot.
+    Delete(SnapshotDeleteArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct SnapshotCreateArgs {
+    #[command(flatten)]
+    pub db: DbArg,
+    #[command(flatten)]
+    pub stop: StopInstancesArg,
+}
+
+#[derive(Debug, Args)]
+pub struct SnapshotArg {
+    /// Project name.
+    pub project: String,
+    /// Snapshot name, `<database>__snap_<YYYYMMDDHHMMSS>`.
+    pub snapshot: String,
+}
+
+#[derive(Debug, Args)]
+pub struct SnapshotRestoreArgs {
+    #[command(flatten)]
+    pub snapshot: SnapshotArg,
+    /// Restore without asking (the database's current state is lost).
+    #[arg(short, long)]
+    pub yes: bool,
+    #[command(flatten)]
+    pub stop: StopInstancesArg,
+}
+
+#[derive(Debug, Args)]
+pub struct SnapshotDeleteArgs {
+    #[command(flatten)]
+    pub snapshot: SnapshotArg,
+    /// Delete without asking.
+    #[arg(short, long)]
+    pub yes: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DebugBundleArgs {
+    /// Project name.
+    pub project: String,
+    /// Where to save the zip (default: `odhive-debug-<project>-<time>.zip`
+    /// in the current folder). An existing file is never overwritten.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
+    /// Instances whose logs are added (repeatable; default: all).
+    #[arg(long = "instance", value_name = "ID", conflicts_with = "no_logs")]
+    pub instances: Vec<String>,
+    /// Add no instance logs.
+    #[arg(long)]
+    pub no_logs: bool,
+    /// Keep Odoo's SQL query lines (they can hold values such as password
+    /// hashes; masked where recognised).
+    #[arg(long)]
+    pub sql: bool,
+    /// Leave out the PostgreSQL server log.
+    #[arg(long)]
+    pub no_postgres: bool,
 }

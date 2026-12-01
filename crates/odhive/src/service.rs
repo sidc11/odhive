@@ -316,6 +316,21 @@ pub async fn connect(paths: &AppPaths) -> anyhow::Result<Option<Client>> {
     Ok(Some(wait_ready(paths, None).await?.client))
 }
 
+/// A client of the running service, started in the background first when
+/// none runs: for the commands only the service does (database jobs,
+/// module updates, debug bundles).
+pub async fn ensure(paths: &AppPaths, port: u16) -> anyhow::Result<Client> {
+    if service_lock::probe(&paths.data_dir)?.is_some() {
+        return Ok(wait_ready(paths, None).await?.client);
+    }
+    let up = start_service(paths, port).await?;
+    eprintln!(
+        "Started OdHive in the background (pid {}); `odhive quit` stops it",
+        up.state.pid
+    );
+    Ok(up.client)
+}
+
 /// Waits until a service started elsewhere (by the service manager) answers.
 pub async fn wait_started(paths: &AppPaths) -> anyhow::Result<ServiceState> {
     Ok(wait_ready(paths, None).await?.state)

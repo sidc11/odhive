@@ -7,6 +7,16 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ## [Unreleased]
 
+### Added
+
+- **More of the web UI from the terminal.** `odhive db list | backup |
+  restore | duplicate | delete` and `odhive db snapshot create | list |
+  restore | delete` run the database actions, `odhive update
+  <project>#<instance> <modules…>` restarts an instance with `-u` once and
+  shows its output, and `odhive debug-bundle <project>` saves the debug zip.
+  Names are checked as in the web UI, a delete asks you to type the name (or
+  takes `--yes`), progress goes to stderr and Ctrl+C cancels a database job.
+
 ### Changed
 
 - **A new look of its own.** Neutral greys with a honey amber accent replace

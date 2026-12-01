@@ -2,6 +2,8 @@
 //! runs, in the OdHive service, reached over its API); this layer
 //! parses, prints and maps results to exit codes.
 
+mod bundle;
+mod db;
 pub mod logs;
 pub mod project;
 mod remote;
@@ -50,8 +52,18 @@ impl Ctx {
 
 /// Runs `command`: through the API of the OdHive service when it runs (it
 /// then owns the workspace and the instances), else in this process.
-pub async fn dispatch(command: Command) -> anyhow::Result<ExitCode> {
+/// Commands only the service does start it (on `port`) when it doesn't run.
+pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
     let paths = AppPaths::discover()?;
+    if needs_service(&command) {
+        let client = crate::service::ensure(&paths, port).await?;
+        return match command {
+            Command::Db(cmd) => db::run(&client, cmd).await,
+            Command::DebugBundle(args) => bundle::save(&client, &args).await,
+            Command::Update(args) => remote::update(&client, &args).await,
+            _ => unreachable!("needs_service lists these"),
+        };
+    }
     if let Some(client) = crate::service::connect(&paths).await?
         && let Some(code) = remote::dispatch(&client, &command).await?
     {
@@ -83,7 +95,25 @@ pub async fn dispatch(command: Command) -> anyhow::Result<ExitCode> {
         Command::Serve(_) | Command::Quit | Command::Service(_) => {
             unreachable!("handled by the service module")
         }
+        Command::Db(_) | Command::DebugBundle(_) | Command::Update(_) => {
+            unreachable!("run through the service")
+        }
     }
+}
+
+/// Commands only the service does: they need its job runner, its running
+/// instances or its log buffers.
+fn needs_service(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::Db(_) | Command::DebugBundle(_) | Command::Update(_)
+    )
+}
+
+/// Prints a progress line to stderr, keeping stdout for results.
+pub fn note(line: impl std::fmt::Display) {
+    let mut err = std::io::stderr().lock();
+    let _ = writeln!(err, "{line}");
 }
 
 /// Prints a line to stdout, ignoring a closed pipe (`odhive logs | head`).

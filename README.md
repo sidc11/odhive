@@ -152,6 +152,22 @@ odhive stop shop
 Odoo listens on `127.0.0.1` unless the project sets `http_interface`. Its
 output is also written to `projects/<name>/logs/<instance>.log`.
 
+Databases, module updates and debug bundles go through the background
+service (started if it isn't running), like in the web UI:
+
+```sh
+odhive update shop#main sale my_module        # restart once with -u
+odhive db list shop
+odhive db backup shop shop_main               # into projects/shop/backups/
+odhive db restore shop dump.zip --name shop_copy
+odhive db duplicate shop shop_main shop_test --neutralize
+odhive db delete shop shop_test               # type the name, or --yes
+odhive db snapshot create shop shop_main      # also: list, restore, delete
+odhive debug-bundle shop                      # zip with secrets masked
+```
+
+Progress goes to stderr; Ctrl+C cancels a database job.
+
 ### Opening files from tracebacks
 
 `file:line` links in the log viewer open in your editor: `$VISUAL` or

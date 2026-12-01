@@ -35,7 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 use super::project::print_setup_event;
 use super::run::{Output, Prompt, Signals};
 use super::source::{edition, print_clone_event};
-use super::{say, table};
+use super::{note, say, table};
 use crate::cli::{Command, EnvArgs, ProjectAddArgs, ProjectCommand, SourceCommand};
 use crate::client::{API, Client, REQUEST_TIMEOUT, SLOW_TIMEOUT};
 
@@ -65,8 +65,8 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         Command::Source(SourceCommand::Clone { version }) => source_clone(c, *version).await?,
         Command::Source(SourceCommand::List) => source_list(c).await?,
         Command::Source(SourceCommand::Remove { id }) => source_remove(c, id).await?,
-        Command::Start(args) => run(c, &args.target.target, args.quiet, false).await?,
-        Command::Restart(args) => run(c, &args.target.target, args.quiet, true).await?,
+        Command::Start(args) => run(c, &args.target.target, args.quiet, &Action::Start).await?,
+        Command::Restart(args) => run(c, &args.target.target, args.quiet, &Action::Restart).await?,
         Command::Stop(args) => stop(c, &args.target).await?,
         Command::Status(args) => status(c, args.target.as_ref()).await?,
         Command::Logs(args) => {
@@ -74,6 +74,9 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         }
         Command::Serve(_) | Command::Quit | Command::Service(_) => {
             unreachable!("handled by the service module")
+        }
+        Command::Db(_) | Command::DebugBundle(_) | Command::Update(_) => {
+            unreachable!("dispatched by the commands module")
         }
     };
     Ok(Some(code))
@@ -268,9 +271,9 @@ async fn setup(c: &Client, name: &str, env: &EnvArgs, recreate: bool) -> anyhow:
 fn print_create_event(e: odhive_core::db::CreateEvent) {
     use odhive_core::db::CreateEvent;
     match e {
-        CreateEvent::Step { step } => say(format!("{step}…")),
+        CreateEvent::Step { step } => note(format!("{step}…")),
         CreateEvent::Module { name, index, total } => {
-            say(format!("  module {name} ({index}/{total})"));
+            note(format!("  module {name} ({index}/{total})"));
         }
         CreateEvent::Output { .. } => {}
     }
@@ -279,12 +282,12 @@ fn print_create_event(e: odhive_core::db::CreateEvent) {
 fn print_restore_event(e: odhive_core::db::RestoreEvent) {
     use odhive_core::db::RestoreEvent;
     match e {
-        RestoreEvent::Step { step } => say(format!("{step}…")),
+        RestoreEvent::Step { step } => note(format!("{step}…")),
         RestoreEvent::Inspected {
             format,
             unpacked_bytes,
             filestore_files,
-        } => say(format!(
+        } => note(format!(
             "  {format:?} dump, {unpacked_bytes} bytes unpacked, {filestore_files} filestore files"
         )),
         RestoreEvent::Output { .. } => {}
@@ -294,7 +297,7 @@ fn print_restore_event(e: odhive_core::db::RestoreEvent) {
 fn print_delete_event(e: odhive_core::db::DeleteEvent) {
     use odhive_core::db::DeleteEvent;
     match e {
-        DeleteEvent::Step { step } => say(format!("{step}…")),
+        DeleteEvent::Step { step } => note(format!("{step}…")),
         DeleteEvent::Output { .. } => {}
     }
 }
@@ -302,7 +305,7 @@ fn print_delete_event(e: odhive_core::db::DeleteEvent) {
 fn print_duplicate_event(e: odhive_core::db::DuplicateEvent) {
     use odhive_core::db::DuplicateEvent;
     match e {
-        DuplicateEvent::Step { step } => say(format!("{step}…")),
+        DuplicateEvent::Step { step } => note(format!("{step}…")),
         DuplicateEvent::Output { .. } => {}
     }
 }
@@ -310,7 +313,7 @@ fn print_duplicate_event(e: odhive_core::db::DuplicateEvent) {
 fn print_backup_event(e: odhive_core::db::BackupEvent) {
     use odhive_core::db::BackupEvent;
     match e {
-        BackupEvent::Step { step } => say(format!("{step}…")),
+        BackupEvent::Step { step } => note(format!("{step}…")),
         BackupEvent::Output { .. } => {}
     }
 }
@@ -318,13 +321,13 @@ fn print_backup_event(e: odhive_core::db::BackupEvent) {
 fn print_snapshot_event(e: odhive_core::db::SnapshotEvent) {
     use odhive_core::db::SnapshotEvent;
     match e {
-        SnapshotEvent::Step { step } => say(format!("{step}…")),
+        SnapshotEvent::Step { step } => note(format!("{step}…")),
         SnapshotEvent::Output { .. } => {}
     }
 }
 
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
-async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
+pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
     let mut steps = 0;
     let mut lines = 0u64;
@@ -349,7 +352,7 @@ async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
         let total = job.output_dropped + job.output.len() as u64;
         let new = usize::try_from(total.saturating_sub(lines)).unwrap_or(usize::MAX);
         for line in job.output.iter().skip(job.output.len().saturating_sub(new)) {
-            say(format!("  {line}"));
+            note(format!("  {line}"));
         }
         lines = lines.max(total);
         if job.state != JobState::Running {
@@ -357,7 +360,7 @@ async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
         }
         tokio::select! {
             () = signals.next(), if !cancelling => {
-                say("cancelling…");
+                note("cancelling…");
                 cancelling = true;
                 let reply = c
                     .call(Method::POST, &format!("{API}/jobs/{}/cancel", job.id), None::<&()>, SLOW_TIMEOUT)
@@ -386,7 +389,7 @@ async fn projects(c: &Client) -> anyhow::Result<Vec<Project>> {
     c.get(&format!("{API}/projects")).await?.json()
 }
 
-async fn project(c: &Client, name: &str) -> anyhow::Result<Project> {
+pub(super) async fn project(c: &Client, name: &str) -> anyhow::Result<Project> {
     c.get(&format!("{API}/projects/{name}")).await?.json()
 }
 
@@ -597,7 +600,81 @@ async fn stop(c: &Client, target: &Target) -> anyhow::Result<ExitCode> {
 
 /// `start` / `restart`: hands the instances to the service, then shows what
 /// they do until they end or Ctrl+C.
-async fn run(c: &Client, target: &Target, quiet: bool, restart: bool) -> anyhow::Result<ExitCode> {
+/// What `run` asks of each instance.
+enum Action {
+    Start,
+    Restart,
+    /// Restart with `-u <modules>` once.
+    Update(Vec<String>),
+}
+
+impl Action {
+    fn path(&self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Restart => "restart",
+            Self::Update(_) => "update",
+        }
+    }
+
+    fn body(&self) -> Option<serde_json::Value> {
+        match self {
+            Self::Update(modules) => Some(json!({ "modules": modules })),
+            _ => None,
+        }
+    }
+}
+
+/// `odhive update`: restarts one instance with `-u <modules>` and shows its
+/// output until it ends or Ctrl+C.
+pub async fn update(c: &Client, args: &crate::cli::UpdateArgs) -> anyhow::Result<ExitCode> {
+    let modules = update_modules(&args.modules)?;
+    let p = project(c, &args.target.project).await?;
+    let picked = select(&p, &args.target)?;
+    let [one] = picked.as_slice() else {
+        bail!(
+            "project {} has {} instances; name one: `odhive update {}#<instance> …`",
+            p.name,
+            picked.len(),
+            p.name
+        );
+    };
+    let target = Target {
+        project: p.name.clone(),
+        instance: Some(one.id.clone()),
+    };
+    note(format!("updating {} on {target}", modules.join(", ")));
+    run(c, &target, args.quiet, &Action::Update(modules)).await
+}
+
+/// The module list for an update (`sale stock` or `sale,stock`), checked
+/// as the API does; whether the modules exist is checked by the service.
+fn update_modules(modules: &[String]) -> anyhow::Result<Vec<String>> {
+    use odhive_core::modules::{UpdateError, update_args};
+    let list: Vec<String> = modules
+        .iter()
+        .flat_map(|m| m.split(','))
+        .map(str::to_owned)
+        .collect();
+    match update_args(&list, &[]) {
+        Ok(_) | Err(UpdateError::Unknown(_)) => {}
+        Err(e) => bail!("{e}"),
+    }
+    let mut wanted: Vec<String> = Vec::new();
+    for m in list.iter().map(|m| m.trim()).filter(|m| !m.is_empty()) {
+        if !wanted.iter().any(|w| w == m) {
+            wanted.push(m.to_owned());
+        }
+    }
+    Ok(wanted)
+}
+
+async fn run(
+    c: &Client,
+    target: &Target,
+    quiet: bool,
+    action: &Action,
+) -> anyhow::Result<ExitCode> {
     let mut signals = Signals::new()?;
     let p = project(c, &target.project).await?;
     let owners: Vec<PortOwner> = select(&p, target)?
@@ -610,13 +687,14 @@ async fn run(c: &Client, target: &Target, quiet: bool, restart: bool) -> anyhow:
     } else {
         Some(Stream::open(c, &owners).await?)
     };
-    let action = if restart { "restart" } else { "start" };
+    let body = action.body();
+    let action = action.path();
     for owner in &owners {
         let info: InstanceInfo = c
             .call(
                 Method::POST,
                 &instance_path(owner, action),
-                None::<&()>,
+                body.as_ref(),
                 SLOW_TIMEOUT,
             )
             .await?
@@ -878,5 +956,31 @@ impl Stream {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn modules(list: &[&str]) -> anyhow::Result<Vec<String>> {
+        update_modules(&list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn update_modules_are_checked_like_the_api_does() {
+        assert_eq!(
+            modules(&["sale", "stock,sale", " web "]).expect("ok"),
+            ["sale", "stock", "web"]
+        );
+        assert_eq!(modules(&["all"]).expect("ok"), ["all"]);
+        assert!(modules(&[]).is_err());
+        assert!(modules(&[","]).is_err());
+        assert!(modules(&["Sale"]).is_err());
+        assert!(modules(&["../x"]).is_err());
+        let many: Vec<String> = (0..=odhive_core::modules::MAX_UPDATE_MODULES)
+            .map(|i| format!("m{i}"))
+            .collect();
+        assert!(update_modules(&many).is_err());
     }
 }
