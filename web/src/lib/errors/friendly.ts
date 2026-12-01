@@ -44,6 +44,7 @@ export type Problem =
   | 'system_library_missing'
   | 'name_taken'
   | 'database_in_use'
+  | 'database_busy'
   | 'source_missing'
   | 'git_missing'
 
@@ -183,6 +184,10 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
     case 'database_in_use':
       return known('database_in_use', 'An Odoo server is using this database right now.', message, [
         { text: 'Stop the Odoo servers that use it, then try again.' },
+      ])
+    case 'database_job_running':
+      return known('database_busy', 'OdHive is still working on this database.', message, [
+        { text: 'Wait until the backup, copy, restore or restore point is done (see the Databases page), then try again.' },
       ])
     case 'source_missing':
       return known('source_missing', "The Odoo source folder of this project can't be found.", message, [

@@ -87,6 +87,7 @@ export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
         'Start PostgreSQL (or create your user in it), then press **Check again**.',
         'Try what you were doing again.',
       ),
+      tip('If PostgreSQL asks for a password, OdHive uses the project’s `db_password`, `PGPASSWORD`, or a matching line in `~/.pgpass` (a file only you may read, mode 0600), as Odoo does.'),
     ],
   },
   postgres_tools_missing: {
@@ -154,6 +155,12 @@ export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
     heading: 'An Odoo server is using this database right now',
     blocks: [p('Deleting, restoring or going back to a restore point needs the database to itself. Stop the Odoo servers that use it, then try again.')],
   },
+  database_busy: {
+    heading: 'OdHive is still working on this database',
+    blocks: [
+      p('A backup, copy, restore, restore point or delete of the database is running. An Odoo server can’t start on it until that is done (a copy made from a database in use fails). Wait for it on the **Databases** page, then try again.'),
+    ],
+  },
   source_missing: {
     heading: "The Odoo source folder of this project can't be found",
     blocks: [p('The folder with Odoo’s code was moved or deleted. Put it back where it was, or make a new project with another Odoo source.')],
@@ -184,6 +191,7 @@ export const PROBLEM_ORDER: Problem[] = [
   'postgres_tools_missing',
   'name_taken',
   'database_in_use',
+  'database_busy',
   'source_missing',
   'git_missing',
   'unreachable',
@@ -366,6 +374,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('**Back up now** saves an Odoo backup (.zip, with attachments) right away, with no questions. Download it from the row when it’s done, or later from **Backups** further down the page.'),
           p('With Advanced on, **Back up…** also offers **Database only (.dump)**.'),
+          p('Backups pile up. **Keep** under **Backups** sets how many of each database stay: with “the newest 5”, each new backup deletes the older ones past five. Files you put in the folder yourself are never deleted. It is off (every backup kept) until you choose.'),
+          tip('While a backup, copy or restore runs, the Odoo servers on that database can’t be started.'),
         ],
       },
       {

@@ -122,6 +122,7 @@ describe('explain', () => {
 
   it.each([
     ['database_in_use', 'database_in_use'],
+    ['database_job_running', 'database_busy'],
     ['source_missing', 'source_missing'],
     ['git_missing', 'git_missing'],
   ])('%s is known', (code, problem) => {
@@ -154,6 +155,7 @@ describe('help links', () => {
       new ApiRequestError(409, 'ports_unavailable', 'x'),
       new ApiRequestError(409, 'no_venv', 'x'),
       new ApiRequestError(409, 'database_in_use', 'x'),
+      new ApiRequestError(409, 'database_job_running', 'x'),
       'x\nhint: libpq',
       "No module named 'yaml'",
     ]) {

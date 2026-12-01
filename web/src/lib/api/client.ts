@@ -422,6 +422,14 @@ export class ApiClient {
     return this.get(`${this.projectPath(project)}/backups`)
   }
 
+  backupSettings(project: string): Promise<Ok<'get_backup_settings', 200>> {
+    return this.get(`${this.projectPath(project)}/backup-settings`)
+  }
+
+  putBackupSettings(project: string, body: Body<'put_backup_settings'>): Promise<Ok<'put_backup_settings', 200>> {
+    return this.call('PUT', `${this.projectPath(project)}/backup-settings`, { body })
+  }
+
   /** Where the browser downloads a backup (a plain link; the cookie signs it in). */
   backupUrl(project: string, file: string): string {
     return this.url(`${this.projectPath(project)}/backups/${segment(file)}`)

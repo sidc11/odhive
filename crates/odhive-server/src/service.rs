@@ -324,10 +324,21 @@ impl Service {
     /// `409 database_job_running` while database `database` of project
     /// `name` is being created, restored or deleted.
     pub(crate) fn ensure_database_idle(&self, name: &str, database: &str) -> ApiResult<()> {
-        let busy =
-            self.inner.jobs.list().into_iter().find(|j| {
-                j.state == crate::jobs::JobState::Running && j.kind.touches(name, database)
-            });
+        self.ensure_database_idle_except(name, database, None)
+    }
+
+    /// [`Service::ensure_database_idle`], leaving job `except` out.
+    fn ensure_database_idle_except(
+        &self,
+        name: &str,
+        database: &str,
+        except: Option<u64>,
+    ) -> ApiResult<()> {
+        let busy = self.inner.jobs.list().into_iter().find(|j| {
+            j.state == crate::jobs::JobState::Running
+                && Some(j.id) != except
+                && j.kind.touches(name, database)
+        });
         match busy {
             Some(job) => Err(ApiError::conflict(
                 "database_job_running",
@@ -515,6 +526,23 @@ impl Service {
         replace: bool,
         once: Vec<OsString>,
     ) -> ApiResult<InstanceInfo> {
+        self.start_for(name, id, replace, once, None).await
+    }
+
+    /// [`Service::start`], from inside job `job` when set: that job's own
+    /// work on the instance's database does not count.
+    ///
+    /// An instance is refused with `409 database_job_running` while another
+    /// job creates, restores, deletes, copies, backs up or snapshots its
+    /// database (a copy made from a database in use fails).
+    pub(crate) async fn start_for(
+        &self,
+        name: &str,
+        id: &str,
+        replace: bool,
+        once: Vec<OsString>,
+        job: Option<u64>,
+    ) -> ApiResult<InstanceInfo> {
         self.ensure_not_setting_up(name)?;
         let (cfg, project) = self.project(name)?;
         let target = Target {
@@ -541,6 +569,9 @@ impl Service {
             return Err(ApiError::internal(format!("no plan for {owner}")));
         };
         plan.once = once;
+        if let Some(db) = plan.spec.db.as_deref() {
+            self.ensure_database_idle_except(name, db, job)?;
+        }
         for rec in others {
             let other = rec.owner();
             if other == owner || manager.get(&other).is_some() {

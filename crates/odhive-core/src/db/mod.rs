@@ -18,6 +18,7 @@ mod create;
 mod delete;
 mod duplicate;
 mod list;
+pub(crate) mod pgpass;
 mod restore;
 mod snapshot;
 mod target;
@@ -29,7 +30,8 @@ use serde::Serialize;
 pub use activity::{Activity, LONG_QUERY_MS, MAX_QUERY_LEN, MAX_SESSIONS, Session, activity};
 pub use backup::{
     Backup, BackupError, BackupEvent, BackupFormat, BackupRequest, BackupStep, MAX_BACKUP_NAME_LEN,
-    backup, backup_file_name, delete_backup, list_backups, open_backup, validate_backup_name,
+    backup, backup_file_name, delete_backup, list_backups, open_backup, prune_backups,
+    validate_backup_name,
 };
 pub use create::{
     CreateError, CreateEvent, CreateStep, CreatedDatabase, DEFAULT_LANGUAGE, DEFAULT_LOGIN,

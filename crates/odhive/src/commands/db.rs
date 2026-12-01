@@ -164,7 +164,7 @@ async fn backup(c: &Client, a: &DbBackupArgs) -> anyhow::Result<ExitCode> {
         &json!({ "format": format }),
     )
     .await?;
-    if let Some(JobResult::BackupDatabase { backup }) = job.result {
+    if let Some(JobResult::BackupDatabase { backup, .. }) = job.result {
         let p = project(c, &a.db.project).await?;
         say(backup_line(&p.path, &backup));
     }

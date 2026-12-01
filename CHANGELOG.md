@@ -24,11 +24,25 @@ notes of its GitHub release and of the desktop app's update dialog.
   is refused. When a set port is taken, the error offers **Use another
   port**, which opens the Settings at the port.
 
+- **Keep only the newest backups.** **Keep** under **Backups** on the
+  Databases page (or `[backups] keep = N` in `odhive.toml`) makes each new
+  backup delete the older ones of the same database past the newest N.
+  Files you put in the backups folder yourself are never deleted. Off by
+  default.
+- **`~/.pgpass` is read.** OdHive's own PostgreSQL connections (checks,
+  database list, activity, restore points) use a matching line of
+  `~/.pgpass` (or `PGPASSFILE`) when no password is set, as Odoo and the
+  PostgreSQL tools do. A file others may read is ignored, as libpq does.
+
 - **Sign out and `odhive token rotate`.** The Help menu has **Sign out**
   (every browser tab is signed out; run `odhive` to sign in again), and
   `odhive token rotate` replaces the API token and signs every browser out.
 
 ### Changed
+
+- **An Odoo server waits for database work.** Starting or restarting an
+  Odoo server is refused while a backup, copy, restore, restore point or
+  delete works on its database (a copy made from a database in use failed).
 
 - **Plain-language errors everywhere.** The wizard's create error, the
   This machine check, the database activity and the PostgreSQL log now say

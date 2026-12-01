@@ -1657,3 +1657,161 @@ async fn activity_lists_queries_on_the_projects_databases_only() {
     assert!(s["pid"].as_i64().is_some_and(|p| p > 0), "{s}");
     assert!(s["query_ms"].as_i64().is_some(), "{s}");
 }
+
+#[tokio::test]
+async fn backup_settings_are_checked_and_saved() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+
+    let (status, body) = api.get("/api/v1/projects/shop/backup-settings").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({}), "off by default");
+    for bad in [json!({ "keep": 0 }), json!({ "keep": 1001 })] {
+        let (status, body) = api
+            .put("/api/v1/projects/shop/backup-settings", bad.clone())
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+    for bad in [
+        json!({ "keep": -1 }),
+        json!({ "keep": "3" }),
+        json!({ "max": 3 }),
+    ] {
+        let (status, body) = api
+            .put("/api/v1/projects/shop/backup-settings", bad.clone())
+            .await;
+        assert!(status.is_client_error(), "{bad}: {body}");
+    }
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/backup-settings",
+            json!({ "keep": 3 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "keep": 3 }));
+    let saved = ProjectConfig::load(&env.project_dir("shop")).expect("load");
+    assert_eq!(saved.backups.keep, Some(3));
+    let (_, body) = api.get("/api/v1/projects/shop/backup-settings").await;
+    assert_eq!(body, json!({ "keep": 3 }));
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/backup-settings",
+            json!({ "keep": null }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let saved = ProjectConfig::load(&env.project_dir("shop")).expect("load");
+    assert_eq!(saved.backups.keep, None);
+    let (status, _) = api.get("/api/v1/projects/nope/backup-settings").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_backup_deletes_the_oldest_past_keep() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_389).await;
+    odoo_like_db(&pg, "shop_main");
+    let backups = env.project_dir("shop").join("backups");
+    std::fs::create_dir_all(&backups).expect("mkdir");
+    // Older OdHive backups, a file of another database and one of the user's.
+    for f in [
+        "shop_main_20200101-000000.dump",
+        "shop_main_20210101-000000.zip",
+        "other_20190101-000000.zip",
+        "mine.zip",
+    ] {
+        std::fs::write(backups.join(f), "x").expect("write");
+    }
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/backup-settings",
+            json!({ "keep": 2 }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, job) = backup_db(&api, "shop_main", json!({ "format": "dump" })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    let new = done["result"]["backup"]["file"]
+        .as_str()
+        .expect("file")
+        .to_owned();
+    assert_eq!(
+        done["result"]["removed"],
+        json!(["shop_main_20200101-000000.dump"]),
+        "{done}"
+    );
+    assert!(
+        done["output"].as_array().expect("output").iter().any(|l| l
+            .as_str()
+            .is_some_and(|l| l.contains("deleted old backup shop_main_20200101"))),
+        "{done}"
+    );
+    let mut left: Vec<String> = std::fs::read_dir(&backups)
+        .expect("backups")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    let mut want = vec![
+        "mine.zip".to_owned(),
+        "other_20190101-000000.zip".to_owned(),
+        "shop_main_20210101-000000.zip".to_owned(),
+        new,
+    ];
+    want.sort();
+    assert_eq!(left, want);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_instance_does_not_start_while_a_job_works_on_its_database() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_399).await;
+    odoo_like_db(&pg, "shop_main");
+    let dir = env.project_dir("shop");
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.env.0.insert("FAKE_DUMP_DELAY".into(), "3".into());
+    p.save(&dir).expect("save");
+
+    let (status, job) = backup_db(&api, "shop_main", json!({ "format": "zip" })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let id = job["id"].as_u64().expect("id");
+    for action in ["start", "restart"] {
+        let (status, body) = api
+            .post(
+                &format!("/api/v1/projects/shop/instances/main/{action}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{action}: {body}");
+        assert_eq!(body["error"], "database_job_running", "{body}");
+    }
+    let done = api.wait_job(id).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+}

@@ -84,8 +84,11 @@ pub struct PgTarget {
     pub port: u16,
     /// Role to connect as; `None` = the OS user.
     pub user: Option<String>,
-    /// Password sent when the server asks for one; `None` = none sent.
+    /// Password sent when the server asks for one; `None` = the one the
+    /// password file has for the connection, if any.
     pub password: Option<String>,
+    /// libpq's password file (`PGPASSFILE`); `None` = `~/.pgpass`.
+    pub passfile: Option<PathBuf>,
     /// TLS policy.
     pub ssl_mode: SslMode,
 }
@@ -98,6 +101,7 @@ impl fmt::Debug for PgTarget {
             .field("port", &self.port)
             .field("user", &self.user)
             .field("password", &self.password.as_ref().map(|_| MASK))
+            .field("passfile", &self.passfile)
             .field("ssl_mode", &self.ssl_mode)
             .finish()
     }
@@ -116,6 +120,7 @@ impl PgTarget {
             port: Self::DEFAULT_PORT,
             user: None,
             password: None,
+            passfile: None,
             ssl_mode: SslMode::Prefer,
         }
     }
@@ -125,7 +130,9 @@ impl PgTarget {
     #[must_use]
     pub fn from_env() -> Self {
         let var = |k| std::env::var_os(k).filter(|v: &OsString| !v.is_empty());
-        Self::from_vars(var("PGHOST"), var("PGPORT"), var("PGUSER"))
+        let mut t = Self::from_vars(var("PGHOST"), var("PGPORT"), var("PGUSER"));
+        t.passfile = var("PGPASSFILE").map(PathBuf::from);
+        t
     }
 
     /// What a project's Odoo connects to: its Odoo options, then its `[env]`,
@@ -153,6 +160,13 @@ impl PgTarget {
             var("db_user", "PGUSER"),
         );
         t.password = var("db_password", "PGPASSWORD").and_then(|p| p.into_string().ok());
+        t.passfile = env
+            .0
+            .get("PGPASSFILE")
+            .map(OsString::from)
+            .or_else(|| process("PGPASSFILE"))
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
         // Odoo always passes db_sslmode (default `prefer`), so PGSSLMODE has no say.
         t.ssl_mode = conf_value(options, "db_sslmode")
             .and_then(SslMode::parse)
@@ -184,6 +198,7 @@ impl PgTarget {
             port,
             user,
             password: None,
+            passfile: None,
             ssl_mode: SslMode::Prefer,
         }
     }
@@ -315,8 +330,13 @@ mod tests {
             ("db_password", "conf-secret"),
             ("db_sslmode", "disable"),
         ]);
-        let e = env(&[("PGUSER", "env_user"), ("PGPORT", "5999")]);
+        let e = env(&[
+            ("PGUSER", "env_user"),
+            ("PGPORT", "5999"),
+            ("PGPASSFILE", "/p/pgpass"),
+        ]);
         let t = PgTarget::for_project_with(&o, &e, process);
+        assert_eq!(t.passfile, Some(PathBuf::from("/p/pgpass")));
         assert_eq!(t.host.as_deref(), Some("conf.host"));
         assert!(t.socket_dirs.is_empty());
         assert_eq!(t.user.as_deref(), Some("env_user"));
