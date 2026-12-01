@@ -1,4 +1,4 @@
-// node --test ci/release/ — runs install.sh against a local "release"
+// node --test 'ci/release/*.test.mjs' — runs install.sh against a local "release"
 // (file:// download URL) with a fake odhive program.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

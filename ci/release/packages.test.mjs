@@ -1,4 +1,4 @@
-// node --test ci/release/
+// node --test 'ci/release/*.test.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, copyFileSync, existsSync } from 'node:fs';

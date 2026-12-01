@@ -1,4 +1,4 @@
-// node --test ci/release/
+// node --test 'ci/release/*.test.mjs'
 // The README's install section names what each release publishes: this keeps
 // it in line with the package scripts, and its local links and images real.
 import { test } from 'node:test';
