@@ -20,7 +20,7 @@ use super::error::{ApiError, ApiResult, ErrorBody};
 use super::{Body, Params, QueryArgs};
 use crate::service::{Service, Stopped};
 
-/// Signal number of `SIGKILL` (the same on Linux and macOS).
+/// Signal number of `SIGKILL`.
 const SIGKILL: i32 = 9;
 
 /// Default number of log entries per page.

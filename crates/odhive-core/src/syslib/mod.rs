@@ -4,8 +4,8 @@
 //! (psycopg2, python-ldap, lxml, …) and fail when a system library's headers
 //! are missing; Odoo itself logs when `wkhtmltopdf` cannot be found. This
 //! module recognises those failures and names the system package to install,
-//! as command **text** for the host's package manager (apt, pacman, dnf or
-//! brew). OdHive never runs these commands and never runs `sudo`: installing
+//! as command **text** for the host's package manager (apt, pacman or
+//! dnf). OdHive never runs these commands and never runs `sudo`: installing
 //! system packages is left to the user.
 
 use std::fmt;
@@ -37,13 +37,11 @@ pub enum PackageManager {
     Pacman,
     /// Fedora, RHEL, Rocky, Alma and derivatives.
     Dnf,
-    /// Homebrew on macOS.
-    Brew,
 }
 
 impl PackageManager {
     /// Every manager, in display order.
-    pub const ALL: [Self; 4] = [Self::Apt, Self::Pacman, Self::Dnf, Self::Brew];
+    pub const ALL: [Self; 3] = [Self::Apt, Self::Pacman, Self::Dnf];
 
     /// Short name, e.g. `apt`.
     #[must_use]
@@ -52,7 +50,6 @@ impl PackageManager {
             Self::Apt => "apt",
             Self::Pacman => "pacman",
             Self::Dnf => "dnf",
-            Self::Brew => "brew",
         }
     }
 
@@ -63,7 +60,6 @@ impl PackageManager {
             Self::Apt => "sudo apt install",
             Self::Pacman => "sudo pacman -S --needed",
             Self::Dnf => "sudo dnf install",
-            Self::Brew => "brew install",
         };
         format!("{prefix} {}", packages.join(" "))
     }
@@ -100,15 +96,11 @@ impl PackageManager {
         }
     }
 
-    /// The manager of this host: Homebrew on macOS, from `os-release` on
-    /// Linux. Read once and cached.
+    /// The manager of this host, from `os-release`. Read once and cached.
     #[must_use]
     pub fn host() -> Option<Self> {
         static HOST: OnceLock<Option<PackageManager>> = OnceLock::new();
         *HOST.get_or_init(|| {
-            if cfg!(target_os = "macos") {
-                return Some(Self::Brew);
-            }
             ["/etc/os-release", "/usr/lib/os-release"]
                 .iter()
                 .find_map(|p| std::fs::read_to_string(p).ok())
@@ -199,44 +191,37 @@ impl Library {
     /// manager has none (see [`Library::note`]).
     #[must_use]
     pub const fn packages(self, manager: PackageManager) -> Option<&'static [&'static str]> {
-        use PackageManager::{Apt, Brew, Dnf, Pacman};
+        use PackageManager::{Apt, Dnf, Pacman};
         Some(match (self, manager) {
             (Self::Compiler, Apt) => &["build-essential"],
             (Self::Compiler, Pacman) => &["base-devel"],
             (Self::Compiler, Dnf) => &["gcc"],
             (Self::PythonHeaders, Apt) => &["python3-dev"],
-            (Self::PythonHeaders, Pacman | Brew) => &["python"],
+            (Self::PythonHeaders, Pacman) => &["python"],
             (Self::PythonHeaders, Dnf) => &["python3-devel"],
             (Self::Libpq, Apt) => &["libpq-dev"],
             (Self::Libpq, Pacman) => &["postgresql-libs"],
             (Self::Libpq, Dnf) => &["libpq-devel"],
-            (Self::Libpq, Brew) => &["libpq"],
             (Self::Ldap, Apt) => &["libldap2-dev", "libsasl2-dev"],
             (Self::Ldap, Pacman) => &["libldap", "libsasl"],
             (Self::Ldap, Dnf) => &["openldap-devel", "cyrus-sasl-devel"],
-            (Self::Ldap, Brew) => &["openldap", "cyrus-sasl"],
             (Self::Sasl, Apt) => &["libsasl2-dev"],
             (Self::Sasl, Pacman) => &["libsasl"],
             (Self::Sasl, Dnf) => &["cyrus-sasl-devel"],
-            (Self::Sasl, Brew) => &["cyrus-sasl"],
             (Self::Libxml2, Apt) => &["libxml2-dev", "libxslt1-dev"],
             (Self::Libxml2, Pacman) => &["libxml2", "libxslt"],
             (Self::Libxml2, Dnf) => &["libxml2-devel", "libxslt-devel"],
-            (Self::Libxml2, Brew) => &["libxml2", "libxslt"],
             (Self::Jpeg, Apt) => &["libjpeg-dev"],
             (Self::Jpeg, Pacman) => &["libjpeg-turbo"],
             (Self::Jpeg, Dnf) => &["libjpeg-turbo-devel"],
-            (Self::Jpeg, Brew) => &["jpeg-turbo"],
             (Self::Zlib, Apt) => &["zlib1g-dev"],
             (Self::Zlib, Pacman) => &["zlib"],
             (Self::Zlib, Dnf) => &["zlib-devel"],
-            (Self::Zlib, Brew) => &["zlib"],
             (Self::Ffi, Apt) => &["libffi-dev"],
             (Self::Ffi, Pacman) => &["libffi"],
             (Self::Ffi, Dnf) => &["libffi-devel"],
-            (Self::Ffi, Brew) => &["libffi"],
             (Self::Wkhtmltopdf, Apt) => &["wkhtmltopdf"],
-            (Self::Compiler | Self::Wkhtmltopdf, Brew) | (Self::Wkhtmltopdf, Pacman | Dnf) => {
+            (Self::Wkhtmltopdf, Pacman | Dnf) => {
                 return None;
             }
         })
@@ -246,12 +231,6 @@ impl Library {
     #[must_use]
     pub const fn note(self, manager: Option<PackageManager>) -> Option<&'static str> {
         match (self, manager) {
-            (Self::Compiler, Some(PackageManager::Brew)) => {
-                Some("install the Xcode command line tools: xcode-select --install")
-            }
-            (Self::Libpq, Some(PackageManager::Brew)) => Some(
-                "libpq is keg-only: add \"$(brew --prefix libpq)/bin\" to PATH so pg_config is found",
-            ),
             (Self::Wkhtmltopdf, _) => Some(
                 "Odoo recommends the 0.12.6 build with patched Qt from https://github.com/wkhtmltopdf/packaging/releases",
             ),

@@ -7,6 +7,13 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ## [Unreleased]
 
+### Removed
+
+- **macOS support.** OdHive is now Linux only: no more macOS app (`.dmg`,
+  `.app`), macOS command-line builds, Homebrew formula or cask, or launchd
+  login service. The macOS files of 0.1.0 stay on its release page, but they
+  get no updates.
+
 ## [0.1.0] - 2026-12-01
 
 The first release: a local manager for Odoo 19 and 20 development on Linux

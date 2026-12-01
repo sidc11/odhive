@@ -63,10 +63,6 @@ fn install_commands_never_run_anything_but_name_sudo_for_linux() {
         PackageManager::Dnf.install_command(&["libpq-devel"]),
         "sudo dnf install libpq-devel"
     );
-    assert_eq!(
-        PackageManager::Brew.install_command(&["libpq"]),
-        "brew install libpq"
-    );
 }
 
 #[test]
@@ -216,7 +212,7 @@ fn hint_names_the_host_command() {
         h.command.as_deref(),
         Some("sudo pacman -S --needed postgresql-libs")
     );
-    assert_eq!(h.commands.len(), 4);
+    assert_eq!(h.commands.len(), 3);
     assert_eq!(
         h.to_string(),
         "PostgreSQL client headers (pg_config) are missing; install with: sudo pacman -S --needed postgresql-libs"
@@ -232,7 +228,6 @@ fn hint_with_unknown_manager_lists_every_command() {
         "sudo apt install libldap2-dev libsasl2-dev",
         "sudo pacman -S --needed libldap libsasl",
         "sudo dnf install openldap-devel cyrus-sasl-devel",
-        "brew install openldap cyrus-sasl",
     ] {
         assert!(text.contains(want), "{text}");
     }
@@ -245,17 +240,17 @@ fn hint_without_a_package_gives_the_note() {
     let text = h.to_string();
     assert!(!text.contains("install with"), "{text}");
     assert!(text.contains("wkhtmltopdf/packaging/releases"), "{text}");
-
-    let mac = Hint::new(Library::Compiler, Some(PackageManager::Brew));
-    assert!(mac.to_string().contains("xcode-select --install"), "{mac}");
 }
 
 #[test]
 fn hint_keeps_the_note_next_to_the_command() {
-    let h = Hint::new(Library::Libpq, Some(PackageManager::Brew));
+    let h = Hint::new(Library::Wkhtmltopdf, Some(PackageManager::Apt));
     let text = h.to_string();
-    assert!(text.contains("install with: brew install libpq"), "{text}");
-    assert!(text.contains("keg-only"), "{text}");
+    assert!(
+        text.contains("install with: sudo apt install wkhtmltopdf"),
+        "{text}"
+    );
+    assert!(text.contains("wkhtmltopdf/packaging/releases"), "{text}");
 }
 
 #[test]
@@ -271,7 +266,4 @@ fn hint_serializes_flat() {
 #[test]
 fn host_detection_is_stable() {
     assert_eq!(PackageManager::host(), PackageManager::host());
-    if cfg!(target_os = "macos") {
-        assert_eq!(PackageManager::host(), Some(PackageManager::Brew));
-    }
 }

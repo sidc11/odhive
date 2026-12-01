@@ -104,20 +104,16 @@ test('release notes are the version section of the changelog', () => {
 	assert.equal(changelogNotes('## [1.0.0+b(1)]\nx', '1.0.0+b(1)'), 'x');
 });
 
-test('only AppImages and macOS app archives are updater bundles', () => {
+test('only AppImages are updater bundles', () => {
 	assert.equal(platformOf('odhive_0.1.0_amd64.AppImage'), 'linux-x86_64');
 	assert.equal(platformOf('odhive_0.1.0_aarch64.AppImage'), 'linux-aarch64');
-	assert.equal(platformOf('OdHive_0.1.0_aarch64.app.tar.gz'), 'darwin-aarch64');
-	assert.equal(platformOf('OdHive_0.1.0_x64.app.tar.gz'), 'darwin-x86_64');
-	for (const name of ['odhive_0.1.0_amd64.deb', 'odhive-0.1.0-1.x86_64.rpm', 'OdHive_0.1.0_x64.dmg', 'OdHive.app.tar.gz', 'odhive_0.1.0_amd64.AppImage.sig']) {
+	for (const name of ['odhive_0.1.0_amd64.deb', 'odhive-0.1.0-1.x86_64.rpm', 'OdHive_0.1.0_x64.app.tar.gz', 'OdHive.app.tar.gz', 'odhive_0.1.0_amd64.AppImage.sig']) {
 		assert.equal(platformOf(name), null, name);
 	}
 });
 
 const bundles = [
 	{ name: 'odhive_0.1.0_amd64.AppImage', signature: 'c2lnLWxpbnV4\n' },
-	{ name: 'OdHive_0.1.0_aarch64.app.tar.gz', signature: 'c2lnLWFybQ==' },
-	{ name: 'OdHive_0.1.0_x64.app.tar.gz', signature: 'c2lnLXg2NA==' },
 	{ name: 'odhive_0.1.0_amd64.deb', signature: 'ZGVi' },
 ];
 const url = 'https://github.com/sidc11/odhive/releases/download/v0.1.0';
@@ -130,8 +126,6 @@ test('latest.json lists each updater bundle with its signature', () => {
 		pub_date: '2026-12-10T00:00:00Z',
 		platforms: {
 			'linux-x86_64': { signature: 'c2lnLWxpbnV4', url: `${url}/odhive_0.1.0_amd64.AppImage` },
-			'darwin-aarch64': { signature: 'c2lnLWFybQ==', url: `${url}/OdHive_0.1.0_aarch64.app.tar.gz` },
-			'darwin-x86_64': { signature: 'c2lnLXg2NA==', url: `${url}/OdHive_0.1.0_x64.app.tar.gz` },
 		},
 	});
 });

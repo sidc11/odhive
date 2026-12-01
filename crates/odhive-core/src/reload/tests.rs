@@ -483,8 +483,8 @@ async fn real_file_changes_arrive_as_batches() {
     assert_eq!(started.modules, 2);
     assert_eq!(started.unwatched, [root.join("linked")]);
 
-    // FSEvents can still deliver the fixture's own setup writes after the
-    // watch started. Write a marker and drop every batch up to the one that
+    // The watcher can still deliver the fixture's own setup writes after
+    // the watch started. Write a marker and drop every batch up to the one that
     // carries it, so the checks below only see their own changes.
     tokio::time::sleep(Duration::from_millis(200)).await;
     fs::write(root.join("m1/views/settle.xml"), "<odoo/>").expect("write marker");

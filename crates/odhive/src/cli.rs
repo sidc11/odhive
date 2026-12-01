@@ -48,7 +48,7 @@ pub enum Command {
     Serve(ServeArgs),
     /// Stop the background service and the instances it runs.
     Quit,
-    /// Let systemd (Linux) or launchd (macOS) start the service at login.
+    /// Let systemd start the service at login.
     #[command(subcommand)]
     Service(ServiceCommand),
 }

@@ -13,7 +13,7 @@
   import { routeHref, router } from '../lib/router.svelte'
 
   /** `null` = the list of topics. */
-  let { topic: id, platform }: { topic: HelpTopicId | null; platform?: string } = $props()
+  let { topic: id }: { topic: HelpTopicId | null } = $props()
 
   const topic = $derived(id === null ? null : helpTopic(id))
   const next = $derived.by(() => {
@@ -125,7 +125,7 @@
         <section id={section.id} aria-labelledby="{section.id}-heading" class="mt-6 scroll-mt-20">
           <h2 id="{section.id}-heading" class="text-lg font-semibold">{section.heading}</h2>
           <div class="mt-2 flex flex-col gap-3 text-sm leading-relaxed">
-            <HelpBlocks blocks={section.blocks} {platform} />
+            <HelpBlocks blocks={section.blocks} />
           </div>
         </section>
       {/each}

@@ -55,7 +55,7 @@ fn problems(capability: &Value) -> Vec<String> {
     }
     if capability["platforms"]
         .as_array()
-        .is_some_and(|p| p.iter().any(|p| p != "linux" && p != "macOS"))
+        .is_some_and(|p| p.iter().any(|p| p != "linux"))
     {
         problems.push("capability for a platform OdHive doesn't ship for".into());
     }

@@ -1,7 +1,6 @@
-//! The app menu: File, (Edit, Window on macOS), View and Help. Items that
-//! show a page of OdHive open it in the window; they do nothing until the
-//! service answers. "Start OdHive on Login" is here too (File on Linux, the
-//! app menu on macOS): some desktops show no tray.
+//! The app menu: File, View and Help. Items that show a page of OdHive
+//! open it in the window; they do nothing until the service answers.
+//! "Start OdHive on Login" is in File too: some desktops show no tray.
 
 use tauri::menu::{CheckMenuItemBuilder, Menu, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Runtime};
@@ -63,68 +62,26 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, start_on_login: bool) -> tauri::Res
         .build(app)?;
 
     let menu = Menu::new(app)?;
-    if cfg!(target_os = "macos") {
-        let app_menu = SubmenuBuilder::new(app, "OdHive")
-            .item(&about)
-            .item(&updates)
-            .separator()
-            .item(&login)
-            .separator()
-            .services()
-            .separator()
-            .hide()
-            .hide_others()
-            .show_all()
-            .separator()
-            .item(&quit)
-            .build()?;
-        let file = SubmenuBuilder::new(app, "File").close_window().build()?;
-        // Without it copy and paste shortcuts don't work in the page.
-        let edit = SubmenuBuilder::new(app, "Edit")
-            .undo()
-            .redo()
-            .separator()
-            .cut()
-            .copy()
-            .paste()
-            .select_all()
-            .build()?;
-        let view = SubmenuBuilder::new(app, "View")
-            .item(&dashboard)
-            .item(&reload)
-            .separator()
-            .fullscreen()
-            .build()?;
-        let window = SubmenuBuilder::new(app, "Window")
-            .minimize()
-            .maximize()
-            .build()?;
-        let help_menu = SubmenuBuilder::new(app, "Help").item(&help).build()?;
-        for submenu in [&app_menu, &file, &edit, &view, &window, &help_menu] {
-            menu.append(submenu)?;
-        }
-    } else {
-        let file = SubmenuBuilder::new(app, "File")
-            .item(&login)
-            .separator()
-            .item(&quit)
-            .build()?;
-        let fullscreen = item(FULLSCREEN, "Full Screen", Some("F11"))?;
-        let view = SubmenuBuilder::new(app, "View")
-            .item(&dashboard)
-            .item(&reload)
-            .separator()
-            .item(&fullscreen)
-            .build()?;
-        let help_menu = SubmenuBuilder::new(app, "Help")
-            .item(&help)
-            .separator()
-            .item(&updates)
-            .item(&about)
-            .build()?;
-        for submenu in [&file, &view, &help_menu] {
-            menu.append(submenu)?;
-        }
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&login)
+        .separator()
+        .item(&quit)
+        .build()?;
+    let fullscreen = item(FULLSCREEN, "Full Screen", Some("F11"))?;
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&dashboard)
+        .item(&reload)
+        .separator()
+        .item(&fullscreen)
+        .build()?;
+    let help_menu = SubmenuBuilder::new(app, "Help")
+        .item(&help)
+        .separator()
+        .item(&updates)
+        .item(&about)
+        .build()?;
+    for submenu in [&file, &view, &help_menu] {
+        menu.append(submenu)?;
     }
     Ok(menu)
 }

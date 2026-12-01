@@ -16,8 +16,8 @@
 OdHive runs and manages Odoo development servers on your own computer. Pick
 an Odoo, point it at your modules, press **Start**: OdHive sets up Python and
 the requirements, picks a free port and a database, reloads Odoo when you save
-a file and shows the logs in one place. It is a desktop app for Linux and
-macOS, with a single `odhive` command behind it for the terminal.
+a file and shows the logs in one place. It is a desktop app for Linux, with a
+single `odhive` command behind it for the terminal.
 
 <p align="center">
   <picture>
@@ -38,8 +38,7 @@ packages also install the `odhive` command.
 | Fedora, RHEL, Rocky, Alma | Download `odhive-<version>-1.x86_64.rpm`, then `sudo dnf install ./odhive-<version>-1.x86_64.rpm` |
 | Any Linux (x86_64) | Download `odhive_<version>_amd64.AppImage`, `chmod +x` it and run it; it updates itself |
 | Arch Linux | `yay -S odhive-bin` (AUR) |
-| macOS (Apple silicon / Intel) | `brew install --cask sidc11/tap/odhive-desktop`, or the `.dmg` from the release |
-| CLI and service only (Linux, macOS) | `brew install sidc11/tap/odhive`, or the script below |
+| CLI and service only (x86_64, arm64) | the script below |
 
 ```sh
 curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh | sh
@@ -47,10 +46,6 @@ curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh 
 
 The script installs `odhive` into `~/.local/bin` for your user (never with
 `sudo`) and checks the download's SHA-256 first.
-
-**macOS:** the app is not notarized yet. The first time, open it from Finder
-with right-click → **Open** (or System Settings → Privacy & Security → **Open
-Anyway**).
 
 To check a download against the build that made it:
 
@@ -111,12 +106,12 @@ The **Help** page inside OdHive walks through everything below.
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
 - **Desktop app** — tray menu, notifications when a server fails, start at
-  login, and updates for the AppImage and macOS app from signed releases.
+  login, and updates for the AppImage from signed releases.
 - **Simple by default** — three main actions, plain words, friendly errors
   with a fix to try; **Advanced** shows the rest.
 
-Scope of v0.1: Odoo **19** and **20**, on **Linux** (x86_64; the CLI also on
-arm64) and **macOS** (Apple silicon and Intel). No Docker yet.
+Scope: Odoo **19** and **20**, on **Linux** only (x86_64; the CLI also on
+arm64). No Docker yet.
 
 ## Command line
 
@@ -131,16 +126,15 @@ odhive --no-browser     # print a one-time sign-in link instead
 odhive serve            # start the service only
 odhive serve --foreground   # run it in this terminal until Ctrl+C
 odhive quit             # stop the service and the Odoo servers it runs
-odhive service install  # start it at login (systemd user unit / launchd agent)
+odhive service install  # start it at login (systemd user unit)
 odhive service uninstall                 # stop it and its servers, remove it
 odhive service uninstall --keep-running  # no longer at login, keep it running
 ```
 
-With `odhive service install`, systemd (Linux) or launchd (macOS) owns the
-service: it starts at login, and `odhive` starts it through them. The
-service gets the `PATH` of the shell you install from, so it finds the same
-`uv`, `git` and Python. Its log is in `journalctl --user -u odhive` on Linux
-and in `service.log` in the OdHive data folder on macOS. The desktop app's
+With `odhive service install`, systemd owns the service: it starts at login,
+and `odhive` starts it through systemd. The service gets the `PATH` of the
+shell you install from, so it finds the same `uv`, `git` and Python. Its log
+is in `journalctl --user -u odhive`. The desktop app's
 "Start OdHive on Login" check (tray and app menu) runs the same commands.
 
 Projects can also be handled from the terminal:
@@ -165,8 +159,7 @@ output is also written to `projects/<name>/logs/<instance>.log`.
 Text, Zed, JetBrains IDEs, Kate, gedit), otherwise `code`. Only files inside
 the project, its addons folders and its Odoo sources open. To pick another
 editor, or a terminal editor in a terminal window, set `editor` at the top of
-OdHive's `config.toml` (`~/.config/odhive/` on Linux,
-`~/Library/Application Support/odhive/` on macOS):
+OdHive's `config.toml` (`~/.config/odhive/`):
 
 ```toml
 editor = ["kitty", "-e", "nvim", "+{line}", "{file}"]

@@ -136,7 +136,7 @@ mod tests {
         for p in AVOIDED_PORTS {
             assert!(!range.contains(p), "fallback range {range:?} contains {p}");
         }
-        // Below the Linux (32768+) and macOS (49152+) ephemeral ranges.
+        // Below the Linux ephemeral range (32768+).
         assert!(range.end < 32_768);
         // Unprivileged: no root needed to bind.
         assert!(range.start >= 1024);

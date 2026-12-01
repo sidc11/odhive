@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'install.sh');
 
 const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
-const os = process.platform === 'darwin' ? 'apple-darwin' : 'unknown-linux-musl';
+const os = 'unknown-linux-musl';
 const ARCHIVE = `odhive-${arch}-${os}.tar.gz`;
 
 /** A release folder holding an archive made from `make(dir)`, and its checksum. */

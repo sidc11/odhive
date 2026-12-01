@@ -39,8 +39,8 @@ body:
   - type: dropdown
     id: os
     attributes:
-      label: Operating system
-      options: ["Linux", "macOS"]
+      label: Linux distribution
+      options: ["Ubuntu / Debian", "Fedora / RHEL", "Arch", "other Linux"]
     validations:
       required: true
   - type: textarea

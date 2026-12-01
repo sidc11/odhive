@@ -480,12 +480,6 @@
     "version": "1.2.5"
   },
   {
-    "license": "MIT",
-    "name": "nix",
-    "repository": "https://github.com/nix-rust/nix",
-    "version": "0.32.0"
-  },
-  {
     "license": "CC0-1.0",
     "name": "notify",
     "repository": "https://github.com/notify-rs/notify.git",
@@ -502,30 +496,6 @@
     "name": "nu-ansi-term",
     "repository": "https://github.com/nushell/nu-ansi-term",
     "version": "0.50.3"
-  },
-  {
-    "license": "Zlib OR Apache-2.0 OR MIT",
-    "name": "objc2-core-foundation",
-    "repository": "https://github.com/madsmtm/objc2",
-    "version": "0.3.2"
-  },
-  {
-    "license": "Zlib OR Apache-2.0 OR MIT",
-    "name": "objc2-core-services",
-    "repository": "https://github.com/madsmtm/objc2",
-    "version": "0.3.2"
-  },
-  {
-    "license": "Zlib OR Apache-2.0 OR MIT",
-    "name": "objc2-io-kit",
-    "repository": "https://github.com/madsmtm/objc2",
-    "version": "0.3.2"
-  },
-  {
-    "license": "Zlib OR Apache-2.0 OR MIT",
-    "name": "objc2-system-configuration",
-    "repository": "https://github.com/madsmtm/objc2",
-    "version": "0.3.2"
   },
   {
     "license": "MIT OR Apache-2.0",

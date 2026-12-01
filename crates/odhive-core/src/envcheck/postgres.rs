@@ -84,7 +84,7 @@ pub(crate) async fn probe(
     match connect(target, timeout).await {
         Err(e) => (failure_check(target, e, path_var, pm), None),
         Ok(conn) => {
-            let (mut c, facts) = connected(target, &conn.client, requirements, pm).await;
+            let (mut c, facts) = connected(target, &conn.client, requirements).await;
             c.location = Some(conn.label());
             if matches!(conn.place, Place::Tcp(_)) && !target.socket_dirs.is_empty() {
                 c.details.push(
@@ -193,7 +193,7 @@ pub(crate) fn failure_check(
 ) -> Check {
     match err {
         ConnectError::Tls(mode) => tls_required(mode),
-        ConnectError::Refused { label, why } => refused(target, &label, why, pm),
+        ConnectError::Refused { label, why } => refused(target, &label, why),
         ConnectError::Unreachable(tried) => {
             unreachable_check(target, tried, server_installed(path_var), pm)
         }
@@ -330,7 +330,6 @@ async fn connected(
     target: &PgTarget,
     client: &Client,
     requirements: &[Requirement],
-    pm: Option<PackageManager>,
 ) -> (Check, Option<ServerFacts>) {
     let id = CheckId::Postgresql;
     let info = match server_info(client).await {
@@ -389,7 +388,7 @@ async fn connected(
             let sql = format!("ALTER ROLE {} CREATEDB", quote_ident(&info.role));
             fix = Some(Fix {
                 text: format!("Allow role {} to create databases.", info.role),
-                commands: vec![as_postgres(pm, &format!("psql -c {}", shell_quote(&sql)))],
+                commands: vec![format!("sudo -u postgres psql -c {}", shell_quote(&sql))],
                 url: None,
             });
         }
@@ -401,14 +400,14 @@ async fn connected(
                 .into(),
         );
         if fix.is_none() {
-            fix = Some(create_role_fix(&target.user_label(), pm));
+            fix = Some(create_role_fix(&target.user_label()));
         }
     }
     c.fix = fix;
     (c, Some(info))
 }
 
-fn refused(target: &PgTarget, label: &str, why: Refusal, pm: Option<PackageManager>) -> Check {
+fn refused(target: &PgTarget, label: &str, why: Refusal) -> Check {
     let id = CheckId::Postgresql;
     let user = target.user_label();
     let mut c = match why {
@@ -447,7 +446,7 @@ fn refused(target: &PgTarget, label: &str, why: Refusal, pm: Option<PackageManag
                 format!("PostgreSQL runs, but has no role {user}"),
             );
             c.details.push(message);
-            c.fix = Some(create_role_fix(&user, pm));
+            c.fix = Some(create_role_fix(&user));
             c
         }
         Refusal::Other(message) => {
@@ -503,8 +502,8 @@ fn server_installed(path_var: Option<&OsStr>) -> bool {
     }) {
         return true;
     }
-    // Debian keeps the server off PATH; Homebrew's versioned formulae too.
-    ["/usr/lib/postgresql", "/opt/homebrew/opt", "/usr/local/opt"]
+    // Debian keeps the server off PATH.
+    ["/usr/lib/postgresql"]
         .iter()
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flatten()
@@ -518,13 +517,9 @@ fn server_installed(path_var: Option<&OsStr>) -> bool {
 }
 
 fn server_fix(pm: Option<PackageManager>, installed: bool, user: &str) -> Fix {
-    use PackageManager::{Apt, Brew, Dnf, Pacman};
+    use PackageManager::{Apt, Dnf, Pacman};
     let mut commands: Vec<String> = Vec::new();
     let text = match (pm, installed) {
-        (Some(Brew), true) => {
-            commands.push("brew services list".into());
-            "Start PostgreSQL with brew services start <the postgresql formula listed>.".to_owned()
-        }
         (Some(Pacman), true) => {
             commands.push("sudo systemctl enable --now postgresql".into());
             "Start the server. On a fresh install, create its data folder first: sudo -iu postgres initdb -D /var/lib/postgres/data".to_owned()
@@ -533,13 +528,13 @@ fn server_fix(pm: Option<PackageManager>, installed: bool, user: &str) -> Fix {
             commands.push("sudo systemctl enable --now postgresql".into());
             "Start the server. On a fresh install, create its data folder first: sudo postgresql-setup --initdb".to_owned()
         }
-        (Some(_), true) => {
+        (Some(Apt), true) => {
             commands.push("sudo systemctl enable --now postgresql".into());
             "Start the server.".to_owned()
         }
         (Some(Apt), false) => {
             commands.push(Apt.install_command(&["postgresql"]));
-            commands.push(create_role_command(Some(Apt), user));
+            commands.push(create_role_command(user));
             "Install PostgreSQL (it starts on its own) and create a role for your user.".to_owned()
         }
         (Some(Pacman), false) => {
@@ -547,7 +542,7 @@ fn server_fix(pm: Option<PackageManager>, installed: bool, user: &str) -> Fix {
                 Pacman.install_command(&["postgresql"]),
                 "sudo -iu postgres initdb -D /var/lib/postgres/data".into(),
                 "sudo systemctl enable --now postgresql".into(),
-                create_role_command(Some(Pacman), user),
+                create_role_command(user),
             ]);
             "Install PostgreSQL, create its data folder, start it and create a role for your user."
                 .to_owned()
@@ -557,17 +552,10 @@ fn server_fix(pm: Option<PackageManager>, installed: bool, user: &str) -> Fix {
                 Dnf.install_command(&["postgresql-server"]),
                 "sudo postgresql-setup --initdb".into(),
                 "sudo systemctl enable --now postgresql".into(),
-                create_role_command(Some(Dnf), user),
+                create_role_command(user),
             ]);
             "Install PostgreSQL, create its data folder, start it and create a role for your user."
                 .to_owned()
-        }
-        (Some(Brew), false) => {
-            commands.extend([
-                Brew.install_command(&["postgresql@17"]),
-                "brew services start postgresql@17".into(),
-            ]);
-            "Install and start PostgreSQL (Homebrew creates a role for your user).".to_owned()
         }
         (None, _) => "Install and start PostgreSQL, then create a role for your user that may create databases.".to_owned(),
     };
@@ -578,26 +566,20 @@ fn server_fix(pm: Option<PackageManager>, installed: bool, user: &str) -> Fix {
     }
 }
 
-fn create_role_fix(user: &str, pm: Option<PackageManager>) -> Fix {
+fn create_role_fix(user: &str) -> Fix {
     Fix {
         text: format!("Create a role named {user} that may create databases."),
-        commands: vec![create_role_command(pm, user)],
+        commands: vec![create_role_command(user)],
         url: None,
     }
 }
 
-fn create_role_command(pm: Option<PackageManager>, user: &str) -> String {
-    as_postgres(pm, &format!("createuser --createdb {}", shell_quote(user)))
-}
-
-/// `command` run as the `postgres` OS user; Homebrew's server belongs to
-/// the user who installed it.
-fn as_postgres(pm: Option<PackageManager>, command: &str) -> String {
-    if pm == Some(PackageManager::Brew) {
-        command.to_owned()
-    } else {
-        format!("sudo -u postgres {command}")
-    }
+/// `createuser` run as the `postgres` OS user, which owns the server.
+fn create_role_command(user: &str) -> String {
+    format!(
+        "sudo -u postgres createuser --createdb {}",
+        shell_quote(user)
+    )
 }
 
 /// `s` as one word in a POSIX shell command shown to the user.
@@ -647,12 +629,12 @@ mod unit_tests {
         assert_eq!(quote_ident("sid"), "\"sid\"");
         assert_eq!(quote_ident("a\"b"), "\"a\"\"b\"");
         assert_eq!(
-            create_role_command(Some(PackageManager::Apt), "sid"),
+            create_role_command("sid"),
             "sudo -u postgres createuser --createdb sid"
         );
         assert_eq!(
-            create_role_command(Some(PackageManager::Brew), "a b"),
-            "createuser --createdb 'a b'"
+            create_role_command("a b"),
+            "sudo -u postgres createuser --createdb 'a b'"
         );
     }
 

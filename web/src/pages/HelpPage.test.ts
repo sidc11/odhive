@@ -3,11 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { HELP_TOPICS, ISSUES_URL, PROBLEM_HELP } from '../lib/help/topics'
 import HelpPage from './HelpPage.svelte'
 
-const linux = 'Mozilla/5.0 (X11; Linux x86_64)'
 
 describe('HelpPage', () => {
   it('lists every topic by group, with the online links', () => {
-    render(HelpPage, { topic: null, platform: linux })
+    render(HelpPage, { topic: null })
     expect(screen.getByRole('heading', { level: 1, name: 'Help' })).toBeInTheDocument()
     for (const group of ['Start here', 'How to', 'When something goes wrong', 'Reference', 'Online']) {
       expect(screen.getByRole('heading', { level: 2, name: group })).toBeInTheDocument()
@@ -20,7 +19,7 @@ describe('HelpPage', () => {
   })
 
   it('opens every outside link in a new tab without the opener or referrer', () => {
-    render(HelpPage, { topic: null, platform: linux })
+    render(HelpPage, { topic: null })
     const outside = screen.getAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('https://'))
     expect(outside).toHaveLength(3)
     for (const link of outside) {
@@ -31,7 +30,7 @@ describe('HelpPage', () => {
   })
 
   it('shows a topic with its sections, steps and the next topic', () => {
-    render(HelpPage, { topic: 'getting-started', platform: linux })
+    render(HelpPage, { topic: 'getting-started' })
     expect(screen.getByRole('heading', { level: 1, name: 'Getting started' })).toBeInTheDocument()
     const steps = screen.getByRole('region', { name: 'Make your first project' })
     const items = within(steps).getAllByRole('listitem')
@@ -45,7 +44,7 @@ describe('HelpPage', () => {
   })
 
   it('shows each screenshot once in the light theme, the dark one hidden', () => {
-    const { container } = render(HelpPage, { topic: 'getting-started', platform: linux })
+    const { container } = render(HelpPage, { topic: 'getting-started' })
     const figures = container.querySelectorAll('[data-testid="help-image"]')
     expect(figures).toHaveLength(3)
     const [light, dark] = Array.from(figures[0]?.querySelectorAll('img') ?? [])
@@ -59,7 +58,7 @@ describe('HelpPage', () => {
   })
 
   it('lists the known problems with a table of contents', () => {
-    render(HelpPage, { topic: 'troubleshooting', platform: linux })
+    render(HelpPage, { topic: 'troubleshooting' })
     const contents = screen.getByRole('navigation', { name: 'On this page' })
     const first = within(contents).getByRole('link', { name: PROBLEM_HELP.postgres_down.heading })
     expect(first).toHaveAttribute('href', '#postgres_down')
@@ -67,10 +66,10 @@ describe('HelpPage', () => {
     expect(screen.getByText('odhive', { selector: 'code' })).toBeInTheDocument()
   })
 
-  it('shows the keyboard shortcuts of this machine', () => {
-    render(HelpPage, { topic: 'shortcuts', platform: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)' })
+  it('shows the keyboard shortcuts', () => {
+    render(HelpPage, { topic: 'shortcuts' })
     expect(screen.getByRole('heading', { level: 3, name: 'Command palette' })).toBeInTheDocument()
-    expect(screen.getAllByText('⌘').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Ctrl').length).toBeGreaterThan(0)
     // The last topic leads back to the list.
     expect(screen.getAllByRole('link', { name: 'All help' }).length).toBeGreaterThan(0)
   })

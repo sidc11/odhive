@@ -110,9 +110,8 @@ fn validate_rejects_bad_db_workers_and_env() {
 }
 
 #[test]
-fn port_in_use_is_detected_on_linux_and_macos_messages() {
+fn port_in_use_is_detected() {
     assert!(is_port_in_use("OSError: [Errno 98] Address already in use"));
-    assert!(is_port_in_use("OSError: [Errno 48] Address already in use"));
     assert!(!is_port_in_use(
         "HTTP service (werkzeug) running on host:8069"
     ));

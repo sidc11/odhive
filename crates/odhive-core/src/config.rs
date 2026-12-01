@@ -1,8 +1,7 @@
 //! Global OdHive configuration: workspace root, sources registry and projects index.
 //!
-//! Stored as TOML in the platform config directory:
-//! - Linux: `$XDG_CONFIG_HOME/odhive/config.toml` (default `~/.config/odhive/`)
-//! - macOS: `~/Library/Application Support/odhive/config.toml`
+//! Stored as TOML in `$XDG_CONFIG_HOME/odhive/config.toml` (default
+//! `~/.config/odhive/`).
 //!
 //! The file and its directory are private to the user (`0600` / `0700`) and every
 //! write is atomic (temp file in the same directory, then rename).
@@ -105,7 +104,7 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Resolves the platform directories (XDG on Linux, `Application Support` on macOS).
+    /// Resolves the XDG directories.
     ///
     /// # Errors
     /// Returns [`ConfigError::NoHomeDir`] when no home directory is available.

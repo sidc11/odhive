@@ -1,4 +1,4 @@
-//! "Start OdHive on Login": the same systemd user unit / launchd agent as
+//! "Start OdHive on Login": the same systemd user unit as
 //! `odhive service install`. The app runs the `odhive` binary next to it
 //! (never through a shell) to turn it on or off, so there is one place
 //! that writes the unit; whether it is on is read from the unit's file.

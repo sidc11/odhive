@@ -146,11 +146,7 @@ pub(super) async fn git(
 ) -> Check {
     let id = CheckId::Git;
     let fix = || Fix {
-        text: if pm == Some(PackageManager::Brew) {
-            "Install git (or the Xcode command line tools: xcode-select --install).".into()
-        } else {
-            "Install git.".into()
-        },
+        text: "Install git.".into(),
         commands: pm
             .map(|m| m.install_command(&["git"]))
             .into_iter()
@@ -189,7 +185,7 @@ pub(super) async fn uv(
     let fix = || Fix {
         text: "Optional: uv creates venvs and installs requirements much faster than pip.".into(),
         commands: match pm {
-            Some(m @ (PackageManager::Brew | PackageManager::Pacman)) => {
+            Some(m @ PackageManager::Pacman) => {
                 vec![m.install_command(&["uv"])]
             }
             _ => Vec::new(),
@@ -227,7 +223,7 @@ mod parse_tests {
         let cases = [
             ("git version 2.47.1", "git version", Some("2.47.1")),
             (
-                "git version 2.39.5 (Apple Git-154)",
+                "git version 2.39.5 (Debian 1:2.39.5-0+deb12u2)",
                 "git version",
                 Some("2.39.5"),
             ),

@@ -11,13 +11,8 @@ use std::process::Command;
 
 use serde_json::Value;
 
-/// Targets of the release builds (Linux musl and macOS, both arches).
-const TARGETS: [&str; 4] = [
-    "x86_64-unknown-linux-musl",
-    "aarch64-unknown-linux-musl",
-    "x86_64-apple-darwin",
-    "aarch64-apple-darwin",
-];
+/// Targets of the release builds (Linux musl, both arches).
+const TARGETS: [&str; 2] = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"];
 
 fn workspace() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")

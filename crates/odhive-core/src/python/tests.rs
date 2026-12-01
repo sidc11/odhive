@@ -441,7 +441,7 @@ async fn real_probe_ignores_python_env() {
 }
 
 /// A path seen again (PATH, then uv) merges its origin even when the path is not
-/// canonical — e.g. macOS temp dirs under `/var`, which is `/private/var`.
+/// canonical (e.g. reached through a symlinked folder).
 #[tokio::test]
 async fn repeated_non_canonical_path_keeps_both_origins() {
     let dir = tempfile::tempdir().expect("tempdir");

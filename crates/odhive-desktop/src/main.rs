@@ -129,16 +129,12 @@ fn main() -> anyhow::Result<()> {
         })
         .build(tauri::generate_context!())
         .context("the OdHive window failed")?;
-    app.run(|app, event| match event {
-        RunEvent::Exit => {
-            if let Some(tracker) = app.try_state::<Tracker>() {
-                tracker.save();
-            }
+    app.run(|app, event| {
+        if let RunEvent::Exit = event
+            && let Some(tracker) = app.try_state::<Tracker>()
+        {
+            tracker.save();
         }
-        // The Dock icon was clicked while the window was in the tray.
-        #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => show_window(app),
-        _ => {}
     });
     Ok(())
 }

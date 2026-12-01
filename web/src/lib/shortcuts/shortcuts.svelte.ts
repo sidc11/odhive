@@ -12,9 +12,9 @@ export interface ShortcutGroup {
   shortcuts: Shortcut[]
 }
 
-/** The shortcut list, with the modifier written as this machine does. */
-export function shortcutGroups(platform = navigator.userAgent): ShortcutGroup[] {
-  const mod = /Mac|iPhone|iPad/.test(platform) ? '⌘' : 'Ctrl'
+/** The shortcut list. */
+export function shortcutGroups(): ShortcutGroup[] {
+  const mod = 'Ctrl'
   return [
     {
       title: 'Everywhere',

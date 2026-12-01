@@ -15,7 +15,7 @@ use crate::conf::{MASK, OdooOptions};
 use crate::project::EnvVars;
 
 /// Socket folders libpq builds use: Debian, Arch, Fedora (`/run/postgresql`,
-/// also as `/var/run/postgresql`) and Homebrew / upstream (`/tmp`).
+/// also as `/var/run/postgresql`) and upstream builds (`/tmp`).
 pub const SOCKET_DIRS: [&str; 3] = ["/run/postgresql", "/var/run/postgresql", "/tmp"];
 
 /// Odoo's `db_sslmode`. Without a TLS stack OdHive connects in plain text,

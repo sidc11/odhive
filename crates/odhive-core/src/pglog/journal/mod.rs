@@ -52,24 +52,18 @@ const JOURNALCTL: &[&str] = &["/usr/bin/journalctl", "/bin/journalctl"];
 static UNIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^postgresql(?:-\d{1,3})?\.service$").expect("valid regex"));
 
-/// journalctl, when this system has it (Linux only).
+/// journalctl, when this system has it.
 #[must_use]
 pub fn default_journalctl() -> Option<PathBuf> {
-    if cfg!(target_os = "macos") {
-        return None;
-    }
     JOURNALCTL
         .iter()
         .map(PathBuf::from)
         .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file()))
 }
 
-/// The systemd folders holding unit files (Linux only).
+/// The systemd folders holding unit files.
 #[must_use]
 pub fn default_unit_dirs() -> Vec<PathBuf> {
-    if cfg!(target_os = "macos") {
-        return Vec::new();
-    }
     [
         "/etc/systemd/system",
         "/usr/lib/systemd/system",

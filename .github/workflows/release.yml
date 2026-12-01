@@ -84,8 +84,6 @@ jobs:
         include:
           - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
           - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
     env:
       TARGET: ${{ matrix.target }}
@@ -102,16 +100,13 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
       - name: musl C toolchain
-        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - name: Build
         run: cargo build --release --locked -p odhive --target "$TARGET"
-      - name: Static on Linux
-        if: runner.os == 'Linux'
+      - name: Static
         run: |
           file "target/$TARGET/release/odhive" | tee /dev/stderr | grep -Eq 'statically linked|static-pie linked'
       - name: Runs
-        if: matrix.target != 'x86_64-apple-darwin' || runner.arch == 'X64'
         run: target/$TARGET/release/odhive --version
       - name: Archive and checksum
         run: |
@@ -148,18 +143,6 @@ jobs:
             cli: x86_64-unknown-linux-musl
             bundles: deb,rpm,appimage
             configs: --config tauri.release.conf.json --config tauri.release-linux.conf.json
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            cli: aarch64-apple-darwin
-            bundles: app,dmg
-            configs: --config tauri.release.conf.json
-            arch: aarch64
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            cli: x86_64-apple-darwin
-            bundles: app,dmg
-            configs: --config tauri.release.conf.json
-            arch: x64
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -168,14 +151,12 @@ jobs:
       TARGET: ${{ matrix.target }}
       BUNDLES: ${{ matrix.bundles }}
       CONFIGS: ${{ matrix.configs }}
-      ARCH: ${{ matrix.arch }}
       VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: WebKitGTK and bundling tools
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev file xdg-utils
@@ -205,21 +186,12 @@ jobs:
         run: |
           out="target/$TARGET/release/bundle"
           mkdir -p dist
-          if [ "$RUNNER_OS" = Linux ]; then
-            cp "$out"/deb/*.deb "$out"/deb/*.deb.sig "$out"/rpm/*.rpm "$out"/rpm/*.rpm.sig \
-               "$out"/appimage/*.AppImage "$out"/appimage/*.AppImage.sig dist/
-            test -f "dist/odhive_${VERSION}_amd64.deb"
-            test -f "dist/odhive_${VERSION}_amd64.AppImage"
-            dpkg-deb --field "dist/odhive_${VERSION}_amd64.deb" Package Version Depends
-            dpkg-deb --contents "dist/odhive_${VERSION}_amd64.deb" | grep -E '(^| )(\./)?usr/bin/odhive$'
-          else
-            cp "$out"/dmg/*.dmg dist/
-            # One name per architecture (both are `OdHive.app.tar.gz`).
-            cp "$out/macos/OdHive.app.tar.gz" "dist/OdHive_${VERSION}_${ARCH}.app.tar.gz"
-            cp "$out/macos/OdHive.app.tar.gz.sig" "dist/OdHive_${VERSION}_${ARCH}.app.tar.gz.sig"
-            test -x "$out/macos/OdHive.app/Contents/MacOS/odhive"
-            codesign --verify --deep "$out/macos/OdHive.app"
-          fi
+          cp "$out"/deb/*.deb "$out"/deb/*.deb.sig "$out"/rpm/*.rpm "$out"/rpm/*.rpm.sig \
+             "$out"/appimage/*.AppImage "$out"/appimage/*.AppImage.sig dist/
+          test -f "dist/odhive_${VERSION}_amd64.deb"
+          test -f "dist/odhive_${VERSION}_amd64.AppImage"
+          dpkg-deb --field "dist/odhive_${VERSION}_amd64.deb" Package Version Depends
+          dpkg-deb --contents "dist/odhive_${VERSION}_amd64.deb" | grep -E '(^| )(\./)?usr/bin/odhive$'
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -301,7 +273,7 @@ jobs:
           sha256sum -- * > ../SHA256SUMS
           mv ../SHA256SUMS SHA256SUMS
           cat SHA256SUMS
-      - name: Package files (AUR, Homebrew tap)
+      - name: Package files (AUR)
         if: ${{ !contains(env.VERSION, '-') }}
         run: node ci/release/packages.mjs "$VERSION" dist/SHA256SUMS packages
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

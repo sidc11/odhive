@@ -387,9 +387,6 @@ fn python_fix(
         Some(PackageManager::Apt) => {
             vec![PackageManager::Apt.install_command(&["python3", "python3-venv", "python3-dev"])]
         }
-        Some(PackageManager::Brew) => {
-            vec![PackageManager::Brew.install_command(&[&format!("python@{version}")])]
-        }
         Some(m) => vec![m.install_command(&[if m == PackageManager::Pacman {
             "python"
         } else {

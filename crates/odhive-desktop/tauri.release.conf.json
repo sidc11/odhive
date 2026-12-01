@@ -9,10 +9,6 @@
     "publisher": "Siddharth Chaudhari",
     "copyright": "Copyright 2026 Siddharth Chaudhari",
     "license": "Apache-2.0",
-    "homepage": "https://github.com/sidc11/odhive",
-    "macOS": {
-      "signingIdentity": "-",
-      "minimumSystemVersion": "11.0"
-    }
+    "homepage": "https://github.com/sidc11/odhive"
   }
 }

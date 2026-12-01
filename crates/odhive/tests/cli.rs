@@ -551,11 +551,7 @@ fn ctrl_c_during_startup_leaves_no_orphans() {
 
 /// OdHive's data folder inside this test's HOME.
 fn data_dir(env: &Env) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        env.home.join("Library/Application Support/odhive")
-    } else {
-        env.home.join(".local/share/odhive")
-    }
+    env.home.join(".local/share/odhive")
 }
 
 /// Sends a plain HTTP/1.1 GET to the UI port; returns the raw response.
@@ -832,21 +828,15 @@ fn sigterm_ends_a_foreground_service_cleanly() {
     assert!(port_free(18_955));
 }
 
-/// Where `odhive service install` puts the unit / agent file.
+/// Where `odhive service install` puts the unit file.
 fn service_file(env: &Env) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        env.home
-            .join("Library/LaunchAgents/io.github.sidc11.odhive.plist")
-    } else {
-        env.home.join(".config/systemd/user/odhive.service")
-    }
+    env.home.join(".config/systemd/user/odhive.service")
 }
 
-/// A folder with a fake `systemctl` and `launchctl` that log their
-/// arguments to `$HOME/manager.log`, start the service like the real ones
-/// would (on `start`, `kickstart`, `bootstrap`) and stop it on
-/// `disable --now` / `bootout`; launchd's `print` finds the agent between
-/// `bootstrap` and `bootout`. Calls whose arguments contain `fail_on` fail.
+/// A folder with a fake `systemctl` that logs its arguments to
+/// `$HOME/manager.log`, starts the service like the real one would (on
+/// `start`) and stops it on `disable --now`. Calls whose arguments contain
+/// `fail_on` fail.
 fn fake_manager(env: &Env, port: u16, fail_on: &str) -> PathBuf {
     let bin = env.home.join("fake-manager");
     fs::create_dir_all(&bin).expect("mkdir");
@@ -855,20 +845,16 @@ fn fake_manager(env: &Env, port: u16, fail_on: &str) -> PathBuf {
         "#!/bin/sh\n\
          echo \"$*\" >> \"$HOME/manager.log\"\n\
          case \" $* \" in *\" {fail_on} \"*) echo 'Failed to connect to bus' >&2; exit 1 ;; esac\n\
-         case \" $* \" in *' bootstrap '*) touch \"$HOME/agent-loaded\" ;; *' bootout '*) rm -f \"$HOME/agent-loaded\" ;; esac\n\
          case \" $* \" in\n\
-           *' print '*) [ -f \"$HOME/agent-loaded\" ] || exit 113 ;;\n\
-           *' start '*|*' kickstart '*|*' bootstrap '*)\n\
+           *' start '*)\n\
              '{odhive}' --port {port} serve --foreground --detached </dev/null >/dev/null 2>>\"$HOME/service.err\" & ;;\n\
-           *' --now '*|*' bootout '*) '{odhive}' quit >/dev/null 2>&1 ;;\n\
+           *' --now '*) '{odhive}' quit >/dev/null 2>&1 ;;\n\
          esac\n\
          exit 0\n"
     );
-    for name in ["systemctl", "launchctl"] {
-        let p = bin.join(name);
-        fs::write(&p, &script).expect("write");
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).expect("chmod");
-    }
+    let p = bin.join("systemctl");
+    fs::write(&p, &script).expect("write");
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).expect("chmod");
     let path = std::env::var_os("PATH").expect("PATH");
     let mut dirs = vec![bin];
     dirs.extend(std::env::split_paths(&path));
@@ -907,14 +893,10 @@ fn service_install_hands_the_service_to_the_service_manager() {
     // The service finds the same tools as this shell.
     assert!(text.contains("fake-manager:"), "{text}");
     let log = manager_log(&env);
-    if cfg!(target_os = "macos") {
-        assert!(log.contains("bootstrap gui/"), "{log}");
-    } else {
-        assert_eq!(
-            log,
-            "--user daemon-reload\n--user enable odhive.service\n--user start odhive.service\n"
-        );
-    }
+    assert_eq!(
+        log,
+        "--user daemon-reload\n--user enable odhive.service\n--user start odhive.service\n"
+    );
     let (pid, port) = service_state(&env).expect("state");
     assert_eq!(port, 18_970);
 
@@ -927,17 +909,11 @@ fn service_install_hands_the_service_to_the_service_manager() {
     assert!(out.status.success());
     assert!(port_free(18_971));
 
-    // Reinstalling while it runs leaves it running; on macOS the bootout
-    // stops it and the new agent starts it again.
+    // Reinstalling while it runs leaves it running.
     let err = run(&["--port", "18970", "service", "install"]);
     assert!(err.contains("Updated the OdHive service"), "{err}");
-    if cfg!(target_os = "macos") {
-        assert!(err.contains("running at http://localhost:18970"), "{err}");
-        assert_ne!(service_state(&env).expect("state").0, pid);
-    } else {
-        assert!(err.contains("already running"), "{err}");
-        assert_eq!(service_state(&env), Some((pid, port)));
-    }
+    assert!(err.contains("already running"), "{err}");
+    assert_eq!(service_state(&env), Some((pid, port)));
 
     // Once installed, the launcher starts it through the service manager.
     run(&["quit"]);
@@ -946,10 +922,7 @@ fn service_install_hands_the_service_to_the_service_manager() {
     let err = run(&["--no-browser"]);
     assert!(err.contains("Started OdHive in the background"), "{err}");
     let log = manager_log(&env);
-    assert!(
-        log.contains("--user start odhive.service") || log.contains("kickstart gui/"),
-        "{log}"
-    );
+    assert!(log.contains("--user start odhive.service"), "{log}");
     let (pid, _) = service_state(&env).expect("state");
 
     let err = run(&["service", "uninstall"]);
@@ -957,10 +930,7 @@ fn service_install_hands_the_service_to_the_service_manager() {
     assert!(!file.exists());
     eventually("the service exits", || !alive(pid));
     let log = manager_log(&env);
-    assert!(
-        log.contains("--user disable --now odhive.service") || log.contains("bootout gui/"),
-        "{log}"
-    );
+    assert!(log.contains("--user disable --now odhive.service"), "{log}");
     let err = run(&["service", "uninstall"]);
     assert!(err.contains("not installed"), "{err}");
 }
@@ -987,13 +957,9 @@ fn service_uninstall_can_keep_the_service_running() {
     assert!(!file.exists());
     assert_eq!(service_state(&env), Some((pid, port)));
     let log = manager_log(&env);
-    assert!(!log.contains("--now") && !log.contains("bootout"), "{log}");
-    if !cfg!(target_os = "macos") {
-        assert_eq!(log, "--user disable odhive.service\n--user daemon-reload\n");
-    }
+    assert_eq!(log, "--user disable odhive.service\n--user daemon-reload\n");
 
     // Turned on again while it runs: nothing is stopped or started twice.
-    // (On macOS the uninstall above calls no launchctl: there is no log.)
     let _ = fs::remove_file(env.home.join("manager.log"));
     let err = run(&["--port", "18973", "service", "install"]);
     assert!(err.contains("Installed the OdHive service"), "{err}");
@@ -1001,28 +967,14 @@ fn service_uninstall_can_keep_the_service_running() {
     assert!(file.is_file());
     assert_eq!(service_state(&env), Some((pid, port)));
     let log = manager_log(&env);
-    if cfg!(target_os = "macos") {
-        // Still loaded: no bootout (it would stop the service), no bootstrap.
-        assert!(log.contains("print gui/"), "{log}");
-        assert!(
-            !log.contains("bootout") && !log.contains("bootstrap"),
-            "{log}"
-        );
-    } else {
-        assert_eq!(log, "--user daemon-reload\n--user enable odhive.service\n");
-    }
+    assert_eq!(log, "--user daemon-reload\n--user enable odhive.service\n");
 }
 
 #[test]
 fn a_failed_service_install_leaves_nothing_behind() {
     let env = Env::new();
     let _guard = ServiceGuard(&env);
-    let fail_on = if cfg!(target_os = "macos") {
-        "bootstrap"
-    } else {
-        "enable"
-    };
-    let path = fake_manager(&env, 18_972, fail_on);
+    let path = fake_manager(&env, 18_972, "enable");
     let out = env
         .cmd(&["--port", "18972", "service", "install"])
         .env("PATH", &path)

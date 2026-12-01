@@ -328,8 +328,7 @@ async fn open_runs_the_program_with_the_args() {
 #[tokio::test]
 async fn open_reports_spawn_failures() {
     let dir = tempfile::tempdir().unwrap();
-    // An editor that is gone by the time it is opened. (A file the kernel
-    // can't run is no good here: macOS runs it with `/bin/sh` instead.)
+    // An editor that is gone by the time it is opened.
     let gone = dir.path().join("ed");
     fs::write(&gone, "#!/bin/sh\n").unwrap();
     fs::set_permissions(&gone, fs::Permissions::from_mode(0o755)).unwrap();

@@ -5,11 +5,8 @@
 //
 // Writes, under <out-dir>:
 //   aur/odhive-bin/PKGBUILD, aur/odhive-bin/.SRCINFO   AUR package (desktop app + CLI, from the .deb)
-//   homebrew-tap/Formula/odhive.rb                     CLI and service (static binaries)
-//   homebrew-tap/Casks/odhive-desktop.rb               desktop app (.dmg)
 //
-// They are pushed to the AUR and to sidc11/homebrew-tap by the owner once the
-// release is published (docs/RELEASING.md). Only stable versions get packages.
+// They are pushed to the AUR by the owner once the release is published (docs/RELEASING.md). Only stable versions get packages.
 
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -20,7 +17,7 @@ const HOMEPAGE = `https://github.com/${REPO}`;
 const DESC = 'The daily driver for Odoo developers';
 const MAINTAINER = 'Siddharth Chaudhari (sidc11)';
 
-/** A stable release version: pacman and Homebrew order pre-releases differently. */
+/** A stable release version: pacman orders pre-releases differently. */
 const STABLE = /^\d+\.\d+\.\d+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -44,12 +41,6 @@ export function parseSums(text) {
 export function packageFiles(version) {
 	return {
 		deb: `odhive_${version}_amd64.deb`,
-		cliMacArm: 'odhive-aarch64-apple-darwin.tar.gz',
-		cliMacIntel: 'odhive-x86_64-apple-darwin.tar.gz',
-		cliLinuxArm: 'odhive-aarch64-unknown-linux-musl.tar.gz',
-		cliLinuxIntel: 'odhive-x86_64-unknown-linux-musl.tar.gz',
-		dmgArm: `OdHive_${version}_aarch64.dmg`,
-		dmgIntel: `OdHive_${version}_x64.dmg`,
 	};
 }
 
@@ -142,100 +133,11 @@ export function srcinfo(version, sums) {
 	return lines.join('\n');
 }
 
-/** The Homebrew formula `odhive`: the CLI and service, static binaries. */
-export function formula(version, sums) {
-	checkVersion(version);
-	const f = needed(version, sums);
-	const url = (file) => `${download('#{version}')}/${file.name}`;
-	return `# Made by ci/release/packages.mjs in ${HOMEPAGE} — change it there.
-class Odhive < Formula
-  desc "${DESC}"
-  homepage "${HOMEPAGE}"
-  version "${version}"
-  license "Apache-2.0"
-
-  on_macos do
-    on_arm do
-      url "${url(f.cliMacArm)}"
-      sha256 "${f.cliMacArm.sha256}"
-    end
-    on_intel do
-      url "${url(f.cliMacIntel)}"
-      sha256 "${f.cliMacIntel.sha256}"
-    end
-  end
-
-  on_linux do
-    on_arm do
-      url "${url(f.cliLinuxArm)}"
-      sha256 "${f.cliLinuxArm.sha256}"
-    end
-    on_intel do
-      url "${url(f.cliLinuxIntel)}"
-      sha256 "${f.cliLinuxIntel.sha256}"
-    end
-  end
-
-  def install
-    bin.install "odhive"
-  end
-
-  test do
-    assert_match version.to_s, shell_output("#{bin}/odhive --version")
-  end
-end
-`;
-}
-
-/**
- * The Homebrew cask `odhive-desktop`: the desktop app. Named apart from the
- * formula so \`brew install odhive\` is never ambiguous; the app's update
- * notice (crates/odhive-desktop/src/update.rs) finds it in the Caskroom.
- */
-export function cask(version, sums) {
-	checkVersion(version);
-	const f = needed(version, sums);
-	const bundle = 'io.github.sidc11.odhive';
-	return `# Made by ci/release/packages.mjs in ${HOMEPAGE} — change it there.
-cask "odhive-desktop" do
-  arch arm: "aarch64", intel: "x64"
-
-  version "${version}"
-  sha256 arm:   "${f.dmgArm.sha256}",
-         intel: "${f.dmgIntel.sha256}"
-
-  url "${download('#{version}')}/OdHive_#{version}_#{arch}.dmg"
-  name "OdHive"
-  desc "${DESC}"
-  homepage "${HOMEPAGE}"
-
-  depends_on macos: ">= :big_sur"
-
-  app "OdHive.app"
-
-  zap trash: [
-    "~/Library/Application Support/${bundle}",
-    "~/Library/Caches/${bundle}",
-    "~/Library/Saved Application State/${bundle}.savedState",
-    "~/Library/WebKit/${bundle}",
-  ]
-
-  caveats <<~EOS
-    OdHive is not notarized yet. If macOS refuses to open it, open it once
-    with right-click → Open, or System Settings → Privacy & Security → Open Anyway.
-    Updates come through Homebrew: brew upgrade --cask odhive-desktop
-  EOS
-end
-`;
-}
-
 /** Every package file, by its path under the output folder. */
 export function packages(version, sums) {
 	return {
 		'aur/odhive-bin/PKGBUILD': pkgbuild(version, sums),
 		'aur/odhive-bin/.SRCINFO': srcinfo(version, sums),
-		'homebrew-tap/Formula/odhive.rb': formula(version, sums),
-		'homebrew-tap/Casks/odhive-desktop.rb': cask(version, sums),
 	};
 }
 

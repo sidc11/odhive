@@ -44,7 +44,7 @@ const MAX_PAGES: usize = 20;
 const MAX_TEXT: usize = 200;
 
 /// Notifications whose click is still awaited (one thread each). Past
-/// this, Linux shows them without a click action and macOS skips them.
+/// this, they are shown without a click action.
 const MAX_WAITING: usize = 8;
 
 /// Action id of the notification's Mute button.
@@ -416,8 +416,6 @@ impl Source for Service<'_> {
 
 /// Watches the service until the app ends.
 pub fn watch<R: Runtime>(app: AppHandle<R>, up: Up) {
-    #[cfg(target_os = "macos")]
-    set_application(&app);
     std::thread::spawn(move || {
         let mut watcher = Watcher::default();
         loop {
@@ -431,41 +429,21 @@ pub fn watch<R: Runtime>(app: AppHandle<R>, up: Up) {
     });
 }
 
-/// Notification Center shows notifications of a known app: OdHive once
-/// bundled, Terminal for a development build.
-#[cfg(target_os = "macos")]
-fn set_application<R: Runtime>(app: &AppHandle<R>) {
-    let id = if cfg!(debug_assertions) {
-        "com.apple.Terminal".to_owned()
-    } else {
-        app.config().identifier.clone()
-    };
-    if let Err(e) = notify_rust::set_application(&id) {
-        eprintln!("odhive-desktop: notifications may not show: {e}");
-    }
-}
-
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 
 /// Shows `note`; a click opens the instance's logs.
 fn show<R: Runtime>(app: &AppHandle<R>, port: u16, note: Note) {
     let mut notification = notify_rust::Notification::new();
     notification.summary(&note.title);
-    #[cfg(target_os = "linux")]
     notification
         .body(&escape_markup(&note.body))
         .appname("OdHive")
         .action(DEFAULT, "Show Logs")
         .action(MUTE, "Mute");
-    #[cfg(not(target_os = "linux"))]
-    notification.body(&note.body);
 
     if WAITING.fetch_add(1, Ordering::SeqCst) >= MAX_WAITING {
         WAITING.fetch_sub(1, Ordering::SeqCst);
-        // On macOS a notification is only sent while its click is awaited.
-        if cfg!(target_os = "macos") {
-            eprintln!("odhive-desktop: notification skipped: {}", note.title);
-        } else if let Err(e) = notification.show() {
+        if let Err(e) = notification.show() {
             eprintln!("odhive-desktop: could not show a notification: {e}");
         }
         return;

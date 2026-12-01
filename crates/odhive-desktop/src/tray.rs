@@ -581,7 +581,7 @@ pub fn refresh<R: Runtime>(app: &AppHandle<R>) {
         tray.shown().entries.clear();
         return;
     }
-    // A number beside the icon (macOS menu bar, Linux indicator label).
+    // A number beside the icon (the indicator's label).
     let title = (running > 0).then(|| running.to_string());
     let _ = tray.icon.set_title(title);
     let _ = tray

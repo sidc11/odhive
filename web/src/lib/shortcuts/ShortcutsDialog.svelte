@@ -4,7 +4,7 @@
   import ShortcutList from './ShortcutList.svelte'
   import { isHelpShortcut, type ShortcutsStore } from './shortcuts.svelte'
 
-  let { store = defaultStore, platform }: { store?: ShortcutsStore; platform?: string } = $props()
+  let { store = defaultStore }: { store?: ShortcutsStore } = $props()
 
   function onkeydown(event: KeyboardEvent): void {
     if (store.open || !isHelpShortcut(event)) return
@@ -17,6 +17,6 @@
 
 {#if store.open}
   <Modal title="Keyboard shortcuts" onclose={() => store.hide()} testid="shortcuts-dialog">
-    <ShortcutList {platform} />
+    <ShortcutList />
   </Modal>
 {/if}

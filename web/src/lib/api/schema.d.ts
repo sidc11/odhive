@@ -2540,7 +2540,7 @@ export interface components {
          * @description A system package manager OdHive can name install commands for.
          * @enum {string}
          */
-        PackageManager: "apt" | "pacman" | "dnf" | "brew";
+        PackageManager: "apt" | "pacman" | "dnf";
         /** @description An automatic port that moved away from its starting point. */
         PortChange: {
             /**

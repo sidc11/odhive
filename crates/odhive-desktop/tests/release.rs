@@ -52,8 +52,8 @@ fn the_release_bundles_odhive_next_to_the_app_and_signs_updates() {
         release["bundle"]["externalBin"],
         serde_json::json!(["binaries/odhive"])
     );
-    // Ad-hoc signed on macOS until there is a Developer ID.
-    assert_eq!(release["bundle"]["macOS"]["signingIdentity"], "-");
+    // Linux only: no macOS bundle settings.
+    assert!(release["bundle"].get("macOS").is_none());
     // Not overridden: updater bundles and their signatures are made.
     assert!(release["bundle"].get("createUpdaterArtifacts").is_none());
     assert!(release.get("plugins").is_none());
