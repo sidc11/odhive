@@ -17,7 +17,7 @@
 </script>
 
 <section aria-labelledby="bundle-title" class="mt-6">
-  <h2 id="bundle-title" class="text-lg font-semibold">Debug bundle</h2>
+  <h2 id="bundle-title" class="text-lg font-semibold tracking-tight">Debug bundle</h2>
   <p class="mt-1 text-sm text-fg-muted">
     A zip for a bug report: odhive.toml, odoo.conf, versions and environment checks, and the logs chosen below.
     Passwords, tokens and keys are masked; look the files over before sharing them.

@@ -40,7 +40,7 @@
   $effect(() => usage.start())
 </script>
 
-<h1 class="text-2xl font-semibold">Dashboard</h1>
+<h1 class="text-2xl font-semibold tracking-tight">Dashboard</h1>
 
 {#if projects.state.status === 'ready' && totals}
   {#if totals.projects === 0}
@@ -78,7 +78,7 @@
       >
     </div>
     <h2 class="sr-only">Projects</h2>
-    <ul class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+    <ul class="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
       {#each projects.state.projects as project (project.name)}
         <li class="flex">
           <ProjectCard

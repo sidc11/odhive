@@ -49,8 +49,8 @@
     { label: 'Report a problem', href: ISSUES_URL },
   ]
 
-  const section = 'mt-6 rounded-lg border border-line bg-surface-raised p-4'
-  const heading = 'text-lg font-semibold'
+  const section = 'mt-6 rounded-lg border border-line bg-surface-raised p-5'
+  const heading = 'text-lg font-semibold tracking-tight'
   const link = 'text-link hover:underline'
 </script>
 
@@ -76,7 +76,7 @@
     <img src="/odhive-wordmark.svg" alt="" class="h-12 w-auto dark:hidden" width="170" height="48" />
     <img src="/odhive-wordmark-dark.svg" alt="" class="hidden h-12 w-auto dark:block" width="170" height="48" />
   </div>
-  <h1 class="mt-4 text-2xl font-semibold">About OdHive</h1>
+  <h1 class="mt-4 text-2xl font-semibold tracking-tight">About OdHive</h1>
   <p class="mt-1 text-sm text-fg-muted">Run Odoo 19 and 20 for development on your own machine, without Docker.</p>
 
   <dl class="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm" data-testid="about-facts">

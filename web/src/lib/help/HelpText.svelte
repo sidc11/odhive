@@ -11,7 +11,7 @@
 
 {#each parts as part, index (index)}{#if part.kind === 'text'}{part.text}{:else if part.kind === 'strong'}<strong
       class="font-semibold text-fg">{part.text}</strong
-    >{:else if part.kind === 'code'}<code class="rounded bg-surface-sunken px-1 font-mono text-[0.9em] break-words"
+    >{:else if part.kind === 'code'}<code class="rounded-md bg-surface-sunken px-1 font-mono text-[0.9em] break-words"
       >{part.text}</code
     >{:else if part.target === 'external'}<a href={part.href} class={link} target="_blank" rel="noopener noreferrer"
       >{part.text}<span class="sr-only"> (opens in a new tab)</span></a

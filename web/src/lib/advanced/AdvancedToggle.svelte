@@ -37,7 +37,7 @@
         : 'bg-surface-sunken'}"
       aria-hidden="true"
     >
-      <span class="absolute size-3.5 rounded-full bg-surface shadow transition-transform {on ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
+      <span class="absolute size-3.5 rounded-full border border-line bg-surface transition-transform {on ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
     </span>
     {label}
   </button>

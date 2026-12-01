@@ -111,7 +111,7 @@
 
 <div class="flex flex-col gap-1">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h1 class="text-2xl font-semibold">Odoo settings</h1>
+    <h1 class="text-2xl font-semibold tracking-tight">Odoo settings</h1>
     {#if form.status === 'ready'}
       <input
         bind:this={fileInput}
@@ -318,7 +318,7 @@
     {/each}
 
     {#if !searching}
-      <section class="rounded-lg border border-line bg-surface-raised p-4" aria-labelledby="custom-options-title">
+      <section class="rounded-lg border border-line bg-surface-raised p-5" aria-labelledby="custom-options-title">
         <h2 id="custom-options-title" class="font-semibold">Other options</h2>
         <p class="mt-1 text-sm text-fg-muted">Keys this Odoo does not know, e.g. read by third-party modules.</p>
         {#if form.customRows.length > 0}

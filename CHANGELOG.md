@@ -15,6 +15,10 @@ notes of its GitHub release and of the desktop app's update dialog.
   action, focus and selection. New logo, app icon and tray icon (ink or white
   hexagon with an amber status light). Every text colour meets WCAG AA
   contrast in both themes.
+- **A calmer, more modern layout.** Text is set in Inter (bundled with the
+  app, no font downloads), pages have more room, the side bar and top bar sit
+  on the page colour, cards are flat with thin lines, corners are a steady
+  6–8 px and only menus, dialogs and notices cast a shadow.
 
 ### Removed
 

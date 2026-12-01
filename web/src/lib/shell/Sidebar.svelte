@@ -19,17 +19,17 @@
   }
 
   const item =
-    'flex min-h-9 items-center gap-2 rounded-md px-2 text-sm hover:bg-surface-sunken aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-fg'
+    'flex min-h-8 items-center gap-2 rounded-md px-2 text-sm text-fg-muted hover:bg-surface-sunken hover:text-fg aria-[current=page]:bg-surface-sunken aria-[current=page]:font-medium aria-[current=page]:text-fg'
 </script>
 
-<div class="flex h-full flex-col gap-4 overflow-y-auto p-3">
-  <a href="/" class="flex items-center gap-2 px-2 pt-1 text-lg font-bold text-fg" onclick={follow}>
-    <img src="/odhive-mark.svg" alt="" class="size-7 dark:hidden" />
-    <img src="/odhive-mark-dark.svg" alt="" class="hidden size-7 dark:block" />
+<div class="flex h-full flex-col gap-6 overflow-y-auto px-3 py-4">
+  <a href="/" class="flex items-center gap-2 px-2 text-base font-semibold tracking-tight text-fg" onclick={follow}>
+    <img src="/odhive-mark.svg" alt="" class="size-6 dark:hidden" />
+    <img src="/odhive-mark-dark.svg" alt="" class="hidden size-6 dark:block" />
     <span>OdHive</span>
   </a>
 
-  <nav aria-label="Main" class="flex flex-1 flex-col gap-4">
+  <nav aria-label="Main" class="flex flex-1 flex-col gap-6">
     <div class="flex flex-col gap-0.5">
     <a href="/" class={item} aria-current={route.name === 'dashboard' ? 'page' : undefined} onclick={follow}>
       Dashboard
@@ -61,12 +61,12 @@
 
     <section aria-labelledby="nav-projects" class="flex flex-col gap-1">
       <div class="flex items-center justify-between gap-2">
-        <h2 id="nav-projects" class="px-2 text-xs font-semibold tracking-wide text-fg-muted uppercase">
+        <h2 id="nav-projects" class="px-2 text-xs font-medium text-fg-muted">
           Projects
         </h2>
         <a
           href={routeHref({ name: 'new_project' })}
-          class="inline-flex size-8 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg aria-[current=page]:bg-accent-soft aria-[current=page]:text-fg"
+          class="inline-flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-surface-sunken hover:text-fg aria-[current=page]:bg-surface-sunken aria-[current=page]:text-fg"
           aria-current={route.name === 'new_project' ? 'page' : undefined}
           title="New project"
           onclick={follow}

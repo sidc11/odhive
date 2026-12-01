@@ -50,7 +50,7 @@
 
   const small =
     'inline-flex min-h-8 items-center justify-center rounded-md border border-line px-2 text-xs font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
-  const badge = 'inline-flex items-center rounded px-1.5 py-0.5 text-xs font-medium'
+  const badge = 'inline-flex items-center rounded-md px-1.5 py-0.5 text-xs font-medium'
 </script>
 
 <div class="flex flex-col gap-3">
@@ -145,7 +145,7 @@
           {:else if session.query}
             <details class="mt-1">
               <summary class="cursor-pointer truncate font-mono text-xs">{session.query}</summary>
-              <pre class="mt-1 max-h-64 overflow-auto rounded bg-surface-sunken p-2 font-mono text-xs whitespace-pre-wrap break-words">{session.query}{session.query_truncated
+              <pre class="mt-1 max-h-64 overflow-auto rounded-md bg-surface-sunken p-2 font-mono text-xs whitespace-pre-wrap break-words">{session.query}{session.query_truncated
                   ? '\n…(cut)'
                   : ''}</pre>
             </details>

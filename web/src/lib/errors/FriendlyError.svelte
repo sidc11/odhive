@@ -34,7 +34,7 @@
   {#each friendly.steps as step, i (i)}
     <p class="text-fg-muted">{step.text}</p>
     {#if step.command}
-      <code class="block rounded bg-surface-sunken px-2 py-1 font-mono text-xs break-all select-all">{step.command}</code>
+      <code class="block rounded-md bg-surface-sunken px-2 py-1 font-mono text-xs break-all select-all">{step.command}</code>
     {/if}
   {/each}
   {#if fix}
@@ -53,7 +53,7 @@
   {#if friendly.details}
     <details>
       <summary class="cursor-pointer text-fg-muted hover:text-fg">Details</summary>
-      <pre class="mt-1 max-h-48 overflow-auto rounded bg-surface-sunken p-2 font-mono text-xs break-words whitespace-pre-wrap">{friendly.details}</pre>
+      <pre class="mt-1 max-h-48 overflow-auto rounded-md bg-surface-sunken p-2 font-mono text-xs break-words whitespace-pre-wrap">{friendly.details}</pre>
     </details>
   {/if}
 </div>

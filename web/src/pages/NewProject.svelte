@@ -102,7 +102,7 @@
     'flex cursor-pointer items-start gap-3 rounded-md border border-line p-3 has-checked:border-accent has-checked:bg-accent-soft has-disabled:cursor-not-allowed has-disabled:opacity-60'
 </script>
 
-<h1 class="text-2xl font-semibold">New project</h1>
+<h1 class="text-2xl font-semibold tracking-tight">New project</h1>
 
 {#if envBlockers.length > 0}
   <section
@@ -148,10 +148,10 @@
     </ol>
   </nav>
 
-  <section class="min-w-0 flex-1 rounded-lg border border-line bg-surface-raised p-4 md:p-6" aria-labelledby="wizard-heading">
+  <section class="min-w-0 flex-1 rounded-lg border border-line bg-surface-raised p-5 md:p-6" aria-labelledby="wizard-heading">
     {#if phase.name === 'editing' || phase.name === 'creating'}
       <form class="flex flex-col gap-4" onsubmit={submit} novalidate>
-        <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold">
+        <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold tracking-tight">
           <span class="text-fg-muted">Step {wizard.step + 1} of {STEPS.length} ·</span>
           {STEP_LABELS[wizard.stepId]}
         </h2>
@@ -278,7 +278,7 @@
         {:else if wizard.stepId === 'modules'}
           <p class="text-sm text-fg-muted">
             Do you already have folders with your own Odoo modules? Add them here (full paths), in the order to use. You can
-            skip this: the project's own <code class="rounded bg-surface-sunken px-1">addons/</code> folder always comes first.
+            skip this: the project's own <code class="rounded-md bg-surface-sunken px-1">addons/</code> folder always comes first.
           </p>
           {#if wizard.addons.length > 0}
             <ul class="flex flex-col gap-2">
@@ -469,7 +469,7 @@
         </div>
       </form>
     {:else if phase.name === 'setting_up' || phase.name === 'setup_failed'}
-      <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold">
+      <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold tracking-tight">
         {phase.name === 'setting_up' ? `Setting up ${phase.project.name}` : `${phase.project.name} was created, but its setup did not finish`}
       </h2>
       <p class="mt-1 text-sm text-fg-muted">
@@ -496,7 +496,7 @@
         {/if}
       </div>
     {:else if phase.name === 'done'}
-      <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold">{phase.project.name} is ready</h2>
+      <h2 id="wizard-heading" bind:this={heading} tabindex="-1" class="text-lg font-semibold tracking-tight">{phase.project.name} is ready</h2>
       <p class="mt-1 text-sm text-fg-muted">
         {phase.job !== null
           ? 'Its Python is set up. Start it from the dashboard or the project page.'

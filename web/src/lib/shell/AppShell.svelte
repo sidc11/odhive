@@ -61,9 +61,9 @@
   Skip to content
 </a>
 
-<div class="min-h-dvh md:grid md:grid-cols-[16rem_minmax(0,1fr)]">
+<div class="min-h-dvh md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
   <aside
-    class="sticky top-0 hidden h-dvh border-r border-line bg-surface-raised md:block"
+    class="sticky top-0 hidden h-dvh border-r border-line bg-surface md:block"
     aria-label="Sidebar"
     data-testid="sidebar"
   >
@@ -85,7 +85,7 @@
         role="dialog"
         aria-modal="true"
         aria-label="Navigation"
-        class="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-line bg-surface-raised shadow-xl"
+        class="absolute inset-y-0 left-0 w-72 max-w-[85vw] border-r border-line bg-surface shadow-xl"
       >
         <Sidebar onnavigate={closeDrawer} />
       </div>
@@ -94,7 +94,7 @@
 
   <div class="flex min-w-0 flex-col">
     <TopBar {drawerOpen} onmenu={openDrawer} bind:menuButton />
-    <main id="content" tabindex="-1" class="flex-1 p-4 focus:outline-none md:p-6">
+    <main id="content" tabindex="-1" class="flex-1 px-4 py-6 focus:outline-none md:px-8 md:py-8">
       {@render children()}
     </main>
   </div>

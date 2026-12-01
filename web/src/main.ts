@@ -1,4 +1,6 @@
 import { mount } from 'svelte'
+// Inter is bundled with the UI (no font CDN; CSP font-src 'self').
+import '@fontsource-variable/inter'
 import './app.css'
 import App from './App.svelte'
 

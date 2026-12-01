@@ -127,7 +127,7 @@
         <dd class="flex flex-wrap items-center gap-1.5">
           <span class="tabular-nums">{port ?? 'auto'}</span>
           {#if moved}
-            <span class="rounded bg-accent-soft px-1.5 py-0.5 text-xs text-fg" title={moved.reason} data-testid="port-moved"
+            <span class="rounded-md bg-accent-soft px-1.5 py-0.5 text-xs text-fg" title={moved.reason} data-testid="port-moved"
               >switched from {moved.from}</span
             >
           {/if}

@@ -144,7 +144,7 @@
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
-      class="relative flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-line bg-surface-raised shadow-2xl"
+      class="relative flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-line bg-surface-raised shadow-xl"
     >
       <div class="flex items-center gap-2 border-b border-line px-3">
         <svg viewBox="0 0 24 24" class="size-4 shrink-0 text-fg-muted" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"
@@ -166,13 +166,13 @@
           spellcheck="false"
           class="h-12 min-w-0 flex-1 bg-transparent text-base text-fg placeholder:text-fg-muted focus:outline-none"
         />
-        <kbd class="hidden rounded border border-line px-1.5 py-0.5 text-xs text-fg-muted sm:inline">Esc</kbd>
+        <kbd class="hidden rounded-md border border-line px-1.5 py-0.5 text-xs text-fg-muted sm:inline">Esc</kbd>
       </div>
 
       <ul bind:this={list} id="palette-list" role="listbox" aria-label="Commands" class="min-h-0 flex-1 overflow-y-auto p-1.5">
         {#each sections as section (section.group)}
           <li role="presentation">
-            <div class="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-fg-muted uppercase" aria-hidden="true">
+            <div class="px-2 pt-2 pb-1 text-xs font-medium text-fg-muted" aria-hidden="true">
               {section.group}
             </div>
             <ul role="group" aria-label={section.group}>

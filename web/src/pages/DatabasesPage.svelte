@@ -61,13 +61,13 @@
   function count(loaded: { status: string; value?: readonly unknown[] }): string {
     return loaded.status === 'ready' && loaded.value ? `(${loaded.value.length})` : ''
   }
-  const th = 'px-3 py-2 text-left text-xs font-semibold tracking-wide text-fg-muted uppercase'
+  const th = 'px-3 py-2 text-left text-xs font-medium text-fg-muted'
   const td = 'px-3 py-2 align-top'
 </script>
 
 <div class="flex flex-col gap-1">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h1 class="text-2xl font-semibold">Databases</h1>
+    <h1 class="text-2xl font-semibold tracking-tight">Databases</h1>
     <div class="flex flex-wrap gap-2">
       <button type="button" class={button} onclick={() => open({ kind: 'restore' })} disabled={pgError !== null}>
         Restore a backup…
@@ -214,7 +214,7 @@
   <details class="group mt-8" data-testid="snapshots-section">
     <summary class={summary}>
       <span class="text-fg-muted transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
-      <h2 id="snapshots-heading" class="inline text-lg font-semibold" title="Snapshots">Restore points</h2>
+      <h2 id="snapshots-heading" class="inline text-lg font-semibold tracking-tight" title="Snapshots">Restore points</h2>
       <span class="text-sm text-fg-muted">{count(store.snapshots)}</span>
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Instant copies to go back to (snapshots), kept on the PostgreSQL server.</p>
@@ -263,7 +263,7 @@
   <details class="group mt-6" data-testid="backups-section">
     <summary class={summary}>
       <span class="text-fg-muted transition-transform group-open:rotate-90" aria-hidden="true">▸</span>
-      <h2 id="backups-heading" class="inline text-lg font-semibold">Backups</h2>
+      <h2 id="backups-heading" class="inline text-lg font-semibold tracking-tight">Backups</h2>
       <span class="text-sm text-fg-muted">{count(store.backups)}</span>
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Files in the project's backups folder.</p>
@@ -307,7 +307,7 @@
 <section aria-labelledby="activity-heading" class="mt-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 id="activity-heading" class="text-lg font-semibold">Live activity</h2>
+      <h2 id="activity-heading" class="text-lg font-semibold tracking-tight">Live activity</h2>
       <p class="text-sm text-fg-muted">What PostgreSQL is doing on this project’s databases now, every 2 seconds.</p>
     </div>
     <button type="button" class={button} aria-expanded={showActivity} onclick={() => (showActivity = !showActivity)}>
@@ -324,7 +324,7 @@
 <section aria-labelledby="pglog-heading" class="mt-8 pb-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <div>
-      <h2 id="pglog-heading" class="text-lg font-semibold">PostgreSQL server log</h2>
+      <h2 id="pglog-heading" class="text-lg font-semibold tracking-tight">PostgreSQL server log</h2>
       <p class="text-sm text-fg-muted">Read-only. Errors, slow queries and connection problems of the server.</p>
     </div>
     <button type="button" class={button} aria-expanded={showLog} onclick={() => (showLog = !showLog)}>

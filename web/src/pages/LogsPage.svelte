@@ -38,7 +38,7 @@
 <!-- From lg the logs share the viewport below the top bar (20rem rows at least); below, they stack. -->
 <div class="flex flex-col lg:min-h-[calc(100dvh-8.5rem)]">
   <div class="flex flex-wrap items-center gap-3">
-    <h1 class="flex-1 text-2xl font-semibold">Logs</h1>
+    <h1 class="flex-1 text-2xl font-semibold tracking-tight">Logs</h1>
     <form class="flex flex-wrap items-center gap-2" onsubmit={add}>
       <label for="add-log" class="sr-only">Odoo server to add</label>
       <select
