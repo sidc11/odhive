@@ -1,4 +1,4 @@
-// node --test ci/release/
+// node --test 'ci/release/*.test.mjs'
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -149,4 +149,39 @@ test('latest.json refuses a missing platform, a duplicate, an empty signature or
 	);
 	assert.throws(() => latestJson({ ...args, url: 'http://example.com' }), /must be https/);
 	assert.throws(() => latestJson({ ...args, version: 'v0.1.0' }), /not a release version/);
+});
+
+// The runner's own Node can be older than the LTS the scripts are tested
+// with (Node 24 took `node --test <folder>` as a file and failed the first
+// release run), so every job that runs `node` sets Node up first.
+function jobs(yml) {
+	const body = yml.slice(yml.indexOf('\njobs:\n'));
+	return body
+		.split(/\n(?= {2}[a-z][a-z0-9_-]*:\n)/)
+		.slice(1)
+		.map((job) => [job.slice(2, job.indexOf(':')), job]);
+}
+
+test('every workflow job that runs node sets up Node first', () => {
+	for (const file of ['release.yml', 'ci.yml', 'e2e-real.yml']) {
+		const yml = readFileSync(join(ROOT, '.github/workflows', file), 'utf8');
+		const all = jobs(yml);
+		assert.ok(all.length > 0, file);
+		for (const [name, job] of all) {
+			const run = job.search(/(^|\n)\s*(- )?(run: )?node /);
+			if (run === -1) continue;
+			const setup = job.indexOf('actions/setup-node@');
+			assert.ok(setup !== -1 && setup < run, `${file}: job ${name} runs node before setup-node`);
+		}
+		assert.ok(!/node --test ci\/release\/?(\s|$)/.test(yml), `${file}: node --test with a folder`);
+	}
+});
+
+test('the job splitter finds jobs and their steps', () => {
+	const yml = 'on: push\njobs:\n  a:\n    steps:\n      - run: node x.mjs\n  b-c:\n    steps:\n      - uses: actions/setup-node@0\n      - run: node y.mjs\n';
+	assert.deepEqual(
+		jobs(yml).map(([name]) => name),
+		['a', 'b-c'],
+	);
+	assert.ok(jobs(yml)[0][1].includes('node x.mjs') && !jobs(yml)[0][1].includes('y.mjs'));
 });
