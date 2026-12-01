@@ -51,7 +51,7 @@
 
   const section = 'mt-6 rounded-lg border border-line bg-surface-raised p-4'
   const heading = 'text-lg font-semibold'
-  const link = 'text-accent hover:underline'
+  const link = 'text-link hover:underline'
 </script>
 
 {#snippet outside(href: string, label: string, extra = '')}

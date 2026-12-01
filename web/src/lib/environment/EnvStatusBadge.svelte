@@ -7,7 +7,7 @@
   const DOTS: Record<EnvStatus, string> = {
     ok: 'bg-state-running',
     info: 'bg-state-external',
-    warning: 'bg-state-starting',
+    warning: 'bg-level-warning',
     error: 'bg-state-crashed',
   }
 </script>

@@ -91,7 +91,7 @@
         {/if}
       {/if}
       {#if check.fix.url}
-        <a href={check.fix.url} target="_blank" rel="noopener noreferrer" class="w-fit text-accent underline underline-offset-2"
+        <a href={check.fix.url} target="_blank" rel="noopener noreferrer" class="w-fit text-link underline underline-offset-2"
           >Read more<span class="sr-only"> about {CHECK_LABELS[check.id]} (opens in a new tab)</span></a
         >
       {/if}

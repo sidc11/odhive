@@ -1,20 +1,20 @@
 /* Shown while the OdHive service starts. Colours follow the UI's tokens. */
 :root {
   color-scheme: light dark;
-  --surface: #f8f7f8;
-  --fg: #1f1a1e;
-  --fg-muted: #635b61;
-  --line: #dcd7db;
-  --accent: #714b67;
+  --surface: #fafafa;
+  --fg: #171717;
+  --fg-muted: #5c5c5c;
+  --line: #e4e4e4;
+  --accent: #f5a524;
   --error: #b91c1c;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface: #141114;
-    --fg: #f2eef1;
-    --fg-muted: #a69ea4;
-    --line: #342e33;
+    --surface: #111111;
+    --fg: #f2f2f2;
+    --fg-muted: #a3a3a3;
+    --line: #2c2c2c;
     --accent: #f5a524;
     --error: #f87171;
   }

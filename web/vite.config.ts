@@ -19,5 +19,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.ts'],
     setupFiles: ['./src/test-setup.ts'],
+    // Stylesheets imported with `?raw` (token tests) keep their text; others stay empty.
+    css: { include: [/\.css\?raw$/] },
   },
 })

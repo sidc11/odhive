@@ -115,7 +115,7 @@
           <p class="mb-1 text-xs font-semibold tracking-wide text-fg-muted uppercase">On this page</p>
           <ul class="flex flex-col gap-0.5 text-sm">
             {#each topic.sections as section (section.id)}
-              <li><a href="#{section.id}" class="text-accent hover:underline">{section.heading}</a></li>
+              <li><a href="#{section.id}" class="text-link hover:underline">{section.heading}</a></li>
             {/each}
           </ul>
         </nav>
@@ -132,11 +132,11 @@
 
       <footer class="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm">
         {#if next}
-          <a href={routeHref({ name: 'help', topic: next.id })} class="font-medium text-accent hover:underline" onclick={router.link}
+          <a href={routeHref({ name: 'help', topic: next.id })} class="font-medium text-link hover:underline" onclick={router.link}
             >Next: {next.title} →</a
           >
         {:else}
-          <a href={routeHref({ name: 'help', topic: null })} class="font-medium text-accent hover:underline" onclick={router.link}
+          <a href={routeHref({ name: 'help', topic: null })} class="font-medium text-link hover:underline" onclick={router.link}
             >All help</a
           >
         {/if}
