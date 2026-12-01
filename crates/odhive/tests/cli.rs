@@ -1112,3 +1112,88 @@ fn commands_go_through_the_running_service() {
     let logs = env.ok(&["logs", "shop#main"]);
     assert!(logs.contains("Initiating shutdown"), "{logs}");
 }
+
+#[test]
+fn service_only_commands_start_the_service_and_check_names_first() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    env.project(
+        "shop",
+        &[("main", 18_990, 18_991, &[]), ("test", 18_992, 18_993, &[])],
+    );
+    assert!(service_state(&env).is_none());
+
+    // A debug bundle starts the service, then is saved privately and never
+    // over an existing file.
+    let out = env
+        .cmd(&["--port", "18994", "debug-bundle", "shop", "-o"])
+        .arg(env.home.join("b.zip"))
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("Started OdHive in the background"), "{err}");
+    let zip = fs::read(env.home.join("b.zip")).expect("zip");
+    assert!(zip.starts_with(b"PK"), "not a zip");
+    let mode = fs::metadata(env.home.join("b.zip"))
+        .expect("meta")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o600);
+    let out = env
+        .cmd(&["debug-bundle", "shop", "-o"])
+        .arg(env.home.join("b.zip"))
+        .output()
+        .expect("run");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("exists"));
+    assert_eq!(fs::read(env.home.join("b.zip")).expect("zip"), zip);
+    let leftovers: Vec<_> = fs::read_dir(&env.home)
+        .expect("ls")
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    let err = env.fails(&["debug-bundle", "nope"]);
+    assert!(err.contains("no project named \"nope\""), "{err}");
+
+    // Names are checked as the API checks them, before anything is sent.
+    let err = env.fails(&["db", "backup", "shop", "--", "-bad"]);
+    assert!(err.contains("invalid database name"), "{err}");
+    let err = env.fails(&["db", "restore", "shop", "/nonexistent.zip", "--name", "a/b"]);
+    assert!(err.contains("a/b"), "{err}");
+    let err = env.fails(&["db", "snapshot", "delete", "shop", "shop_main", "--yes"]);
+    assert!(err.contains("shop_main"), "{err}");
+    let err = env.fails(&[
+        "db",
+        "restore",
+        "shop",
+        "/nonexistent.zip",
+        "--name",
+        "copy",
+    ]);
+    assert!(err.contains("cannot open /nonexistent.zip"), "{err}");
+
+    // A delete needs the typed name, or --yes where nobody can type.
+    let err = env.fails(&["db", "delete", "shop", "shop_main"]);
+    assert!(err.contains("add --yes"), "{err}");
+    let err = env.fails(&[
+        "db",
+        "snapshot",
+        "restore",
+        "shop",
+        "shop_main__snap_20261202101500",
+    ]);
+    assert!(err.contains("add --yes"), "{err}");
+
+    // Module updates: one instance, valid and known modules.
+    let err = env.fails(&["update", "shop", "sale"]);
+    assert!(err.contains("has 2 instances; name one"), "{err}");
+    let err = env.fails(&["update", "shop#main", "Bad-Name"]);
+    assert!(err.contains("\"Bad-Name\""), "{err}");
+    let err = env.fails(&["update", "shop#main", "sale"]);
+    assert!(err.contains("sale"), "{err}");
+    assert!(port_free(18_990), "an unknown module started the instance");
+
+    assert!(env.run(&["quit"]).status.success());
+}

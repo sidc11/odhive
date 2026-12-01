@@ -47,7 +47,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         Some(Command::Service(ServiceCommand::Uninstall(args))) => {
             autostart::uninstall(args.keep_running).await
         }
-        Some(command) => commands::dispatch(command).await,
+        Some(command) => commands::dispatch(command, cli.port).await,
     }
 }
 
@@ -166,6 +166,89 @@ mod tests {
             }))
         ));
         assert!(Cli::try_parse_from(["odhive", "source", "clone", "18.0"]).is_err());
+    }
+
+    #[test]
+    fn database_commands_parse() {
+        use crate::cli::{BackupFormatArg, DbCommand, SnapshotCommand};
+        let parse = |args: &[&str]| {
+            let mut argv = vec!["odhive", "db"];
+            argv.extend_from_slice(args);
+            match Cli::try_parse_from(argv).map(|c| c.command) {
+                Ok(Some(Command::Db(cmd))) => Ok(cmd),
+                Ok(other) => panic!("{other:?}"),
+                Err(e) => Err(e),
+            }
+        };
+        let Ok(DbCommand::Backup(b)) = parse(&["backup", "shop", "shop_main"]) else {
+            panic!("backup");
+        };
+        assert_eq!(b.format, BackupFormatArg::Zip);
+        let Ok(DbCommand::Backup(b)) = parse(&["backup", "shop", "shop_main", "--format", "dump"])
+        else {
+            panic!("backup");
+        };
+        assert_eq!(b.format, BackupFormatArg::Dump);
+        assert!(parse(&["backup", "shop", "x", "--format", "tar"]).is_err());
+        assert!(
+            parse(&["restore", "shop", "dump.zip"]).is_err(),
+            "--name is required"
+        );
+        let Ok(DbCommand::Restore(r)) = parse(&[
+            "restore",
+            "shop",
+            "dump.zip",
+            "--name",
+            "copy",
+            "--keep-uuid",
+        ]) else {
+            panic!("restore");
+        };
+        assert!(r.keep_uuid && !r.no_neutralize);
+        let Ok(DbCommand::Delete(d)) = parse(&["delete", "shop", "shop_main", "-y"]) else {
+            panic!("delete");
+        };
+        assert!(d.yes && !d.snapshot);
+        let Ok(DbCommand::Duplicate(d)) = parse(&[
+            "duplicate",
+            "shop",
+            "shop_main",
+            "shop_test",
+            "--stop-instances",
+        ]) else {
+            panic!("duplicate");
+        };
+        assert!(d.stop.stop_instances && !d.neutralize);
+        assert!(matches!(
+            parse(&["snapshot", "create", "shop", "shop_main"]),
+            Ok(DbCommand::Snapshot(SnapshotCommand::Create(_)))
+        ));
+        assert!(matches!(
+            parse(&["snapshot", "list", "shop"]),
+            Ok(DbCommand::Snapshot(SnapshotCommand::List(_)))
+        ));
+        assert!(matches!(
+            parse(&["snapshot", "restore", "shop", "s", "--yes"]),
+            Ok(DbCommand::Snapshot(SnapshotCommand::Restore(_)))
+        ));
+        assert!(matches!(
+            parse(&["snapshot", "delete", "shop", "s"]),
+            Ok(DbCommand::Snapshot(SnapshotCommand::Delete(_)))
+        ));
+        assert!(matches!(parse(&["list", "shop"]), Ok(DbCommand::List(_))));
+    }
+
+    #[test]
+    fn update_needs_a_target_and_modules() {
+        assert!(Cli::try_parse_from(["odhive", "update", "shop#main"]).is_err());
+        let cli = Cli::try_parse_from(["odhive", "update", "shop#main", "sale", "stock", "-q"])
+            .expect("parse");
+        let Some(Command::Update(args)) = cli.command else {
+            panic!("{:?}", cli.command);
+        };
+        assert_eq!(args.modules, ["sale", "stock"]);
+        assert!(args.quiet);
+        assert!(Cli::try_parse_from(["odhive", "update", "Bad", "sale"]).is_err());
     }
 
     #[test]
