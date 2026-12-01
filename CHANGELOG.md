@@ -7,6 +7,15 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ## [Unreleased]
 
+### Changed
+
+- **A new look of its own.** Neutral greys with a honey amber accent replace
+  the purple theme, in light and dark. Starting instances now show blue,
+  external ones cyan and log warnings orange, so amber only marks the main
+  action, focus and selection. New logo, app icon and tray icon (ink or white
+  hexagon with an amber status light). Every text colour meets WCAG AA
+  contrast in both themes.
+
 ### Removed
 
 - **macOS support.** OdHive is now Linux only: no more macOS app (`.dmg`,

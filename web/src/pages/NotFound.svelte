@@ -8,6 +8,6 @@
 <p class="mt-2 text-sm text-fg-muted">
   Nothing lives at <code class="rounded bg-surface-sunken px-1 break-all">{path}</code>.
 </p>
-<a href="/" class="mt-4 inline-block text-sm font-medium text-accent hover:underline" onclick={router.link}>
+<a href="/" class="mt-4 inline-block text-sm font-medium text-link hover:underline" onclick={router.link}>
   Back to the dashboard
 </a>

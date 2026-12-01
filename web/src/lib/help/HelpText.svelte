@@ -6,7 +6,7 @@
   let { text }: { text: string } = $props()
 
   const parts = $derived(parseInline(text))
-  const link = 'font-medium text-accent underline-offset-2 hover:underline'
+  const link = 'font-medium text-link underline-offset-2 hover:underline'
 </script>
 
 {#each parts as part, index (index)}{#if part.kind === 'text'}{part.text}{:else if part.kind === 'strong'}<strong

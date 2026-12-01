@@ -24,7 +24,8 @@
 
 <div class="flex h-full flex-col gap-4 overflow-y-auto p-3">
   <a href="/" class="flex items-center gap-2 px-2 pt-1 text-lg font-bold text-fg" onclick={follow}>
-    <img src="/favicon.svg" alt="" class="size-7" />
+    <img src="/odhive-mark.svg" alt="" class="size-7 dark:hidden" />
+    <img src="/odhive-mark-dark.svg" alt="" class="hidden size-7 dark:block" />
     <span>OdHive</span>
   </a>
 
@@ -50,7 +51,7 @@
       <span class="flex-1">This machine</span>
       {#if envWorst === 'error' || envWorst === 'warning'}
         <span
-          class="inline-block size-2 shrink-0 rounded-full {envWorst === 'error' ? 'bg-state-crashed' : 'bg-state-starting'}"
+          class="inline-block size-2 shrink-0 rounded-full {envWorst === 'error' ? 'bg-state-crashed' : 'bg-level-warning'}"
           aria-hidden="true"
         ></span>
         <span class="sr-only">{envWorst === 'error' ? '(problems found)' : '(warnings)'}</span>

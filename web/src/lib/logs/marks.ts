@@ -78,7 +78,7 @@ export function shownMessage(record: Pick<LogRecord, 'mark' | 'message'>): strin
 
 export const TONE_CLASSES: Record<EventTone, string> = {
   muted: 'text-fg-muted',
-  accent: 'text-accent',
+  accent: 'text-link',
   ok: 'text-state-running',
   warning: 'text-level-warning',
   error: 'text-level-error',

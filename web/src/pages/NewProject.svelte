@@ -117,7 +117,7 @@
     </ul>
     <p class="mt-2">
       You can create the project now and fix this before starting it.
-      <a href={routeHref({ name: 'environment' })} class="text-accent underline underline-offset-2" onclick={router.link}
+      <a href={routeHref({ name: 'environment' })} class="text-link underline underline-offset-2" onclick={router.link}
         >See how to fix it</a
       >
     </p>
