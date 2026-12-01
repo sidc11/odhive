@@ -9,7 +9,7 @@ use odhive_core::autofix::Candidate;
 use odhive_core::launch::Target;
 use odhive_core::logs::store::Record;
 use odhive_core::manager::{InstanceInfo, StopOutcome};
-use odhive_core::modules::{ModuleEntry, UpdateError, update_args};
+use odhive_core::modules::{ModuleEntry, UpdateError, install_args, update_args};
 use odhive_core::ports::PortOwner;
 use odhive_core::supervisor::Status;
 use odhive_core::usage::Usage;
@@ -261,14 +261,52 @@ pub(super) async fn update(
 ) -> ApiResult<Json<InstanceInfo>> {
     instance(&svc, &name, &id)?;
     let known = svc.modules(&name)?;
-    let once = update_args(&req.modules, &known).map_err(|e| {
-        let code = match e {
-            UpdateError::Unknown(_) => "unknown_modules",
-            _ => "invalid_modules",
-        };
-        ApiError::bad_request(code, e.to_string())
-    })?;
+    let once = update_args(&req.modules, &known).map_err(modules_error)?;
     Ok(Json(svc.start(&name, &id, true, once).await?))
+}
+
+/// Modules to install.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InstallModules {
+    /// Technical names, e.g. `["my_module"]` (not `all`). At most
+    /// [`odhive_core::modules::MAX_UPDATE_MODULES`].
+    pub modules: Vec<String>,
+}
+
+/// Restarts an instance (or starts it, if stopped) with `-i <modules>` for
+/// that run only, so Odoo installs those modules into its database. Used for
+/// a module Smart Reload found new. Later restarts don't repeat it.
+#[utoipa::path(operation_id = "install_modules", post, path = "/projects/{name}/instances/{id}/install", tag = "instances",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Instance id"),
+    ),
+    request_body = InstallModules,
+    responses(
+        (status = OK, description = "Success", body = InstanceInfo),
+        (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules, or `all`", body = ErrorBody),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+    ))]
+pub(super) async fn install(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+    Body(req): Body<InstallModules>,
+) -> ApiResult<Json<InstanceInfo>> {
+    instance(&svc, &name, &id)?;
+    let known = svc.modules(&name)?;
+    let once = install_args(&req.modules, &known).map_err(modules_error)?;
+    Ok(Json(svc.start(&name, &id, true, once).await?))
+}
+
+/// A refused module list as a `400`.
+fn modules_error(e: UpdateError) -> ApiError {
+    let code = match e {
+        UpdateError::Unknown(_) => "unknown_modules",
+        _ => "invalid_modules",
+    };
+    ApiError::bad_request(code, e.to_string())
 }
 
 /// Installs the missing Python package awaiting confirmation, then restarts

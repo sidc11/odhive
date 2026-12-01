@@ -1355,6 +1355,74 @@ async fn open_file_starts_the_editor_only_inside_allowed_roots() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn install_module_restarts_with_i_once() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable("shop", 19_150, 19_151);
+    let dir = env.project_dir("shop").join("addons/new_mod");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("__manifest__.py"), "{}").expect("manifest");
+
+    // Checked like an update, and `all` is refused.
+    let install = "/api/v1/projects/shop/instances/main/install";
+    for (body, code) in [
+        (json!({ "modules": [] }), "invalid_modules"),
+        (json!({ "modules": ["all"] }), "invalid_modules"),
+        (json!({ "modules": ["--update=base"] }), "invalid_modules"),
+        (json!({ "modules": ["gone"] }), "unknown_modules"),
+    ] {
+        let (status, err) = api.post(install, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {err}");
+        assert_eq!(err["error"], code, "{body}");
+    }
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert_eq!(list, json!([]));
+    let (status, _) = api
+        .post(
+            "/api/v1/projects/shop/instances/nope/install",
+            Some(json!({ "modules": ["new_mod"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, info) = api
+        .post(install, Some(json!({ "modules": ["new_mod"] })))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    wait_main(&api, "shop", "running", |m| state(m) == "running").await;
+    let registry = async || {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let (_, page) = api.get("/api/v1/projects/shop/instances/main/logs").await;
+            let text = page.to_string();
+            if text.contains("Registry loaded") {
+                return text;
+            }
+            assert!(Instant::now() < deadline, "no registry: {page}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let text = registry().await;
+    assert!(text.contains("Installing module new_mod "), "{text}");
+
+    // Only that run: a plain restart (new log) doesn't install again.
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/restart", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    wait_main(&api, "shop", "running", |m| state(m) == "running").await;
+    let text = registry().await;
+    assert!(!text.contains("Installing module"), "{text}");
+
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn update_module_restarts_with_u_once_and_lists_modules() {
     let env = Env::new();
     let api = env.app();

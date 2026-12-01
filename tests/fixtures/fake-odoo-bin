@@ -487,6 +487,9 @@ def main(argv):
             log("INFO", "odoo.modules.loading", "updating modules list", db=db)
             for mod in args.update.split(","):
                 log("INFO", "odoo.modules.loading", f"Loading module {mod} (2/42)", db=db)
+        if args.init:
+            for mod in args.init.split(","):
+                log("INFO", "odoo.modules.loading", f"Installing module {mod} (2/42)", db=db)
         log("INFO", "odoo.modules.loading", "42 modules loaded in 0.52s, 0 queries (+0 extra)", db=db)
         log("INFO", "odoo.registry", "Registry loaded in 0.734s", db=db)
 
