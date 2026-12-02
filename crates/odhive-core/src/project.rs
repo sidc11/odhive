@@ -16,6 +16,9 @@
 //! buffer_entries = 50000
 //! file_keep = 5
 //!
+//! [mail]                    # mail catcher, see mail::MailSettings
+//! catch = true
+//!
 //! [[instances]]
 //! id = "main"
 //! http_port = 8069
@@ -41,6 +44,7 @@ use crate::conf::{self, ConfError, OdooOptions};
 use crate::config::{Edition, GlobalConfig, SourceEntry};
 use crate::fsutil;
 use crate::logs::LogSettings;
+use crate::mail::MailSettings;
 use crate::names::{
     NameError, validate_db_name, validate_env_key, validate_instance_id, validate_project_name,
 };
@@ -171,6 +175,9 @@ pub enum ProjectError {
     /// `[backups] keep` is out of range.
     #[error("[backups]: keep must be between 1 and {MAX_BACKUP_KEEP}, got {0}")]
     BackupKeep(u32),
+    /// A `[mail]` value is out of range.
+    #[error("[mail]: {0}")]
+    MailSettings(String),
     /// A relative addons path leaves the project folder.
     #[error("addons path {0:?} must be absolute or stay inside the project folder")]
     BadAddonsPath(PathBuf),
@@ -398,6 +405,9 @@ pub struct ProjectConfig {
     /// How many backups are kept.
     #[serde(default, skip_serializing_if = "BackupSettings::is_default")]
     pub backups: BackupSettings,
+    /// Mail catcher.
+    #[serde(default, skip_serializing_if = "MailSettings::is_default")]
+    pub mail: MailSettings,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -421,6 +431,7 @@ impl ProjectConfig {
             odoo_sections: BTreeMap::new(),
             logs: LogSettings::default(),
             backups: BackupSettings::default(),
+            mail: MailSettings::default(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -446,6 +457,7 @@ impl ProjectConfig {
         conf::validate_model(&self.odoo_options, &self.odoo_sections)?;
         self.logs.validate().map_err(ProjectError::LogSettings)?;
         self.backups.validate()?;
+        self.mail.validate().map_err(ProjectError::MailSettings)?;
         if let Some(log) = &self.postgres_log {
             crate::pglog::validate_log_path(log)?;
         }
@@ -457,7 +469,7 @@ impl ProjectConfig {
             return Err(ProjectError::NoInstances);
         }
         let mut ids = HashSet::new();
-        let mut ports = HashSet::new();
+        let mut ports: HashSet<u16> = self.mail.port.into_iter().collect();
         let mut dbs = HashSet::new();
         for inst in &self.instances {
             validate_instance_id(&inst.id)?;
@@ -812,6 +824,26 @@ mod tests {
             assert!(matches!(err(&p), ProjectError::BackupKeep(n) if n == bad));
         }
         let unknown = "version = 1\nname = \"acme\"\n[sources]\ncommunity = \"odoo-19.0\"\n[backups]\nmax = 3\n[[instances]]\nid = \"main\"\n";
+        assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
+    }
+
+    #[test]
+    fn mail_settings_are_off_by_default_and_checked() {
+        let mut p = ProjectConfig::new("shop", "odoo-20.0");
+        assert!(!p.mail.catch);
+        assert!(!p.to_toml().expect("toml").contains("[mail]"));
+        p.mail.catch = true;
+        p.mail.port = Some(2600);
+        let text = p.to_toml().expect("toml");
+        assert!(text.contains("[mail]\ncatch = true\nport = 2600"), "{text}");
+        let back = ProjectConfig::from_toml(&text, Path::new("t")).expect("parse");
+        assert_eq!(back.mail, p.mail);
+        p.mail.keep = 0;
+        assert!(matches!(err(&p), ProjectError::MailSettings(m) if m.contains("keep")));
+        p.mail.keep = 10;
+        p.instances[0].http_port = Some(2600);
+        assert!(matches!(err(&p), ProjectError::PortClash(2600)));
+        let unknown = "version = 1\nname = \"acme\"\n[sources]\ncommunity = \"odoo-19.0\"\n[mail]\nrelay = true\n[[instances]]\nid = \"main\"\n";
         assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
     }
 
