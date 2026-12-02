@@ -112,6 +112,9 @@ cargo +nightly fuzz run log_parser fuzz/corpus/log_parser \
 ```
 
 Use `mkdir -p fuzz/corpus/log_parser` first; the corpus is not committed.
+The mail catcher's SMTP conversation has its own target:
+`cargo +nightly fuzz run smtp_session -- -max_total_time=60` (the first
+byte of each input picks the chunk size the input is fed in).
 
 ## Security rules for contributions
 

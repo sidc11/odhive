@@ -904,6 +904,26 @@ async fn odoo_servers_are_added_to_a_project_and_ports_stay_unique() {
             .is_some_and(|m| m.contains("blog/main")),
         "{body}"
     );
+
+    // Nor a port pinned for another project's mail catcher.
+    let blog = env.project_dir("blog");
+    let mut cfg = odhive_core::project::ProjectConfig::load(&blog).expect("load blog");
+    cfg.mail.port = Some(19_310);
+    cfg.save(&blog).expect("save blog");
+    let (status, body) = api
+        .post(url, Some(json!({ "id": "mailed", "http_port": 19_310 })))
+        .await;
+    assert_eq!(
+        (status, body["error"].as_str()),
+        (StatusCode::CONFLICT, Some("port_pinned")),
+        "{body}"
+    );
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("mail catcher of blog")),
+        "{body}"
+    );
 }
 
 #[tokio::test]

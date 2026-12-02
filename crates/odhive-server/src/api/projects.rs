@@ -372,17 +372,25 @@ pub(super) fn ensure_ports_free(
         let Ok(other) = launch::load_project(cfg, &entry.name) else {
             continue;
         };
-        for i in &other.config.instances {
-            for port in [i.http_port, i.gevent_port].into_iter().flatten() {
-                if wanted.contains(&port) {
-                    return Err(ApiError::conflict(
-                        "port_pinned",
-                        format!(
-                            "port {port} is set for {}/{}; choose another port for {project}/{instance}",
-                            entry.name, i.id
-                        ),
-                    ));
-                }
+        let instance_ports = other.config.instances.iter().flat_map(|i| {
+            [i.http_port, i.gevent_port]
+                .into_iter()
+                .flatten()
+                .map(move |p| (p, format!("{}/{}", entry.name, i.id)))
+        });
+        let mail_port = other
+            .config
+            .mail
+            .port
+            .map(|p| (p, format!("the mail catcher of {}", entry.name)));
+        for (port, holder) in instance_ports.chain(mail_port) {
+            if wanted.contains(&port) {
+                return Err(ApiError::conflict(
+                    "port_pinned",
+                    format!(
+                        "port {port} is set for {holder}; choose another port for {project}/{instance}"
+                    ),
+                ));
             }
         }
     }

@@ -441,3 +441,80 @@ fn time_wait_after_restart_is_not_busy() {
     drop(l);
     assert!(is_free(base).expect("probe"));
 }
+
+#[test]
+fn mail_port_is_scanned_pinned_and_kept_apart_from_instances() {
+    let base = free_block(26_000, 30);
+    let reg = PortRegistry::new();
+    let mail = reg.allocate_mail("acme", None, base, 20).expect("mail");
+    assert_eq!(mail.port(), base);
+    assert!(mail.change().is_none());
+    assert_eq!(mail.owner(), &PortOwner::mail("acme"));
+    assert!(mail.owner().is_mail() && !owner("main").is_mail());
+    assert_eq!(mail.owner().to_string(), "the mail catcher of acme");
+    assert!(
+        reg.allocate_mail("acme", None, base, 20).is_err(),
+        "one mail port per project"
+    );
+
+    // An instance scanning from the mail port moves past it.
+    let r = reg
+        .allocate(owner("main"), None, None, &opts(base))
+        .expect("instance");
+    assert_ne!(r.http(), base);
+    assert!(matches!(
+        &r.changes()[0].reason,
+        Unavailable::ReservedBy(o) if o.is_mail()
+    ));
+
+    // A pinned instance port on the mail port is refused, and the other way round.
+    let err = reg
+        .allocate(owner("pinned"), Some(base), None, &opts(base + 10))
+        .expect_err("taken by mail");
+    assert!(err.to_string().contains("mail catcher of acme"), "{err}");
+    let err = reg
+        .allocate_mail("beta", Some(r.http()), base, 20)
+        .expect_err("taken by instance");
+    assert!(
+        matches!(
+            err,
+            AllocError::PinnedUnavailable {
+                kind: PortKind::Smtp,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert!(matches!(
+        reg.allocate_mail("beta", Some(25), base, 20),
+        Err(AllocError::Privileged {
+            kind: PortKind::Smtp,
+            port: 25
+        })
+    ));
+
+    drop(mail);
+    assert_eq!(reg.owner_of(base), None);
+}
+
+#[test]
+fn busy_mail_port_moves_and_pinned_busy_fails() {
+    let base = free_block(26_300, 30);
+    let _busy = listen(Ipv4Addr::LOCALHOST, base);
+    let reg = PortRegistry::new();
+    let mail = reg.allocate_mail("acme", None, base, 20).expect("mail");
+    assert_eq!(mail.port(), base + 1);
+    let change = mail.change().expect("moved");
+    assert_eq!(change.reason, Unavailable::InUse);
+    assert_eq!(
+        change.to_string(),
+        format!("mail catcher (SMTP) port {base} busy → using {}", base + 1)
+    );
+    assert!(matches!(
+        reg.allocate_mail("beta", Some(base), base, 20),
+        Err(AllocError::PinnedUnavailable {
+            reason: Unavailable::InUse,
+            ..
+        })
+    ));
+}

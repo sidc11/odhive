@@ -6,12 +6,18 @@ export function odooUrl(port: number, debugAssets = false): string {
   return `http://127.0.0.1:${port}/web${debugAssets ? '?debug=assets' : ''}`
 }
 
+/** Instance id the service uses for a project's mail catcher (`ports::MAIL_OWNER`). */
+export const MAIL_OWNER = '@mail'
+
 function reasonText(change: PortChange): string {
   switch (change.reason.reason) {
     case 'in_use':
       return `${change.requested} was busy`
-    case 'reserved_by':
-      return `${change.requested} is used by ${change.reason.owner.project}/${change.reason.owner.instance}`
+    case 'reserved_by': {
+      const { project, instance } = change.reason.owner
+      const holder = instance === MAIL_OWNER ? `the mail catcher of ${project}` : `${project}/${instance}`
+      return `${change.requested} is used by ${holder}`
+    }
     case 'other_port':
       return `${change.requested} is this instance's other port`
   }

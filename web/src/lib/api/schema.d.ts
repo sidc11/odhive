@@ -2724,7 +2724,7 @@ export interface components {
          * @description Which of an instance's ports.
          * @enum {string}
          */
-        PortKind: "http" | "gevent";
+        PortKind: "http" | "gevent" | "smtp";
         /** @description The OdHive instance a port belongs to. */
         PortOwner: {
             /** @description Instance id within the project. */

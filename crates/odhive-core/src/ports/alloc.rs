@@ -63,9 +63,31 @@ impl PortOwner {
     }
 }
 
+/// Instance id standing for a project's mail catcher in a [`PortOwner`]. Not
+/// a valid instance id (`@` is not allowed), so it never names an instance.
+pub const MAIL_OWNER: &str = "@mail";
+
+impl PortOwner {
+    /// Owner for the mail catcher of `project`.
+    #[must_use]
+    pub fn mail(project: impl Into<String>) -> Self {
+        Self::new(project, MAIL_OWNER)
+    }
+
+    /// Whether this is a project's mail catcher rather than an instance.
+    #[must_use]
+    pub fn is_mail(&self) -> bool {
+        self.instance == MAIL_OWNER
+    }
+}
+
 impl fmt::Display for PortOwner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}#{}", self.project, self.instance)
+        if self.is_mail() {
+            write!(f, "the mail catcher of {}", self.project)
+        } else {
+            write!(f, "{}#{}", self.project, self.instance)
+        }
     }
 }
 
@@ -77,6 +99,8 @@ pub enum PortKind {
     Http,
     /// `--gevent-port`.
     Gevent,
+    /// A project's mail catcher (SMTP).
+    Smtp,
 }
 
 impl fmt::Display for PortKind {
@@ -84,6 +108,7 @@ impl fmt::Display for PortKind {
         f.write_str(match self {
             Self::Http => "http",
             Self::Gevent => "gevent",
+            Self::Smtp => "mail catcher (SMTP)",
         })
     }
 }
@@ -266,13 +291,24 @@ impl PortRegistry {
 
         let mut changes = Vec::new();
         if http_port.is_none() {
-            let (port, change) = scan(&table, PortKind::Http, opts.http_start, opts, gevent_port)?;
+            let (port, change) = scan(
+                &table,
+                PortKind::Http,
+                opts.http_start,
+                opts.scan,
+                gevent_port,
+            )?;
             http_port = Some(port);
             changes.extend(change);
         }
         if gevent_port.is_none() {
-            let (port, change) =
-                scan(&table, PortKind::Gevent, opts.gevent_start, opts, http_port)?;
+            let (port, change) = scan(
+                &table,
+                PortKind::Gevent,
+                opts.gevent_start,
+                opts.scan,
+                http_port,
+            )?;
             gevent_port = Some(port);
             changes.extend(change);
         }
@@ -301,6 +337,35 @@ impl PortRegistry {
         pinned(&table, PortKind::Http, http, None, false)?;
         pinned(&table, PortKind::Gevent, gevent, Some(http), false)?;
         Ok(self.insert(&mut table, owner, http, gevent, Vec::new()))
+    }
+
+    /// Reserves the mail catcher port of `project`: `pinned` if given (an
+    /// error when it is taken), else the first free port from `start` within
+    /// `scan` ports. Instances allocated later avoid it, as it avoids theirs.
+    ///
+    /// # Errors
+    /// As [`PortRegistry::allocate`], with [`PortKind::Smtp`].
+    pub fn allocate_mail(
+        &self,
+        project: &str,
+        pinned_port: Option<u16>,
+        start: u16,
+        scan_len: u16,
+    ) -> Result<MailReservation, AllocError> {
+        let owner = PortOwner::mail(project);
+        let mut table = self.lock();
+        ensure_unreserved(&table, &owner)?;
+        let (port, change) = match pinned_port {
+            Some(p) => (pinned(&table, PortKind::Smtp, p, None, true)?, None),
+            None => scan(&table, PortKind::Smtp, start, scan_len, None)?,
+        };
+        table.insert(port, owner.clone());
+        Ok(MailReservation {
+            registry: self.clone(),
+            owner,
+            port,
+            change,
+        })
     }
 
     /// The instance holding `port`, if any.
@@ -388,6 +453,45 @@ impl Drop for Reservation {
     }
 }
 
+/// The port held for a project's mail catcher. Dropping it releases it.
+#[derive(Debug)]
+#[must_use = "dropping a reservation releases its port"]
+pub struct MailReservation {
+    registry: PortRegistry,
+    owner: PortOwner,
+    port: u16,
+    change: Option<PortChange>,
+}
+
+impl MailReservation {
+    /// The project's mail catcher ([`PortOwner::mail`]).
+    #[must_use]
+    pub fn owner(&self) -> &PortOwner {
+        &self.owner
+    }
+
+    /// The SMTP port.
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The move away from the starting port, if the port was scanned.
+    #[must_use]
+    pub fn change(&self) -> Option<&PortChange> {
+        self.change.as_ref()
+    }
+}
+
+impl Drop for MailReservation {
+    fn drop(&mut self) {
+        let mut table = self.registry.lock();
+        if table.get(&self.port) == Some(&self.owner) {
+            table.remove(&self.port);
+        }
+    }
+}
+
 fn ensure_unreserved(table: &Table, owner: &PortOwner) -> Result<(), AllocError> {
     if table.values().any(|o| o == owner) {
         return Err(AllocError::AlreadyReserved(owner.clone()));
@@ -417,11 +521,11 @@ fn scan(
     table: &Table,
     kind: PortKind,
     start: u16,
-    opts: &AllocOptions,
+    scan_len: u16,
     other: Option<u16>,
 ) -> Result<(u16, Option<PortChange>), AllocError> {
     let first = start.max(MIN_PORT);
-    let last = first.saturating_add(opts.scan.max(1) - 1);
+    let last = first.saturating_add(scan_len.max(1) - 1);
     let mut first_reason = None;
     for port in first..=last {
         match availability(table, port, other, true)? {
