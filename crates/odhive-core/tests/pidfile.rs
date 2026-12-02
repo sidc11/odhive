@@ -1,7 +1,8 @@
 //! PID file integration tests: the supervisor's records, and recovery of an
 //! instance left behind by an OdHive process that was killed hard.
 //!
-//! Ports come from 39000–39500, away from the other test files' ranges.
+//! Ports come from 15000–15500: away from the other test files' ranges and
+//! below the Linux ephemeral range (32768–60999).
 
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
@@ -125,8 +126,8 @@ async fn supervisor_keeps_a_pid_file_while_the_process_lives() {
             None,
             None,
             &AllocOptions {
-                http_start: 39_000,
-                gevent_start: 39_050,
+                http_start: 15_000,
+                gevent_start: 15_050,
                 scan: 40,
             },
         )
@@ -182,7 +183,7 @@ async fn supervisor_keeps_a_pid_file_while_the_process_lives() {
 async fn instance_left_by_a_killed_odhive_is_reattached_and_stopped() {
     let dir = tempfile::tempdir().expect("tempdir");
     let run = RunDir::new(dir.path());
-    let http = (39_200..39_240)
+    let http = (15_200..15_240)
         .step_by(2)
         .find(|p| odhive_core::ports::is_free(*p).expect("probe") && !accepts(*p + 1))
         .expect("free port");
@@ -235,7 +236,7 @@ async fn attached_instance_that_ignores_sigint_is_killed_with_its_group() {
         &run,
         "/bin/sh".into(),
         &[script.display().to_string()],
-        39_400,
+        15_400,
         dead_odhive().await,
     );
     eventually(|| member_file.exists(), "group member pid").await;
@@ -273,7 +274,7 @@ async fn unwritable_pid_file_fails_the_start_and_releases_the_ports() {
     std::fs::write(&blocker, "x").expect("file");
     let reg = PortRegistry::new();
     let ports = reg
-        .reserve(PortOwner::new("shop", "main"), 39_450, 39_451)
+        .reserve(PortOwner::new("shop", "main"), 15_450, 15_451)
         .expect("reserve");
     let opts = SuperviseOptions {
         run_dir: Some(RunDir::new(blocker.join("run"))),
@@ -288,5 +289,5 @@ async fn unwritable_pid_file_fails_the_start_and_releases_the_ports() {
     assert!(reg.reserved().is_empty());
     // The process was killed again: nothing listens on its port.
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(!accepts(39_450));
+    assert!(!accepts(15_450));
 }

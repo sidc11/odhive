@@ -7,6 +7,7 @@ import { expect, seriousViolations, test } from './fixtures'
 
 const XSS = '<script>alert(1)</script><img src=x onerror="alert(2)">'
 const SETTINGS = '/api/v1/projects/shop/instances/main/settings'
+const STOP = '/api/v1/projects/shop/instances/main/stop'
 
 /** Unfolds the toolbar's Filter row (levels, sources, logger, regex). */
 async function openFilter(scope: Page | Locator): Promise<void> {
@@ -23,6 +24,40 @@ function api(request: APIRequestContext, e2e: E2eState) {
     put: (path: string, data: unknown) => request.put(`${e2e.baseURL}${path}`, { headers, data }),
   }
 }
+
+type Client = ReturnType<typeof api>
+
+/**
+ * Stops shop/main and returns once it is down. The stop answers when the
+ * process has ended; a stop already under way (409) is waited out.
+ */
+async function stopMain(client: Client): Promise<void> {
+  await expect
+    .poll(async () => (await client.post(STOP)).status(), { timeout: 45_000, intervals: [250, 500, 1_000] })
+    .toBe(200)
+}
+
+// Every test here starts shop/main and changes its settings. Their own
+// `finally` asks for a stop (and never throws, so the test's own failure is
+// the one reported), but a test that runs out of time is cut off before its
+// `finally` ends; these hooks run in their own time, so the next test always
+// finds shop/main stopped with the settings it had before.
+let before: Record<string, unknown> | undefined
+
+test.beforeEach(async ({ request, e2e }) => {
+  const got = await api(request, e2e).get(SETTINGS)
+  expect(got.status(), await got.text()).toBe(200)
+  before = ((await got.json()) as { settings: Record<string, unknown> }).settings
+})
+
+test.afterEach(async ({ request, e2e }) => {
+  const client = api(request, e2e)
+  await stopMain(client)
+  if (before) {
+    const put = await client.put(SETTINGS, before)
+    expect(put.status(), await put.text()).toBe(200)
+  }
+})
 
 test('the log viewer streams entries as text and follows the end', async ({ page, signIn, request, e2e }) => {
   const client = api(request, e2e)
@@ -125,7 +160,7 @@ test('the log viewer streams entries as text and follows the end', async ({ page
       expect(await seriousViolations(page), `search, ${scheme}`).toEqual([])
     }
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -176,7 +211,7 @@ test('a Smart Reload restart shows inline as an event', async ({ page, signIn, r
       expect(await seriousViolations(page), `events, ${scheme}`).toEqual([])
     }
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     rmSync(module, { recursive: true, force: true })
   }
 })
@@ -237,7 +272,7 @@ test('tracebacks fold, copy exactly and open file:line in the editor', async ({ 
     await expect(toast).toContainText('outside the project and its Odoo sources')
     expect(existsSync(e2e.editorLog)).toBe(false)
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -304,7 +339,7 @@ test('log text selects and copies natively, and as whole entries', async ({ page
     const visible = await clipboard()
     if (whole !== null && visible !== null) expect(visible).toContain(whole.split('\n')[0] ?? '')
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -374,7 +409,7 @@ test('the split view follows logs side by side on one subscription', async ({ pa
     await expect(page).toHaveURL(/\/logs\/shop\/main$/)
     await expect(page.getByRole('region', { name: 'shop/main', exact: true })).toHaveCount(1)
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -451,7 +486,7 @@ test('the shown entries export as .log, .txt and .json', async ({ page, signIn, 
     expect(errors.text).toContain('ValueError: Expected singleton')
     expect(errors.text).not.toContain('flood line')
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -502,7 +537,7 @@ test('the SQL log is turned on in the settings and shown as its own source', asy
       expect(await seriousViolations(page), `sources, ${scheme}`).toEqual([])
     }
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
     await client.put(SETTINGS, saved.settings)
   }
 })
@@ -578,6 +613,6 @@ test('the PostgreSQL log merges into an instance log by time', async ({ page, si
     await expect(pgLine).toHaveCount(0)
     await expect(log.getByText('Registry loaded', { exact: false })).toHaveCount(1)
   } finally {
-    await client.post('/api/v1/projects/shop/instances/main/stop')
+    await client.post(STOP)
   }
 })
