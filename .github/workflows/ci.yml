@@ -274,6 +274,13 @@ jobs:
             > fuzz/corpus/smtp_session/odoo
           cargo +nightly fuzz run --target x86_64-unknown-linux-gnu smtp_session fuzz/corpus/smtp_session \
             -- -max_total_time=60 -max_len=8192
+      - name: fuzz the caught-mail reader (seeded with the parser's test message)
+        run: |
+          mkdir -p fuzz/corpus/mail_parse
+          printf 'Return-Path: <a@x>\r\nDelivered-To: b@x\r\nFrom: "A" <a@x>\r\nSubject: =?utf-8?q?h=C3=AF?=\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>x</p>\r\n--b\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0=\r\n--b--\r\n' \
+            > fuzz/corpus/mail_parse/odoo
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu mail_parse fuzz/corpus/mail_parse \
+            -- -max_total_time=60 -max_len=65536
 
   cargo-deny:
     name: cargo-deny

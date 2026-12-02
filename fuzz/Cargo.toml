@@ -31,3 +31,10 @@ path = "fuzz_targets/smtp_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "mail_parse"
+path = "fuzz_targets/mail_parse.rs"
+test = false
+doc = false
+bench = false

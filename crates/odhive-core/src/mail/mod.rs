@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 pub mod catcher;
 pub mod listener;
+pub mod parse;
 pub mod smtp;
 pub mod store;
 

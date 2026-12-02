@@ -17,7 +17,7 @@ use thiserror::Error;
 use tokio::sync::Mutex;
 
 use super::listener::{ListenerOptions, MailListener};
-use super::store::EmlStore;
+use super::store::{EmlStore, Retention};
 use super::{DEFAULT_SMTP_PORT, MailSettings, mail_dir};
 use crate::ports::{AllocError, DEFAULT_SCAN, PortRegistry};
 
@@ -32,6 +32,17 @@ pub enum CatcherError {
         /// Allocator error.
         #[source]
         source: AllocError,
+    },
+    /// The mail folder could not be read.
+    #[error("mail catcher of {project}: cannot read {}: {source}", dir.display())]
+    Store {
+        /// Project.
+        project: String,
+        /// Folder.
+        dir: PathBuf,
+        /// I/O error.
+        #[source]
+        source: io::Error,
     },
     /// The port was taken between the probe and the bind.
     #[error("mail catcher of {project}: cannot listen on 127.0.0.1:{port}: {source}")]
@@ -51,6 +62,7 @@ struct Running {
     settings: MailSettings,
     dir: PathBuf,
     listener: MailListener,
+    store: Arc<EmlStore>,
 }
 
 /// The catchers of one OdHive process.
@@ -109,15 +121,18 @@ impl Catchers {
         }
         let reservation = self.allocate(project, settings.port, old_port)?;
         let port = reservation.port();
-        let store = Arc::new(EmlStore::new(dir.clone()));
-        let listener =
-            MailListener::start(reservation, ListenerOptions::from_settings(settings), store)
-                .await
-                .map_err(|source| CatcherError::Bind {
-                    project: project.to_owned(),
-                    port,
-                    source,
-                })?;
+        let store = Arc::new(open_store(project, dir.clone(), Retention::from(settings)).await?);
+        let listener = MailListener::start(
+            reservation,
+            ListenerOptions::from_settings(settings),
+            Arc::clone(&store),
+        )
+        .await
+        .map_err(|source| CatcherError::Bind {
+            project: project.to_owned(),
+            port,
+            source,
+        })?;
         tracing::info!(project, port, "mail catcher listening");
         running.insert(
             project.to_owned(),
@@ -125,6 +140,7 @@ impl Catchers {
                 settings: *settings,
                 dir,
                 listener,
+                store,
             },
         );
         Ok(Some(port))
@@ -164,6 +180,16 @@ impl Catchers {
             .map(|r| r.listener.port())
     }
 
+    /// The store of `project`'s running catcher (its index is the one the
+    /// listener adds to).
+    pub async fn store(&self, project: &str) -> Option<Arc<EmlStore>> {
+        self.running
+            .lock()
+            .await
+            .get(project)
+            .map(|r| Arc::clone(&r.store))
+    }
+
     /// Stops `project`'s catcher (e.g. the project was deleted).
     pub async fn stop(&self, project: &str) {
         let r = self.running.lock().await.remove(project);
@@ -179,6 +205,25 @@ impl Catchers {
             r.listener.stop().await;
         }
     }
+}
+
+/// Opens (indexes and prunes) a store on the blocking pool.
+async fn open_store(
+    project: &str,
+    dir: PathBuf,
+    retention: Retention,
+) -> Result<EmlStore, CatcherError> {
+    let err_dir = dir.clone();
+    let err = |source| CatcherError::Store {
+        project: project.to_owned(),
+        dir: err_dir,
+        source,
+    };
+    tokio::task::spawn_blocking(move || EmlStore::open(dir, retention))
+        .await
+        .map_err(io::Error::other)
+        .and_then(|r| r)
+        .map_err(err)
 }
 
 #[cfg(test)]
