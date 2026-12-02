@@ -40,6 +40,14 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Changed
 
+- **One desktop app at a time.** Opening OdHive again brings the open
+  window to the front instead of opening a second one.
+- **Quit asks first.** File → Quit OdHive (Ctrl+Q) asks, like the tray,
+  whether to stop the running Odoo servers or leave them running.
+- **Blank desktop window on some Wayland setups.** The app now turns off
+  WebKitGTK's DMA-BUF renderer by itself (set
+  `WEBKIT_DISABLE_DMABUF_RENDERER=0` to keep it on).
+
 - **An Odoo server waits for database work.** Starting or restarting an
   Odoo server is refused while a backup, copy, restore, restore point or
   delete works on its database (a copy made from a database in use failed).
