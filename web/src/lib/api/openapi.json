@@ -502,6 +502,128 @@
         }
       }
     },
+    "/api/v1/projects/{name}/backup-settings": {
+      "get": {
+        "tags": [
+          "databases"
+        ],
+        "summary": "How many backups of each database the project keeps.",
+        "operationId": "get_backup_settings",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "databases"
+        ],
+        "summary": "Sets how many backups of each database the project keeps, saved as\n`[backups] keep` in its `odhive.toml`. With `keep` set, each new backup\ndeletes the older ones OdHive made of the same database past the newest\n`keep` (files OdHive did not name are never deleted); `null` keeps all.\nNothing is deleted until the next backup.",
+        "operationId": "put_backup_settings",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A setup of the project runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`keep` out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/backups": {
       "get": {
         "tags": [
@@ -3812,6 +3934,22 @@
           "dump"
         ]
       },
+      "BackupSettings": {
+        "type": "object",
+        "description": "The `[backups]` section: how many backups OdHive keeps.",
+        "properties": {
+          "keep": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Keep the newest `keep` backups OdHive made of each database; older\nones are deleted after each new backup. `None` (the default) keeps\nthem all. Files OdHive did not name (uploads, renamed files) are\nnever deleted.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "BackupStep": {
         "type": "string",
         "description": "A step of [`backup`].",
@@ -6496,6 +6634,13 @@
                 "enum": [
                   "backup_database"
                 ]
+              },
+              "removed": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Older backups of the database deleted afterwards, as the\nproject's `[backups] keep` asks."
               }
             }
           },

@@ -585,6 +585,36 @@ pub fn open_backup(dir: &Path, file: &str) -> Result<(fs::File, Backup), BackupE
     ))
 }
 
+/// Deletes the older backups of `database` in `dir` so that only the newest
+/// `keep` stay. Only plain files OdHive named
+/// (`<database>_<YYYYMMDD>-<HHMMSS>.<zip|dump>`) count and go; their age is
+/// the time in the name, not the file's. Returns the deleted file names,
+/// oldest last. `keep` 0 keeps one: the backup just made is never deleted.
+///
+/// # Errors
+/// [`BackupError::Io`] when the folder cannot be read or a file deleted
+/// (files deleted before that stay deleted).
+pub fn prune_backups(dir: &Path, database: &str, keep: u32) -> Result<Vec<String>, BackupError> {
+    let mut mine: Vec<String> = list_backups(dir)?
+        .into_iter()
+        .filter(|b| b.database.as_deref() == Some(database))
+        .map(|b| b.file)
+        .collect();
+    // Same database prefix: the name sorts by its UTC time.
+    mine.sort_by(|a, b| b.cmp(a));
+    let keep = usize::try_from(keep.max(1)).unwrap_or(usize::MAX);
+    let mut removed = Vec::new();
+    for file in mine.into_iter().skip(keep) {
+        match delete_backup(dir, &file) {
+            Ok(()) => removed.push(file),
+            // Gone meanwhile (deleted by hand): nothing to do.
+            Err(BackupError::FileNotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(removed)
+}
+
 /// Deletes backup `file` of `dir` (a plain file only).
 ///
 /// # Errors
@@ -723,6 +753,65 @@ mod unit_tests {
         let elsewhere = tmp.path().join("linked");
         symlink(&dir, &elsewhere).unwrap();
         assert!(list_backups(&elsewhere).unwrap().is_empty());
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_backups_of_one_database_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("backups");
+        assert!(prune_backups(&dir, "shop", 1).unwrap().is_empty());
+        fs::create_dir(&dir).unwrap();
+        let files = [
+            "shop_20250101-000000.zip",
+            "shop_20250102-000000.dump",
+            "shop_20250103-000000.zip",
+            "shop_20250104-000000.zip",
+            "shop_main_20240101-000000.zip",
+            "shop.zip",
+        ];
+        for f in files {
+            fs::write(dir.join(f), b"x").unwrap();
+        }
+        // The file times say otherwise: the name decides.
+        let newest = fs::File::options()
+            .write(true)
+            .open(dir.join("shop_20250104-000000.zip"))
+            .unwrap();
+        newest
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1))
+            .unwrap();
+        fs::write(tmp.path().join("secret"), b"s").unwrap();
+        symlink(
+            tmp.path().join("secret"),
+            dir.join("shop_20200101-000000.zip"),
+        )
+        .unwrap();
+
+        assert!(prune_backups(&dir, "shop", 5).unwrap().is_empty());
+        assert_eq!(
+            prune_backups(&dir, "shop", 2).unwrap(),
+            ["shop_20250102-000000.dump", "shop_20250101-000000.zip"]
+        );
+        // 0 still keeps the newest.
+        assert_eq!(
+            prune_backups(&dir, "shop", 0).unwrap(),
+            ["shop_20250103-000000.zip"]
+        );
+        let mut left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            [
+                "shop.zip",
+                "shop_20200101-000000.zip",
+                "shop_20250104-000000.zip",
+                "shop_main_20240101-000000.zip"
+            ]
+        );
+        assert_eq!(fs::read(tmp.path().join("secret")).unwrap(), b"s");
     }
 
     #[test]

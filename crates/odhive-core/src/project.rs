@@ -168,6 +168,9 @@ pub enum ProjectError {
     /// A `[logs]` value is out of range.
     #[error("[logs]: {0}")]
     LogSettings(String),
+    /// `[backups] keep` is out of range.
+    #[error("[backups]: keep must be between 1 and {MAX_BACKUP_KEEP}, got {0}")]
+    BackupKeep(u32),
     /// A relative addons path leaves the project folder.
     #[error("addons path {0:?} must be absolute or stay inside the project folder")]
     BadAddonsPath(PathBuf),
@@ -327,6 +330,40 @@ impl Instance {
     }
 }
 
+/// Largest `[backups] keep`.
+pub const MAX_BACKUP_KEEP: u32 = 1000;
+
+/// The `[backups]` section: how many backups OdHive keeps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BackupSettings {
+    /// Keep the newest `keep` backups OdHive made of each database; older
+    /// ones are deleted after each new backup. `None` (the default) keeps
+    /// them all. Files OdHive did not name (uploads, renamed files) are
+    /// never deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep: Option<u32>,
+}
+
+impl BackupSettings {
+    /// Whether every value is the default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Checks `keep` is between 1 and [`MAX_BACKUP_KEEP`].
+    ///
+    /// # Errors
+    /// [`ProjectError::BackupKeep`].
+    pub fn validate(&self) -> Result<(), ProjectError> {
+        match self.keep {
+            Some(n) if n == 0 || n > MAX_BACKUP_KEEP => Err(ProjectError::BackupKeep(n)),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Contents of `odhive.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
@@ -358,6 +395,9 @@ pub struct ProjectConfig {
     /// Log buffer and file limits.
     #[serde(default, skip_serializing_if = "LogSettings::is_default")]
     pub logs: LogSettings,
+    /// How many backups are kept.
+    #[serde(default, skip_serializing_if = "BackupSettings::is_default")]
+    pub backups: BackupSettings,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -380,6 +420,7 @@ impl ProjectConfig {
             odoo_options: OdooOptions::default(),
             odoo_sections: BTreeMap::new(),
             logs: LogSettings::default(),
+            backups: BackupSettings::default(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -404,6 +445,7 @@ impl ProjectConfig {
         validate_env(&self.env, "env")?;
         conf::validate_model(&self.odoo_options, &self.odoo_sections)?;
         self.logs.validate().map_err(ProjectError::LogSettings)?;
+        self.backups.validate()?;
         if let Some(log) = &self.postgres_log {
             crate::pglog::validate_log_path(log)?;
         }
@@ -753,6 +795,24 @@ mod tests {
             .to_toml()
             .expect("toml");
         assert!(!text.contains("[logs]"), "{text}");
+    }
+
+    #[test]
+    fn backup_keep_is_off_by_default_and_checked() {
+        let mut p = ProjectConfig::new("shop", "odoo-20.0");
+        assert_eq!(p.backups.keep, None);
+        assert!(!p.to_toml().expect("toml").contains("[backups]"));
+        p.backups.keep = Some(3);
+        let text = p.to_toml().expect("toml");
+        assert!(text.contains("[backups]\nkeep = 3"), "{text}");
+        let back = ProjectConfig::from_toml(&text, Path::new("t")).expect("parse");
+        assert_eq!(back.backups.keep, Some(3));
+        for bad in [0, MAX_BACKUP_KEEP + 1] {
+            p.backups.keep = Some(bad);
+            assert!(matches!(err(&p), ProjectError::BackupKeep(n) if n == bad));
+        }
+        let unknown = "version = 1\nname = \"acme\"\n[sources]\ncommunity = \"odoo-19.0\"\n[backups]\nmax = 3\n[[instances]]\nid = \"main\"\n";
+        assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
     }
 
     #[test]

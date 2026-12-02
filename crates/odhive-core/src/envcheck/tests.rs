@@ -320,6 +320,29 @@ async fn postgres_is_checked_against_a_real_server() {
     assert_eq!(pw.status, Status::Warning, "{pw:?}");
     assert!(pw.summary.contains("asks role pw for a password"), "{pw:?}");
     assert!(pw.version.is_none());
+
+    // The password from a password file (only a private one counts).
+    let pass_dir = tempfile::tempdir().expect("tempdir");
+    let passfile = pass_dir.path().join("pgpass");
+    let with_file = |line: String, mode: u32| {
+        std::fs::write(&passfile, line).expect("pgpass");
+        std::fs::set_permissions(&passfile, std::fs::Permissions::from_mode(mode)).expect("mode");
+        let mut target = pg.target(Some("pw"));
+        target.passfile = Some(passfile.clone());
+        let reqs = reqs.clone();
+        async move { postgres::check(&target, None, &reqs, pm, timeout).await }
+    };
+    let socket = pg.target(None).socket_dirs[0].display().to_string();
+    let filed = with_file(format!("{socket}:*:*:pw:secret\n"), 0o600).await;
+    assert!(filed.version.is_some(), "{filed:?}");
+    let wide = with_file(format!("{socket}:*:*:pw:secret\n"), 0o644).await;
+    assert!(
+        wide.summary.contains("asks role pw for a password"),
+        "{wide:?}"
+    );
+    let wrong = with_file("*:*:*:pw:nope\n".to_owned(), 0o600).await;
+    assert_eq!(wrong.status, Status::Error, "{wrong:?}");
+    assert!(wrong.summary.contains("rejected the password"), "{wrong:?}");
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 // State of a project's database page: the databases, backups and
 // snapshots, the dialog open on it and the job it started.
-import type { Backup, Database, DatabaseList, Job, Snapshot } from '../api'
+import type { Backup, BackupSettings, Database, DatabaseList, Job, Snapshot } from '../api'
 import { ApiRequestError, type ApiClient, type UploadProgress } from '../api/client'
 import type { Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
@@ -65,6 +65,8 @@ export type DatabasesApi = Pick<
   | 'restoreSnapshot'
   | 'deleteSnapshot'
   | 'deleteBackup'
+  | 'backupSettings'
+  | 'putBackupSettings'
   | 'backupUrl'
   | 'cancelJob'
 >
@@ -73,6 +75,10 @@ export class DatabasesStore {
   databases = $state<Loaded<DatabaseList>>({ status: 'loading' })
   backups = $state<Loaded<Backup[]>>({ status: 'loading' })
   snapshots = $state<Loaded<Snapshot[]>>({ status: 'loading' })
+  /** How many backups of each database are kept. */
+  retention = $state<Loaded<BackupSettings>>({ status: 'loading' })
+  /** The retention is being saved, or why saving it failed. */
+  retentionSave = $state<{ status: 'idle' | 'saving' | 'saved' } | { status: 'error'; failure: Failure }>({ status: 'idle' })
 
   dialog = $state<Dialog | null>(null)
   /** A request of the open dialog is on its way. */
@@ -130,16 +136,18 @@ export class DatabasesStore {
         return { status: 'error', message: message(error), failure: error instanceof Error ? error : String(error) }
       }
     }
-    const [databases, backups, snapshots] = await Promise.all([
+    const [databases, backups, snapshots, retention] = await Promise.all([
       settle(this.api.listDatabases(this.project)),
       settle(this.api.listBackups(this.project)),
       settle(this.api.listSnapshots(this.project)),
+      settle(this.api.backupSettings(this.project)),
     ])
     // An older load that answers late must not win.
     if (load !== this.loads) return
     this.databases = databases
     this.backups = backups
     this.snapshots = snapshots
+    this.retention = retention
   }
 
   /** Reloads once for each database job of the project that ended. */
@@ -290,6 +298,20 @@ export class DatabasesStore {
       this.jobs.upsert(await this.api.cancelJob(id))
     } catch (error) {
       this.error = error instanceof ApiRequestError ? error : new ApiRequestError(0, 'error', message(error))
+    }
+  }
+
+  /** Keeps the newest `keep` backups of each database (`null` = all); true when saved. */
+  async saveRetention(keep: number | null): Promise<boolean> {
+    this.retentionSave = { status: 'saving' }
+    try {
+      const saved = await this.api.putBackupSettings(this.project, keep === null ? {} : { keep })
+      this.retention = { status: 'ready', value: saved }
+      this.retentionSave = { status: 'saved' }
+      return true
+    } catch (error) {
+      this.retentionSave = { status: 'error', failure: error instanceof Error ? error : String(error) }
+      return false
     }
   }
 

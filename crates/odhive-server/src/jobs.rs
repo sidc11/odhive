@@ -236,6 +236,10 @@ pub enum JobResult {
     BackupDatabase {
         /// The file, in the project's `backups/` folder.
         backup: Backup,
+        /// Older backups of the database deleted afterwards, as the
+        /// project's `[backups] keep` asks.
+        #[serde(default)]
+        removed: Vec<String>,
     },
     /// The new snapshot.
     SnapshotDatabase {
@@ -610,6 +614,11 @@ pub(crate) struct Reporter {
 }
 
 impl Reporter {
+    /// The job's id.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
     /// Records `step` and publishes it.
     pub(crate) fn step(&self, step: JobStep) {
         self.jobs.report(self.id, step);

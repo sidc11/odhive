@@ -87,6 +87,8 @@ impl TempPg {
             socket_dirs: vec![self.socket_dir.clone()],
             port: 5432,
             user: user.map(str::to_owned),
+            // Never the developer's own `~/.pgpass`.
+            passfile: Some(self.socket_dir.join("no-pgpass")),
             ..PgTarget::nowhere()
         }
     }

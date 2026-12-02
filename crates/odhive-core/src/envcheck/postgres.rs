@@ -4,8 +4,9 @@
 //! Without `db_host`, Odoo (through libpq) connects over the Unix socket as
 //! the OS user. The check tries the usual socket folders, then TCP on
 //! `localhost`, and stops at the first server that answers. It sends a
-//! password only when the target carries one (a project's `db_password`);
-//! a server that asks for one otherwise is reported as such.
+//! password only when the target carries one (a project's `db_password`)
+//! or libpq's password file (`~/.pgpass`, `PGPASSFILE`) has one for the
+//! connection; a server that asks for one otherwise is reported as such.
 
 use std::error::Error as _;
 use std::ffi::OsStr;
@@ -217,6 +218,17 @@ fn tls_required(mode: SslMode) -> Check {
     c
 }
 
+/// The password libpq's password file has for `db` at `place`, as
+/// `target`'s role (or the OS user).
+fn from_passfile(target: &PgTarget, place: &Place, db: &str) -> Option<String> {
+    let file = crate::db::pgpass::file(target.passfile.as_deref())?;
+    let host = match place {
+        Place::Socket(dir) => crate::db::pgpass::Host::Socket(dir),
+        Place::Tcp(h) => crate::db::pgpass::Host::Tcp(h),
+    };
+    crate::db::pgpass::lookup(&file, host, target.port, db, &target.user_label())
+}
+
 /// Tries `dbs` in turn (the next one when a database does not exist).
 async fn attempt<'d>(
     target: &PgTarget,
@@ -242,7 +254,11 @@ async fn attempt<'d>(
         if let Some(user) = &target.user {
             cfg.user(user);
         }
-        if let Some(password) = &target.password {
+        let password = target
+            .password
+            .clone()
+            .or_else(|| from_passfile(target, place, db));
+        if let Some(password) = &password {
             cfg.password(password);
         }
         let result = tokio::time::timeout(timeout, cfg.connect(NoTls)).await;
@@ -264,7 +280,7 @@ async fn attempt<'d>(
             }
             let message = db_err.message().to_owned();
             return Attempt::Refused(if *code == SqlState::INVALID_PASSWORD {
-                if target.password.is_some() {
+                if password.is_some() {
                     Refusal::WrongPassword
                 } else {
                     Refusal::NeedsPassword
@@ -418,9 +434,9 @@ fn refused(target: &PgTarget, label: &str, why: Refusal) -> Check {
                 format!("PostgreSQL asks role {user} for a password"),
             );
             c.details
-                .push("No password is set, so the server version is unknown".into());
+                .push("No password is set (db_password, PGPASSWORD or ~/.pgpass), so the server version is unknown".into());
             c.fix = Some(Fix {
-                text: "Set db_user and db_password in the project's Odoo options, or allow your role to log in over the local socket without a password (peer authentication in pg_hba.conf).".into(),
+                text: "Set db_user and db_password in the project's Odoo options, add a line for your role to ~/.pgpass (mode 0600), or allow your role to log in over the local socket without a password (peer authentication in pg_hba.conf).".into(),
                 commands: Vec::new(),
                 url: Some("https://www.postgresql.org/docs/current/auth-pg-hba-conf.html".into()),
             });

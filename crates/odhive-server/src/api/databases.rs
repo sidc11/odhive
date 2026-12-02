@@ -23,7 +23,7 @@ use odhive_core::db::{
 use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
 use odhive_core::ports::PortOwner;
-use odhive_core::project::ProjectConfig;
+use odhive_core::project::{BackupSettings, ProjectConfig};
 use odhive_core::setup::BACKUPS_DIR;
 use odhive_core::venv::{VENV_DIR, venv_python};
 use serde::Deserialize;
@@ -669,7 +669,7 @@ pub(super) async fn duplicate(
                     step: DuplicateStep::RestartInstances,
                 });
             }
-            let restarted = restart_users(&svc, &name, to_restart, &line).await;
+            let restarted = restart_users(&svc, report.id(), &name, to_restart, &line).await;
             Ok(JobResult::DuplicateDatabase {
                 database: copied?,
                 stopped,
@@ -702,16 +702,21 @@ async fn stop_users(
     Ok((stopped, to_restart))
 }
 
-/// Starts `ids` of `project` again; a failure is a `line`, not an error.
+/// Starts `ids` of `project` again from inside job `job`; a failure is a
+/// `line`, not an error.
 async fn restart_users(
     svc: &Service,
+    job: u64,
     project: &str,
     ids: Vec<String>,
     line: &impl Fn(String),
 ) -> Vec<String> {
     let mut restarted = Vec::new();
     for id in ids {
-        match svc.start(project, &id, false, Vec::new()).await {
+        match svc
+            .start_for(project, &id, false, Vec::new(), Some(job))
+            .await
+        {
             Ok(_) => {
                 line(format!("started instance {project}/{id} again"));
                 restarted.push(id);
@@ -834,7 +839,7 @@ pub(super) async fn snapshot(
                     step: SnapshotStep::RestartInstances,
                 });
             }
-            let restarted = restart_users(&svc, &name, to_restart, &line).await;
+            let restarted = restart_users(&svc, report.id(), &name, to_restart, &line).await;
             Ok(JobResult::SnapshotDatabase {
                 snapshot: taken?,
                 stopped,
@@ -928,7 +933,7 @@ pub(super) async fn restore_snapshot(
                     step: SnapshotStep::RestartInstances,
                 });
             }
-            let restarted = restart_users(&svc, &name, to_restart, &line).await;
+            let restarted = restart_users(&svc, report.id(), &name, to_restart, &line).await;
             Ok(JobResult::RestoreSnapshot {
                 database: restored?,
                 stopped,
@@ -994,6 +999,81 @@ pub struct BackupDatabase {
     pub format: BackupFormat,
 }
 
+/// Deletes the older OdHive backups of `database` past the newest `keep`,
+/// telling `step` about each; a failure is an output line, not an error
+/// (the new backup is made).
+async fn prune(
+    dir: &Path,
+    database: &str,
+    keep: u32,
+    step: &impl Fn(db::BackupEvent),
+) -> Vec<String> {
+    let line = |line: String| step(db::BackupEvent::Output { line });
+    let (dir, db_name) = (dir.to_path_buf(), database.to_owned());
+    match tokio::task::spawn_blocking(move || db::prune_backups(&dir, &db_name, keep)).await {
+        Ok(Ok(removed)) => {
+            for file in &removed {
+                line(format!(
+                    "deleted old backup {file} (keeping the newest {keep})"
+                ));
+            }
+            removed
+        }
+        Ok(Err(e)) => {
+            line(format!("could not delete old backups: {e}"));
+            Vec::new()
+        }
+        Err(e) => {
+            line(format!("could not delete old backups: {e}"));
+            Vec::new()
+        }
+    }
+}
+
+/// How many backups of each database the project keeps.
+#[utoipa::path(operation_id = "get_backup_settings", get, path = "/projects/{name}/backup-settings", tag = "databases",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success", body = BackupSettings),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+    ))]
+pub(super) async fn get_backup_settings(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<BackupSettings>> {
+    let (_, project) = svc.project(&name)?;
+    Ok(Json(project.config.backups))
+}
+
+/// Sets how many backups of each database the project keeps, saved as
+/// `[backups] keep` in its `odhive.toml`. With `keep` set, each new backup
+/// deletes the older ones OdHive made of the same database past the newest
+/// `keep` (files OdHive did not name are never deleted); `null` keeps all.
+/// Nothing is deleted until the next backup.
+#[utoipa::path(operation_id = "put_backup_settings", put, path = "/projects/{name}/backup-settings", tag = "databases",
+    request_body = BackupSettings,
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Saved", body = BackupSettings),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+        (status = CONFLICT, description = "A setup of the project runs", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "`keep` out of range", body = ErrorBody),
+    ))]
+pub(super) async fn put_backup_settings(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+    Body(req): Body<BackupSettings>,
+) -> ApiResult<Json<BackupSettings>> {
+    req.validate()?;
+    svc.edit_project(&name, move |c| {
+        c.backups = req;
+        Ok(())
+    })
+    .await?;
+    Ok(Json(req))
+}
+
 /// Starts backing up a database the project lists into the project's
 /// `backups/` folder, as `<database>_<YYYYMMDD>-<HHMMSS>.zip` or `.dump`
 /// (UTC). A `zip` is Odoo's own backup (`odoo-bin db dump`: `dump.sql`,
@@ -1055,8 +1135,10 @@ pub(super) async fn backup(
         project: name,
         database,
     };
+    let keep = config.backups.keep;
     let job = svc.jobs().spawn(kind, move |report| {
         Box::pin(async move {
+            let step = |e| report.step(JobStep::BackupDatabase(e));
             let backup = db::backup(
                 &target,
                 &odoo,
@@ -1064,10 +1146,14 @@ pub(super) async fn backup(
                 &request,
                 &backups_dir,
                 timeout,
-                |e| report.step(JobStep::BackupDatabase(e)),
+                step,
             )
             .await?;
-            Ok(JobResult::BackupDatabase { backup })
+            let removed = match keep {
+                Some(keep) => prune(&backups_dir, &request.database, keep, &step).await,
+                None => Vec::new(),
+            };
+            Ok(JobResult::BackupDatabase { backup, removed })
         })
     })?;
     Ok((StatusCode::ACCEPTED, Json(job)))

@@ -92,6 +92,10 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(databases::backup))
         .routes(routes!(databases::list_backups))
         .routes(routes!(
+            databases::get_backup_settings,
+            databases::put_backup_settings
+        ))
+        .routes(routes!(
             databases::download_backup,
             databases::delete_backup
         ))

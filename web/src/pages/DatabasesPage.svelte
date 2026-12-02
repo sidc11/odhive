@@ -57,6 +57,12 @@
     'inline-flex min-h-8 items-center justify-center rounded-md border border-line px-2 text-xs font-medium hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-50'
   const primary = filled(button, 'border-transparent bg-accent text-accent-fg hover:opacity-90')
   const summary = 'flex cursor-pointer list-none flex-wrap items-baseline gap-2 rounded-md [&::-webkit-details-marker]:hidden'
+  /** Backups kept per database to choose from (and the saved one). */
+  function keepChoices(saved: number | null): number[] {
+    const choices = [1, 2, 3, 5, 10, 20, 30]
+    if (saved !== null && !choices.includes(saved)) choices.push(saved)
+    return choices.sort((a, b) => a - b)
+  }
   /** "(3)" once a list is loaded, for a collapsed section's heading. */
   function count(loaded: { status: string; value?: readonly unknown[] }): string {
     return loaded.status === 'ready' && loaded.value ? `(${loaded.value.length})` : ''
@@ -267,6 +273,34 @@
       <span class="text-sm text-fg-muted">{count(store.backups)}</span>
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Files in the project's backups folder.</p>
+    {#if store.retention.status === 'ready'}
+      {@const keep = store.retention.value.keep ?? null}
+      <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
+        <label for="backup-keep">Keep</label>
+        <select
+          id="backup-keep"
+          class="min-h-8 min-w-0 rounded-md border border-line bg-surface-raised px-2 text-sm"
+          disabled={store.retentionSave.status === 'saving'}
+          onchange={(event) => {
+            const value = event.currentTarget.value
+            void store.saveRetention(value === '' ? null : Number(value))
+          }}
+        >
+          <option value="" selected={keep === null}>every backup</option>
+          {#each keepChoices(keep) as n (n)}
+            <option value={String(n)} selected={keep === n}>the newest {n} of each database</option>
+          {/each}
+        </select>
+        {#if store.retentionSave.status === 'saved'}
+          <span class="text-fg-muted" role="status">
+            {keep === null ? 'Saved. Every backup is kept.' : 'Saved. Older ones are deleted when the next backup is made.'}
+          </span>
+        {/if}
+      </div>
+      {#if store.retentionSave.status === 'error'}
+        <FriendlyError failure={store.retentionSave.failure} project={store.project} class="mt-2" />
+      {/if}
+    {/if}
     {#if store.backups.status === 'error'}
       <FriendlyError failure={store.backups.failure} project={store.project} class="mt-2" />
     {:else if store.backups.status === 'ready'}

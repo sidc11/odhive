@@ -248,6 +248,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/backup-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many backups of each database the project keeps. */
+        get: operations["get_backup_settings"];
+        /**
+         * Sets how many backups of each database the project keeps, saved as
+         *     `[backups] keep` in its `odhive.toml`. With `keep` set, each new backup
+         *     deletes the older ones OdHive made of the same database past the newest
+         *     `keep` (files OdHive did not name are never deleted); `null` keeps all.
+         *     Nothing is deleted until the next backup.
+         */
+        put: operations["put_backup_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/backups": {
         parameters: {
             query?: never;
@@ -1237,6 +1261,17 @@ export interface components {
          * @enum {string}
          */
         BackupFormat: "zip" | "dump";
+        /** @description The `[backups]` section: how many backups OdHive keeps. */
+        BackupSettings: {
+            /**
+             * Format: int32
+             * @description Keep the newest `keep` backups OdHive made of each database; older
+             *     ones are deleted after each new backup. `None` (the default) keeps
+             *     them all. Files OdHive did not name (uploads, renamed files) are
+             *     never deleted.
+             */
+            keep?: number | null;
+        };
         /**
          * @description A step of [`backup`].
          * @enum {string}
@@ -2214,6 +2249,11 @@ export interface components {
             backup: components["schemas"]["Backup"];
             /** @enum {string} */
             kind: "backup_database";
+            /**
+             * @description Older backups of the database deleted afterwards, as the
+             *     project's `[backups] keep` asks.
+             */
+            removed?: string[];
         } | {
             /** @enum {string} */
             kind: "snapshot_database";
@@ -3838,6 +3878,101 @@ export interface operations {
             };
             /** @description An instance runs */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_backup_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_backup_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A setup of the project runs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description `keep` out of range */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

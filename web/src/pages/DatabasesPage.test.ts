@@ -64,6 +64,31 @@ describe('DatabasesPage', () => {
     await vi.waitFor(() => expect(calls.at(-1)?.body).toEqual({ format: 'dump' }))
   })
 
+  it('sets how many backups of each database are kept', async () => {
+    const { calls } = renderPage({
+      'GET /projects/shop/backup-settings': [200, { keep: 7 }],
+      'PUT /projects/shop/backup-settings': [200, { keep: 5 }],
+    })
+    const keep = await vi.waitFor(() => screen.getByLabelText('Keep') as HTMLSelectElement)
+    // The saved number is offered even when it isn't a usual choice.
+    expect(keep.value).toBe('7')
+    expect(within(keep).getByRole('option', { name: 'every backup' })).toBeInTheDocument()
+    await fireEvent.change(keep, { target: { value: '5' } })
+    await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'PUT', path: '/projects/shop/backup-settings', body: { keep: 5 } }))
+    await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Older ones are deleted when the next backup is made.'))
+  })
+
+  it('keeps every backup again and shows a refused save', async () => {
+    const { calls } = renderPage({
+      'GET /projects/shop/backup-settings': [200, { keep: 3 }],
+      'PUT /projects/shop/backup-settings': [409, { error: 'setup_running', message: 'project shop is being set up' }],
+    })
+    const keep = await vi.waitFor(() => screen.getByLabelText('Keep') as HTMLSelectElement)
+    await fireEvent.change(keep, { target: { value: '' } })
+    await vi.waitFor(() => expect(calls.at(-1)).toMatchObject({ method: 'PUT', body: {} }))
+    await vi.waitFor(() => expect(screen.getByText(/project shop is being set up/)).toBeInTheDocument())
+  })
+
   it('backs up in one click and follows the job in the row', async () => {
     const job = databaseJob(9, 'backup_database', 'shop_main')
     const file = 'shop_main_20261128-100000.zip'
