@@ -25,6 +25,8 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1.0.104"
+# `O_NOFOLLOW` for the single-app lock file (already in the tree).
+libc = "0.2.191"
 # Notifications sent from Rust (not the Tauri plugin, which pulls zbus,
 # flagged unmaintained by RustSec): libdbus.
 notify-rust = { version = "4.19.0", default-features = false, features = ["d"] }

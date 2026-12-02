@@ -10,7 +10,8 @@
 //! menu turn start on login on and off. Errors, tracebacks and crashes of
 //! the instances show as native notifications. Updates come from GitHub
 //! Releases, signed, and are only installed when the user says so; the
-//! About page asks for a check through a link the window stops at.
+//! About page asks for a check through a link the window stops at. One app
+//! at a time: a second launch brings the open window to the front.
 
 #![forbid(unsafe_code)]
 
@@ -21,12 +22,17 @@ mod menu;
 mod notify;
 mod prefs;
 mod private_dir;
+mod quit;
 mod service;
+mod single;
 mod tray;
 mod update;
 mod window_state;
 
+use std::ffi::OsStr;
+use std::os::unix::process::CommandExt as _;
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -49,6 +55,11 @@ const MAIN: &str = "main";
 
 /// How long a failure waits for the starting page to be shown.
 const PAGE_WAIT: Duration = Duration::from_secs(10);
+
+/// WebKitGTK's DMA-BUF renderer leaves the window blank or ends with a
+/// Wayland "Error 71 (Protocol error)" on some GPUs; the app turns it off
+/// unless the user set this variable (to anything, `0` included).
+const DMABUF_ENV: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// The service's port, once it answers.
 type Port = Arc<OnceLock<u16>>;
@@ -81,7 +92,33 @@ struct Login {
 }
 
 fn main() -> anyhow::Result<()> {
+    if needs_dmabuf_off(std::env::var_os(DMABUF_ENV).as_deref()) {
+        // The variable must be set before WebKit starts, and setting it in
+        // this process is `unsafe`: run this program again with it, in
+        // place (same process, no shell). Every launcher is covered: menu
+        // entry, AppImage, terminal.
+        let e = relaunch_with_dmabuf_off();
+        eprintln!("odhive-desktop: could not turn off the DMA-BUF renderer: {e}");
+    }
     let paths = AppPaths::discover()?;
+    let guard = match single::claim(&paths.data_dir.join(single::DIR_NAME)) {
+        Ok(single::Claim::First(guard)) => Some(guard),
+        Ok(single::Claim::Shown) => {
+            eprintln!(
+                "odhive-desktop: OdHive is already open; its window was brought to the front"
+            );
+            return Ok(());
+        }
+        Ok(single::Claim::Busy) => {
+            eprintln!("odhive-desktop: OdHive is already open but does not answer");
+            return Ok(());
+        }
+        // Never a reason not to open.
+        Err(e) => {
+            eprintln!("odhive-desktop: could not check for another open OdHive: {e}");
+            None
+        }
+    };
     let port = Port::default();
     let menu_port = port.clone();
     let menu_paths = paths.clone();
@@ -104,6 +141,7 @@ fn main() -> anyhow::Result<()> {
             }
         })
         .setup(move |app| {
+            let mut guard = guard;
             let file = app.path().app_config_dir()?.join("desktop.json");
             let prefs = prefs::load(&file);
             let options = tray::Options {
@@ -117,6 +155,14 @@ fn main() -> anyhow::Result<()> {
             });
             app.manage(login);
             app.manage(update::Updates::default());
+            app.manage(quit::Asking::default());
+            if let Some(guard) = &guard {
+                let shower = app.handle().clone();
+                if let Err(e) = guard.serve(move || show_window(&shower)) {
+                    eprintln!("odhive-desktop: later launches can't show this window: {e}");
+                }
+            }
+            app.manage(single::Held(Mutex::new(guard.take())));
             // Some desktops have no tray; the app works without it.
             if let Err(e) = tray::create(app.handle(), options) {
                 eprintln!("odhive-desktop: no tray icon: {e:#}");
@@ -453,6 +499,27 @@ fn connect<R: Runtime>(
     }
 }
 
+/// Whether to run again with the DMA-BUF renderer off: only when the user
+/// didn't set the variable (so `…=0` keeps it on).
+fn needs_dmabuf_off(value: Option<&OsStr>) -> bool {
+    value.is_none()
+}
+
+/// Replaces this process with this program, its arguments, and
+/// [`DMABUF_ENV`] `=1`. Returns only on failure.
+fn relaunch_with_dmabuf_off() -> std::io::Error {
+    let exe = match std::env::current_exe() {
+        Ok(exe) => exe,
+        Err(e) => return e,
+    };
+    let mut args = std::env::args_os();
+    let mut command = Command::new(exe);
+    if let Some(arg0) = args.next() {
+        command.arg0(arg0);
+    }
+    command.args(args).env(DMABUF_ENV, "1").exec()
+}
+
 /// Script run at the start of every page: tells the pages they are in the
 /// desktop app (and its version), so About can offer "Check for updates".
 /// Data only; the pages still get no Tauri permission.
@@ -499,7 +566,7 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
             .and_then(|full| window.set_fullscreen(!full)),
         menu::Action::ToggleStartOnLogin | menu::Action::CheckForUpdates => Ok(()),
         menu::Action::Quit => {
-            app.exit(0);
+            quit::ask(app);
             Ok(())
         }
     };
@@ -511,6 +578,15 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str, port: Option<u16>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_dma_buf_renderer_is_turned_off_unless_the_user_chose() {
+        assert!(needs_dmabuf_off(None));
+        assert!(!needs_dmabuf_off(Some(OsStr::new("1"))));
+        assert!(!needs_dmabuf_off(Some(OsStr::new("0"))));
+        assert!(!needs_dmabuf_off(Some(OsStr::new(""))));
+        assert_eq!(DMABUF_ENV, "WEBKIT_DISABLE_DMABUF_RENDERER");
+    }
 
     #[test]
     fn the_desktop_script_only_sets_the_version_as_data() {

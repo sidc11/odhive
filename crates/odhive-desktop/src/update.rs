@@ -205,6 +205,14 @@ pub fn offer_text(current: &str, version: &str, notes: &str, install: &Install) 
 
 /// The question asked when instances run.
 pub fn running_text(running: &[Owner]) -> String {
+    format!(
+        "{}\n\nStop them and update now, or update later?",
+        running_names(running)
+    )
+}
+
+/// "2 instances running: shop/main, crm/dev." (the first few named).
+pub fn running_names(running: &[Owner]) -> String {
     let mut names: Vec<String> = running
         .iter()
         .take(MAX_NAMED)
@@ -214,10 +222,7 @@ pub fn running_text(running: &[Owner]) -> String {
         names.push(format!("and {} more", running.len() - MAX_NAMED));
     }
     let count = tray::count_text(running.len());
-    format!(
-        "{count}: {}.\n\nStop them and update now, or update later?",
-        names.join(", ")
-    )
+    format!("{count}: {}.", names.join(", "))
 }
 
 /// Seconds since 1970.
@@ -326,6 +331,8 @@ fn run<R: Runtime>(app: &AppHandle<R>, manual: bool) -> anyhow::Result<()> {
     let installed = tauri::async_runtime::block_on(update.download_and_install(|_, _| {}, || {}));
     set_title(app, "OdHive");
     installed?;
+    // The new app must not find this one still open and give way to it.
+    crate::single::release(app);
     app.restart();
 }
 
@@ -339,7 +346,7 @@ fn remember_check<R: Runtime>(app: &AppHandle<R>) {
 }
 
 /// The running instances (none when the service doesn't answer).
-fn running<R: Runtime>(app: &AppHandle<R>) -> Vec<Owner> {
+pub fn running<R: Runtime>(app: &AppHandle<R>) -> Vec<Owner> {
     let Some(up) = app.try_state::<Updates>().and_then(|u| u.up.get().cloned()) else {
         return Vec::new();
     };
@@ -352,7 +359,7 @@ fn running<R: Runtime>(app: &AppHandle<R>) -> Vec<Owner> {
 }
 
 /// Stops `running` (all at once); fails when one doesn't stop.
-fn stop<R: Runtime>(app: &AppHandle<R>, running: Vec<Owner>) -> anyhow::Result<()> {
+pub fn stop<R: Runtime>(app: &AppHandle<R>, running: Vec<Owner>) -> anyhow::Result<()> {
     let Some(up) = app.try_state::<Updates>().and_then(|u| u.up.get().cloned()) else {
         return Ok(());
     };
@@ -387,6 +394,11 @@ fn set_title<R: Runtime>(app: &AppHandle<R>, title: &str) {
 }
 
 fn dialog<R: Runtime>(app: &AppHandle<R>, text: &str) -> rfd::MessageDialog {
+    titled(app, "OdHive Update", text)
+}
+
+/// A dialog over the window with `title` and the plain `text`.
+pub fn titled<R: Runtime>(app: &AppHandle<R>, title: &str, text: &str) -> rfd::MessageDialog {
     // Plain lines only (a NUL would also stop the GTK dialog).
     let text: String = text
         .chars()
@@ -394,7 +406,7 @@ fn dialog<R: Runtime>(app: &AppHandle<R>, text: &str) -> rfd::MessageDialog {
         .collect();
     let mut dialog = rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Info)
-        .set_title("OdHive Update")
+        .set_title(title)
         .set_description(text);
     if let Some(window) = app.get_webview_window(crate::MAIN) {
         dialog = dialog.set_parent(&window);
