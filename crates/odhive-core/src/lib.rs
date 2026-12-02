@@ -19,6 +19,7 @@ pub mod fsutil;
 pub mod git;
 pub mod launch;
 pub mod logs;
+pub mod mail;
 pub mod manager;
 pub mod modules;
 pub mod names;
