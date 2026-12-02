@@ -4,7 +4,8 @@
 //! options live in `[odoo_options]` (and other sections in `[odoo_sections.*]`).
 //! `odoo.conf` is generated from it, in a stable order:
 //!
-//! 1. keys OdHive derives from the project: `addons_path`, `data_dir`
+//! 1. keys OdHive derives from the project: `addons_path`, `data_dir`, and,
+//!    while the project's mail catcher is on, [`MAIL_KEYS`] pointing Odoo at it
 //! 2. user options in the order of the Odoo option schema
 //! 3. options unknown to the schema (e.g. read by third-party modules), sorted
 //! 4. other sections, sorted (Odoo 20 reads `[colors]`; modules may read their own)
@@ -50,6 +51,24 @@ pub const INSTANCE_KEYS: &[&str] = &[
     "workers",
     "logfile",
 ];
+/// Odoo's outgoing mail options. While the project's mail catcher is on,
+/// OdHive writes `smtp_server = 127.0.0.1`, `smtp_port = <catcher port>` and
+/// `smtp_ssl = False` and leaves the project's own values for these keys out
+/// of `odoo.conf` (they stay in `odhive.toml` and come back when the catcher
+/// is turned off). User and password are left out, so Odoo logs in with
+/// none; the certificate files would ask for a TLS login the catcher
+/// doesn't offer.
+pub const MAIL_KEYS: &[&str] = &[
+    "smtp_server",
+    "smtp_port",
+    "smtp_ssl",
+    "smtp_user",
+    "smtp_password",
+    "smtp_ssl_certificate_filename",
+    "smtp_ssl_private_key_filename",
+];
+/// The host the mail catcher listens on.
+pub const MAIL_HOST: &str = "127.0.0.1";
 /// Longest accepted option key.
 pub const MAX_KEY_LEN: usize = 128;
 
@@ -536,6 +555,9 @@ pub struct ConfContext {
     pub addons_paths: Vec<PathBuf>,
     /// Odoo `data_dir`.
     pub data_dir: PathBuf,
+    /// Port of the project's mail catcher, while it is on: Odoo's mail goes
+    /// there ([`MAIL_KEYS`]).
+    pub mail_port: Option<u16>,
 }
 
 impl ConfContext {
@@ -554,6 +576,7 @@ impl ConfContext {
         Self {
             addons_paths,
             data_dir: project_dir.join(DATA_DIR),
+            mail_port: None,
         }
     }
 
@@ -613,15 +636,26 @@ pub fn render(
         ("addons_path".into(), addons),
         ("data_dir".into(), data_dir),
     ];
+    let catching = ctx.mail_port.is_some();
+    if let Some(port) = ctx.mail_port {
+        ordered.extend([
+            ("smtp_server".into(), MAIL_HOST.into()),
+            ("smtp_port".into(), port.to_string()),
+            ("smtp_ssl".into(), "False".into()),
+        ]);
+    }
+    let own = |k: &str| !(catching && MAIL_KEYS.contains(&k));
     if let Some(schema) = schema {
         for opt in &schema.options {
-            if let Some(v) = options.get(&opt.key) {
+            if let Some(v) = options.get(&opt.key)
+                && own(&opt.key)
+            {
                 ordered.push((opt.key.clone(), show(&opt.key, v)));
             }
         }
     }
     for (k, v) in &options.0 {
-        if !ordered.iter().any(|(ok, _)| ok == k) {
+        if own(k) && !ordered.iter().any(|(ok, _)| ok == k) {
             ordered.push((k.clone(), show(k, v)));
         }
     }

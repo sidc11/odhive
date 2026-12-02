@@ -22,9 +22,11 @@ use std::time::Duration;
 
 use anyhow::{Context, bail};
 use odhive_core::autofix::Trust;
+use odhive_core::db::PgTarget;
 use odhive_core::events::{Delivery, LogEvent};
-use odhive_core::launch::{self, Target};
+use odhive_core::launch::{self, LoadedProject, Target};
 use odhive_core::logs::store::Record;
+use odhive_core::mail::{self, catcher::Catchers};
 use odhive_core::manager::{
     FixAction, InstanceEvent, InstanceInfo, Manager, ManagerEvent, ManagerOptions, Notice, Recovery,
 };
@@ -42,6 +44,8 @@ use super::{Ctx, say};
 
 /// How often the run loop re-checks whether every instance has ended.
 const CHECK_EVERY: Duration = Duration::from_millis(250);
+/// How long the look at a database's own mail servers may take.
+const MAIL_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<ExitCode> {
     // Installed before anything is spawned: a Ctrl+C during startup is then
@@ -99,7 +103,18 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
         }
     }
 
-    let prepared = launch::prepare(&ctx.cfg, &ctx.paths, &project, &selected).await?;
+    // Without the service, this run keeps the project's mail itself.
+    let catchers = Catchers::new(manager.registry().clone());
+    let mail_port = catchers
+        .ensure(&project.config.name, project.dir(), &project.config.mail)
+        .await?;
+    if let Some(port) = mail_port {
+        say(format!(
+            "mail catcher on 127.0.0.1:{port}; Odoo's mail is kept in {}",
+            mail::mail_dir(project.dir()).display()
+        ));
+    }
+    let prepared = launch::prepare(&ctx.cfg, &ctx.paths, &project, &selected, mail_port).await?;
     for p in &prepared.skipped_addons {
         say(format!(
             "note: {} has no modules yet; left out of addons_path",
@@ -128,6 +143,11 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
     let mut ours = Vec::new();
     for plan in prepared.plans {
         let owner = plan.owner.clone();
+        if mail_port.is_some()
+            && let Some(db) = plan.spec.db.clone()
+        {
+            check_mail_servers(&manager, &project, owner.clone(), db);
+        }
         let started = if attached.contains(&owner) {
             say(format!(
                 "{owner}: left running by an earlier OdHive; restarting it here to capture its output"
@@ -225,12 +245,35 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
     }
     // Ended instances stay listed (ports held) until stopped.
     stop_all(&manager, &ours).await;
+    catchers.stop_all().await;
     drop(foreign_ports);
     Ok(if out.failed() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Reports the outgoing mail servers switched on inside `db`, which Odoo
+/// uses instead of the mail catcher (in the background; a database that
+/// cannot be read, or isn't made yet, is left alone).
+fn check_mail_servers(manager: &Manager, project: &LoadedProject, owner: PortOwner, db: String) {
+    let target = PgTarget::for_project(&project.config.odoo_options, &project.config.env);
+    let manager = manager.clone();
+    tokio::spawn(async move {
+        if let Ok(servers) =
+            odhive_core::db::active_mail_servers(&target, &db, MAIL_CHECK_TIMEOUT).await
+            && !servers.is_empty()
+        {
+            manager.report(
+                &owner,
+                Notice::MailServersActive {
+                    database: db,
+                    servers,
+                },
+            );
+        }
+    });
 }
 
 pub async fn restart(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<ExitCode> {
@@ -577,6 +620,20 @@ impl Output {
                         modules.join(", ")
                     ),
                 });
+            }
+            InstanceEvent::Manager(Notice::MailServersActive { database, servers }) => {
+                let names: Vec<String> = servers
+                    .iter()
+                    .map(|s| match &s.host {
+                        Some(host) => format!("{} ({host})", s.name),
+                        None => s.name.clone(),
+                    })
+                    .collect();
+                say(format!(
+                    "warning: {owner}: database {database} has outgoing mail servers of its own switched on: {}; \
+                     Odoo sends through them, past the mail catcher. Switch them off in Settings → Technical → Outgoing Mail Servers",
+                    names.join(", ")
+                ));
             }
             InstanceEvent::Manager(Notice::ModuleAdded { module }) => {
                 say(format!(

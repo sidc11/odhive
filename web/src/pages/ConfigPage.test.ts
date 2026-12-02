@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../lib/api/client'
-import { advancedStore, configSchema, projectOptions, routedFetch } from '../test-fixtures'
+import { advancedStore, configSchema, odooOption, projectOptions, routedFetch } from '../test-fixtures'
 import ConfigPage from './ConfigPage.svelte'
 
 const SAVED_CONF = '[options]\naddons_path = /src/addons\nlog_level = debug\nadmin_passwd = ********\n'
@@ -30,6 +30,35 @@ async function loaded(): Promise<void> {
 }
 
 describe('ConfigPage', () => {
+  it('marks the SMTP options the mail catcher sets while it is on', async () => {
+    const schema = {
+      ...configSchema,
+      schema: {
+        ...configSchema.schema,
+        options: [...configSchema.schema.options, odooOption('smtp_server', { group: 'SMTP Configuration' })],
+      },
+    }
+    const answer = (on: boolean) => ({
+      'GET /projects/shop/schema': [200, schema] as [number, unknown],
+      'GET /projects/shop/options': [
+        200,
+        projectOptions({ options: { smtp_server: 'smtp.example.com' }, mail_keys: on ? ['smtp_server', 'smtp_port'] : [] }),
+      ] as [number, unknown],
+    })
+    const on = render(ConfigPage, { project: 'shop', api: new ApiClient(routedFetch(answer(true)).fetcher), advanced: advancedStore('config') })
+    await loaded()
+    expect(screen.getByTestId('mail-catcher-note')).toHaveTextContent('The mail catcher is on')
+    const field = screen.getByLabelText('smtp_server')
+    expect(field).toHaveValue('smtp.example.com')
+    expect(field).toHaveAccessibleDescription(expect.stringContaining('set by OdHive while the mail catcher is on'))
+    on.unmount()
+
+    render(ConfigPage, { project: 'shop', api: new ApiClient(routedFetch(answer(false)).fetcher), advanced: advancedStore('config') })
+    await loaded()
+    expect(screen.queryByTestId('mail-catcher-note')).toBeNull()
+    expect(screen.queryByText('set by OdHive while the mail catcher is on')).toBeNull()
+  })
+
   it('shows the common settings with plain labels until all options are asked for', async () => {
     const { advanced } = renderPage(undefined, advancedStore())
     const common = await screen.findByTestId('common-options')

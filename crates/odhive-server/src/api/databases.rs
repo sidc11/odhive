@@ -229,7 +229,7 @@ pub(super) async fn create(
     if !python.is_file() {
         return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
     }
-    let mut addons = launch::start_conf(&project.config, dir, community, enterprise)
+    let mut addons = launch::start_conf(&project.config, dir, community, enterprise, None)
         .ctx
         .addons_paths;
     addons.push(community.path.join("odoo").join("addons"));
@@ -248,7 +248,7 @@ pub(super) async fn create(
     if db::exists(&target, &new.name, timeout).await? {
         return Err(db::CreateError::Exists(new.name).into());
     }
-    let prepared = launch::prepare(&cfg, svc.paths(), &project, &[]).await?;
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
     let odoo = OdooCommand {
         python,
         odoo_bin: community.path.join("odoo-bin"),
@@ -373,7 +373,7 @@ pub(super) async fn restore(
         }
         .into());
     }
-    let prepared = launch::prepare(&cfg, svc.paths(), &project, &[]).await?;
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
     let odoo = OdooCommand {
         python,
         odoo_bin: community.path.join("odoo-bin"),
@@ -479,7 +479,7 @@ pub(super) async fn delete(
     if !lists(&svc, config, &target, &database).await? {
         return Err(DeleteError::NotFound(database).into());
     }
-    let prepared = launch::prepare(&cfg, svc.paths(), &project, &[]).await?;
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
     let odoo = OdooCommand {
         python,
         odoo_bin: community.path.join("odoo-bin"),
@@ -638,7 +638,7 @@ pub(super) async fn duplicate(
     if filestore_root.join(&dup.name).symlink_metadata().is_ok() {
         return Err(DuplicateError::FilestoreExists(filestore_root.join(&dup.name)).into());
     }
-    let prepared = launch::prepare(&cfg, svc.paths(), &project, &[]).await?;
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
     let odoo = OdooCommand {
         python,
         odoo_bin: community.path.join("odoo-bin"),
@@ -1118,7 +1118,7 @@ pub(super) async fn backup(
     if !lists(&svc, config, &target, &database).await? {
         return Err(BackupError::NotFound(database).into());
     }
-    let prepared = launch::prepare(&cfg, svc.paths(), &project, &[]).await?;
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
     let odoo = OdooCommand {
         python,
         odoo_bin: community.path.join("odoo-bin"),

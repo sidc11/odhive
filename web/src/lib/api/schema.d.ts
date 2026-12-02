@@ -2361,6 +2361,13 @@ export interface components {
              */
             path: string;
         };
+        /** @description An active outgoing mail server record. */
+        MailServer: {
+            /** @description The host it sends to. */
+            host?: string | null;
+            /** @description Its name in Odoo. */
+            name: string;
+        };
         /** @description An event, with the instance it belongs to. */
         ManagerEvent: components["schemas"]["PortOwner"] & components["schemas"]["InstanceEvent"];
         /** @description The kinds of line OdHive writes into an instance's log. */
@@ -2586,6 +2593,13 @@ export interface components {
             event: "module_added";
             /** @description Module name. */
             module: string;
+        } | {
+            /** @description The database. */
+            database: string;
+            /** @enum {string} */
+            event: "mail_servers_active";
+            /** @description The active servers (at most [`crate::db::MAX_LISTED_SERVERS`]). */
+            servers: components["schemas"]["MailServer"][];
         };
         /** @description One option, merged across all flags that share a config key. */
         OdooOption: components["schemas"]["OptionKind"] & {
@@ -2830,6 +2844,12 @@ export interface components {
         ProjectOptions: {
             /** @description The `odoo.conf` OdHive writes for the project. */
             conf_path: string;
+            /**
+             * @description While the project's mail catcher is on: the `smtp_*` keys OdHive
+             *     sets itself (to the catcher) in place of the saved ones, which are
+             *     kept for when it is turned off. Empty while it is off.
+             */
+            mail_keys?: string[];
             /**
              * @description Keys OdHive writes itself (addons path, data dir, ports, database,
              *     workers, log file); they cannot be set here.

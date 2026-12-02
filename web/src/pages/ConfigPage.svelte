@@ -280,6 +280,14 @@
       only options go in an instance's extra arguments.
     </p>
 
+    {#if form.mailKeys.length > 0}
+      <p class="rounded-md border border-line bg-surface-sunken px-3 py-2 text-sm" data-testid="mail-catcher-note">
+        The mail catcher is on: OdHive points Odoo's mail at it (<span class="font-mono"
+          >smtp_server = 127.0.0.1, smtp_port, smtp_ssl = False</span
+        >). The SMTP options saved below are kept but not used until the catcher is turned off.
+      </p>
+    {/if}
+
     {#if form.shownCount === 0}
       <p class="text-sm text-fg-muted">No option matches.</p>
     {/if}

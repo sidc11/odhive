@@ -214,6 +214,7 @@ fn renders_in_stable_order_and_masks_secrets() {
     let ctx = ConfContext {
         addons_paths: vec!["/opt/odoo/addons".into(), "/w/p/addons".into()],
         data_dir: "/w/p/data".into(),
+        mail_port: None,
     };
     let options = opts(&[
         ("zz_module_setting", "1"),
@@ -245,6 +246,52 @@ fn renders_in_stable_order_and_masks_secrets() {
     assert!(preview.contains("admin_passwd = ********"));
     assert!(!preview.contains("= pw"));
     assert!(format!("{options:?}").contains("\"admin_passwd\": \"********\""));
+}
+
+#[test]
+fn the_mail_catcher_replaces_the_projects_smtp_options() {
+    let s = schema("19.0");
+    let mut ctx = ConfContext {
+        addons_paths: vec!["/opt/odoo/addons".into()],
+        data_dir: "/w/p/data".into(),
+        mail_port: Some(2526),
+    };
+    let options = opts(&[
+        ("smtp_server", "smtp.example.com"),
+        ("smtp_port", "587"),
+        ("smtp_ssl", "True"),
+        ("smtp_user", "me"),
+        ("smtp_password", "secret"),
+        ("smtp_ssl_certificate_filename", "/c.pem"),
+        ("smtp_ssl_private_key_filename", "/k.pem"),
+        ("email_from", "odoo@example.com"),
+    ]);
+    let text = render(&ctx, &options, &BTreeMap::new(), Some(&s), false).expect("render");
+    assert_eq!(
+        text,
+        format!(
+            "{HEADER}[options]\n\
+             addons_path = /opt/odoo/addons\n\
+             data_dir = /w/p/data\n\
+             smtp_server = 127.0.0.1\n\
+             smtp_port = 2526\n\
+             smtp_ssl = False\n\
+             email_from = odoo@example.com\n\n"
+        )
+    );
+    // Without a schema the project's values are left out too.
+    let bare = render(&ctx, &options, &BTreeMap::new(), None, false).expect("render");
+    assert!(
+        !bare.contains("smtp.example.com") && !bare.contains("secret") && !bare.contains("587")
+    );
+    assert_eq!(bare.matches("smtp_").count(), 3);
+
+    // Catcher off: the project's own settings again.
+    ctx.mail_port = None;
+    let own = render(&ctx, &options, &BTreeMap::new(), Some(&s), false).expect("render");
+    assert!(own.contains("smtp_server = smtp.example.com\n"));
+    assert!(own.contains("smtp_password = secret\n"));
+    assert!(!own.contains("127.0.0.1"));
 }
 
 #[test]

@@ -191,6 +191,23 @@ describe('Notifier', () => {
     }
   })
 
+  it('warns when the database sends past the mail catcher', () => {
+    const { toasts, send } = setup()
+    send({
+      event: 'mail_servers_active',
+      database: 'shop_main',
+      servers: [
+        { name: 'Gmail', host: 'smtp.gmail.com' },
+        { name: 'Local', host: null },
+      ],
+    })
+    const toast = toasts.items.at(-1)
+    expect([toast?.kind, toast?.title]).toEqual(['warning', 'shop/main: mail goes past the mail catcher'])
+    expect(toast?.body).toContain('“shop_main”')
+    expect(toast?.body).toContain('Gmail (smtp.gmail.com), Local.')
+    expect(toast?.timeout).toBeNull()
+  })
+
   it('reports system libraries, Smart Reload, new modules, log files and port retries', () => {
     const { toasts, send } = setup()
     send(

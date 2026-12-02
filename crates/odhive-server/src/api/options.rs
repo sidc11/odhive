@@ -16,7 +16,7 @@ use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use odhive_core::conf::{
     self, CONF_FILE, ConfContext, ConfError, GENERATED_KEYS, INSTANCE_KEYS, ImportedConf,
-    OdooOptions,
+    MAIL_KEYS, OdooOptions,
 };
 use odhive_core::config::SourceEntry;
 use odhive_core::launch::{self, LoadedProject, StartConf};
@@ -44,12 +44,20 @@ pub struct ProjectOptions {
     pub managed_keys: Vec<String>,
     /// The `odoo.conf` OdHive writes for the project.
     pub conf_path: String,
+    /// While the project's mail catcher is on: the `smtp_*` keys OdHive
+    /// sets itself (to the catcher) in place of the saved ones, which are
+    /// kept for when it is turned off. Empty while it is off.
+    #[serde(default)]
+    pub mail_keys: Vec<String>,
 }
 
 impl ProjectOptions {
     fn of(project: &LoadedProject) -> Self {
         let mut out = Self::from_options(&project.config.odoo_options);
         out.conf_path = project.dir().join(CONF_FILE).display().to_string();
+        if project.config.mail.catch {
+            out.mail_keys = MAIL_KEYS.iter().map(|&k| k.to_owned()).collect();
+        }
         out
     }
 
@@ -69,6 +77,7 @@ impl ProjectOptions {
                 .map(|&k| k.to_owned())
                 .collect(),
             conf_path: String::new(),
+            mail_keys: Vec::new(),
         }
     }
 }
@@ -147,6 +156,8 @@ struct Loaded {
     community: SourceEntry,
     enterprise: Option<SourceEntry>,
     schema: OptionSchema,
+    /// The running mail catcher's port, while it is on.
+    mail_port: Option<u16>,
 }
 
 impl Loaded {
@@ -155,11 +166,13 @@ impl Loaded {
         let schema = project_schema(svc, &cfg, &project).await?.schema;
         let (community, enterprise) = project.config.resolve_sources(&cfg)?;
         let (community, enterprise) = (community.clone(), enterprise.cloned());
+        let mail_port = svc.mail_port(&project).await?;
         Ok(Self {
             project,
             community,
             enterprise,
             schema,
+            mail_port,
         })
     }
 
@@ -169,6 +182,7 @@ impl Loaded {
             self.project.dir(),
             &self.community,
             self.enterprise.as_ref(),
+            self.mail_port,
         )
     }
 

@@ -32,7 +32,15 @@
   let showTyped = $state(false)
 
   const describedBy = $derived(
-    [problem ? `${id}-problem` : null, revealError ? `${id}-reveal` : null, option.help ? `${id}-help` : null, `${id}-default`].filter(Boolean).join(' '),
+    [
+      problem ? `${id}-problem` : null,
+      revealError ? `${id}-reveal` : null,
+      form.mailKeys.includes(option.key) ? `${id}-mail` : null,
+      option.help ? `${id}-help` : null,
+      `${id}-default`,
+    ]
+      .filter(Boolean)
+      .join(' '),
   )
 
   function defaultText(): string {
@@ -74,6 +82,9 @@
     {/if}
     {#if form.isSet(option) && !secret}
       <span class="rounded-md bg-accent-soft px-1.5 text-xs">set</span>
+    {/if}
+    {#if form.mailKeys.includes(option.key)}
+      <span id="{id}-mail" class="rounded-md bg-surface-sunken px-1.5 text-xs text-fg-muted">set by OdHive while the mail catcher is on</span>
     {/if}
   </div>
 

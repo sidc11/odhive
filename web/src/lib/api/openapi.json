@@ -7053,6 +7053,26 @@
           }
         }
       },
+      "MailServer": {
+        "type": "object",
+        "description": "An active outgoing mail server record.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The host it sends to."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name in Odoo."
+          }
+        }
+      },
       "ManagerEvent": {
         "allOf": [
           {
@@ -7718,6 +7738,34 @@
                 "description": "Module name."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The project's mail catcher is on, but the instance's database has\noutgoing mail servers of its own switched on: Odoo sends through\nthose, past the catcher. Reported after a start.",
+            "required": [
+              "database",
+              "servers",
+              "event"
+            ],
+            "properties": {
+              "database": {
+                "type": "string",
+                "description": "The database."
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "mail_servers_active"
+                ]
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailServer"
+                },
+                "description": "The active servers (at most [`crate::db::MAX_LISTED_SERVERS`])."
+              }
+            }
           }
         ],
         "description": "Something the manager itself reports, next to the supervisor's events."
@@ -8346,6 +8394,13 @@
           "conf_path": {
             "type": "string",
             "description": "The `odoo.conf` OdHive writes for the project."
+          },
+          "mail_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "While the project's mail catcher is on: the `smtp_*` keys OdHive\nsets itself (to the catcher) in place of the saved ones, which are\nkept for when it is turned off. Empty while it is off."
           },
           "managed_keys": {
             "type": "array",

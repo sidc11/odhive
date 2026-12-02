@@ -128,7 +128,7 @@ async fn prepare_needs_a_venv() {
     let f = fixture();
     let all = f.project.select(&Target::project("shop")).expect("all");
     assert!(matches!(
-        prepare(&f.cfg, &f.paths, &f.project, &all).await,
+        prepare(&f.cfg, &f.paths, &f.project, &all, None).await,
         Err(LaunchError::NoVenv(..))
     ));
 }
@@ -138,7 +138,7 @@ async fn prepare_writes_a_loopback_conf_without_empty_addons_and_builds_plans() 
     let f = fixture();
     let python = fake_venv(&f.project);
     let all = f.project.select(&Target::project("shop")).expect("all");
-    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all)
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
         .await
         .expect("prepare");
 
@@ -180,11 +180,29 @@ async fn a_configured_http_interface_is_kept() {
         .0
         .insert("http_interface".into(), "0.0.0.0".into());
     let all = f.project.select(&Target::project("shop")).expect("all");
-    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all)
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
         .await
         .expect("prepare");
     let conf = fs::read_to_string(&prepared.conf).expect("conf");
     assert!(conf.contains("http_interface = 0.0.0.0"), "{conf}");
+}
+
+#[tokio::test]
+async fn the_mail_catcher_port_goes_into_the_conf() {
+    let f = fixture();
+    fake_venv(&f.project);
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, Some(2530))
+        .await
+        .expect("prepare");
+    let conf = fs::read_to_string(&prepared.conf).expect("conf");
+    assert!(conf.contains("smtp_server = 127.0.0.1\n"), "{conf}");
+    assert!(conf.contains("smtp_port = 2530\n"), "{conf}");
+    let without = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    let conf = fs::read_to_string(&without.conf).expect("conf");
+    assert!(!conf.contains("smtp_"), "{conf}");
 }
 
 #[test]

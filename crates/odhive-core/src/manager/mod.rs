@@ -366,6 +366,15 @@ pub enum Notice {
         /// Module name.
         module: String,
     },
+    /// The project's mail catcher is on, but the instance's database has
+    /// outgoing mail servers of its own switched on: Odoo sends through
+    /// those, past the catcher. Reported after a start.
+    MailServersActive {
+        /// The database.
+        database: String,
+        /// The active servers (at most [`crate::db::MAX_LISTED_SERVERS`]).
+        servers: Vec<crate::db::MailServer>,
+    },
 }
 
 /// One event of one instance.
@@ -611,6 +620,12 @@ impl Manager {
     #[must_use]
     pub fn bus(&self) -> &EventBus {
         &self.inner.bus
+    }
+
+    /// Reports a notice found outside the manager (e.g.
+    /// [`Notice::MailServersActive`]) for `owner`.
+    pub fn report(&self, owner: &PortOwner, notice: Notice) {
+        self.inner.notify(owner, notice);
     }
 
     /// Spawns, status changes and notices of all instances from now on.

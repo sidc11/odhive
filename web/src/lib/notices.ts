@@ -198,6 +198,20 @@ export class Notifier {
       case 'log_file':
         push({ kind: 'warning', key: `${name}:log`, title: `${name}: log file not written`, body: clip(event.error) })
         break
+      case 'mail_servers_active': {
+        const servers = event.servers.map((server) => (server.host ? `${server.name} (${server.host})` : server.name))
+        push({
+          kind: 'warning',
+          key: `${name}:mail-servers`,
+          title: `${name}: mail goes past the mail catcher`,
+          body: clip(
+            `Database “${event.database}” has outgoing mail servers of its own switched on: ${servers.join(', ')}. ` +
+              'Odoo sends through them instead of the catcher. Switch them off in Odoo under Settings → Technical → Outgoing Mail Servers.',
+          ),
+          timeout: null,
+        })
+        break
+      }
       default:
         break
     }

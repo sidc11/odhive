@@ -9,9 +9,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
+use odhive_core::db::{self, PgTarget};
 use odhive_core::envcheck::CheckOptions;
-use odhive_core::launch::{self, LoadedProject, Target};
-use odhive_core::manager::{InstanceInfo, Manager, StopOutcome};
+use odhive_core::launch::{self, LoadedProject, Prepared, Target};
+use odhive_core::mail::catcher::Catchers;
+use odhive_core::manager::{InstanceInfo, Manager, Notice, StopOutcome};
 use odhive_core::modules::{ModuleEntry, list_modules};
 use odhive_core::pglog::{self, SearchDir};
 use odhive_core::pidfile::{self, PidRecord, RecordState, RunDir};
@@ -65,6 +67,8 @@ struct Inner {
     pg_unit_dirs: Vec<PathBuf>,
     /// PostgreSQL logs being followed.
     pg_logs: PgLogs,
+    /// The projects' mail catchers.
+    mail: Catchers,
 }
 
 /// Tunables of a [`Service`].
@@ -159,7 +163,6 @@ impl Service {
                 paths,
                 auth,
                 workspace,
-                manager,
                 jobs: Jobs::new(),
                 clone: opts.clone,
                 discover: opts.discover,
@@ -174,6 +177,8 @@ impl Service {
                 pg_journalctl: opts.pg_journalctl,
                 pg_unit_dirs: opts.pg_unit_dirs,
                 pg_logs: PgLogs::default(),
+                mail: Catchers::new(manager.registry().clone()),
+                manager,
             }),
         }
     }
@@ -349,6 +354,83 @@ impl Service {
             )),
             None => Ok(()),
         }
+    }
+
+    /// Starts the mail catcher of every project that has it on. A project
+    /// that cannot be read or whose catcher cannot listen is logged and
+    /// skipped (its instances' starts report it).
+    pub async fn start_mail_catchers(&self) {
+        let Ok(cfg) = self.config() else { return };
+        for entry in &cfg.projects {
+            match launch::load_project(&cfg, &entry.name) {
+                Ok(project) if project.config.mail.catch => {
+                    if let Err(e) = self.mail_port(&project).await {
+                        tracing::warn!(project = %entry.name, "{}", e.message);
+                    }
+                }
+                Ok(_) => {}
+                Err(e) => tracing::debug!(project = %entry.name, "mail catcher not started: {e}"),
+            }
+        }
+    }
+
+    /// Stops every mail catcher (the service is ending).
+    pub async fn stop_mail_catchers(&self) {
+        self.inner.mail.stop_all().await;
+    }
+
+    /// Stops project `name`'s mail catcher (the project was removed).
+    pub(crate) async fn stop_mail_catcher(&self, name: &str) {
+        self.inner.mail.stop(name).await;
+    }
+
+    /// The port of `project`'s mail catcher, started or restarted to match
+    /// its `[mail]` settings; `None` while the catcher is off.
+    ///
+    /// A catcher that is on but cannot listen refuses with `409
+    /// mail_catcher_unavailable`: Odoo is never started with its mail going
+    /// anywhere else.
+    pub(crate) async fn mail_port(&self, project: &LoadedProject) -> ApiResult<Option<u16>> {
+        self.inner
+            .mail
+            .ensure(&project.config.name, project.dir(), &project.config.mail)
+            .await
+            .map_err(|e| ApiError::conflict("mail_catcher_unavailable", e.to_string()))
+    }
+
+    /// [`launch::prepare`] with the project's mail catcher.
+    pub(crate) async fn prepare(
+        &self,
+        cfg: &GlobalConfig,
+        project: &LoadedProject,
+        instances: &[&odhive_core::project::Instance],
+    ) -> ApiResult<Prepared> {
+        let mail_port = self.mail_port(project).await?;
+        Ok(launch::prepare(cfg, &self.inner.paths, project, instances, mail_port).await?)
+    }
+
+    /// With the mail catcher on, looks for outgoing mail servers switched
+    /// on inside `owner`'s database and reports them as
+    /// [`Notice::MailServersActive`]. Runs in the background; a database
+    /// that cannot be read is left alone.
+    fn check_mail_servers(&self, project: &LoadedProject, owner: PortOwner, database: String) {
+        if !project.config.mail.catch {
+            return;
+        }
+        let target = PgTarget::for_project(&project.config.odoo_options, &project.config.env);
+        let timeout = self.inner.env.timeout;
+        let manager = self.inner.manager.clone();
+        tokio::spawn(async move {
+            match db::active_mail_servers(&target, &database, timeout).await {
+                Ok(servers) if !servers.is_empty() => {
+                    manager.report(&owner, Notice::MailServersActive { database, servers });
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::debug!(instance = %owner, "mail servers not checked: {e}");
+                }
+            }
+        });
     }
 
     /// Turns `true` once [`Service::begin_shutdown`] was called.
@@ -564,7 +646,7 @@ impl Service {
         // Instances run elsewhere keep their database and their ports.
         let mut reservations = Vec::new();
         let others = launch::running_records(&self.run_dir())?;
-        let prepared = launch::prepare(&cfg, &self.inner.paths, &project, &selected).await?;
+        let prepared = self.prepare(&cfg, &project, &selected).await?;
         let Some(mut plan) = prepared.plans.into_iter().next() else {
             return Err(ApiError::internal(format!("no plan for {owner}")));
         };
@@ -593,12 +675,16 @@ impl Service {
                 reservations.push(r);
             }
         }
+        let database = plan.spec.db.clone();
         let info = if replace {
             manager.replace(plan).await?
         } else {
             manager.start(plan).await?
         };
         drop(reservations);
+        if let Some(database) = database {
+            self.check_mail_servers(&project, owner, database);
+        }
         Ok(info)
     }
 
