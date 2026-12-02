@@ -150,6 +150,17 @@ async fn restarted_for(rx: &mut Subscription<ManagerEvent>, file: &Path) -> Vec<
     from_reload_of(&events, &file).expect("reload").to_vec()
 }
 
+/// Waits until `file`'s change spawned a new process; gives the events from
+/// that reload on (a late watcher batch can't be taken for it).
+async fn spawned_for(rx: &mut Subscription<ManagerEvent>, file: &Path) -> Vec<ManagerEvent> {
+    let file = fs::canonicalize(file).expect("canonical");
+    let events = events_until(rx, |ev| {
+        from_reload_of(ev, &file).is_some_and(|e| spawns(e) == 1)
+    })
+    .await;
+    from_reload_of(&events, &file).expect("reload").to_vec()
+}
+
 /// Starts the instance and waits until it runs and its folders are watched.
 async fn start_watched(m: &Manager, rx: &mut Subscription<ManagerEvent>, plan: InstancePlan) {
     m.start(plan).await.expect("start");
@@ -363,8 +374,9 @@ async fn an_update_not_yet_loaded_goes_along_with_the_next_restart() {
         plan(dir.path(), ReloadMode::Auto, &["--start-delay", "2"]),
     )
     .await;
-    fs::write(dir.path().join("addons/m1/views/x.xml"), "<odoo>1</odoo>").expect("write");
-    let events = events_until(&mut rx, |ev| spawns(ev) == 1).await;
+    let view = dir.path().join("addons/m1/views/x.xml");
+    fs::write(&view, "<odoo>1</odoo>").expect("write");
+    let events = spawned_for(&mut rx, &view).await;
     assert_eq!(
         reload_action(&events),
         Some(&Action::Update {
@@ -382,8 +394,9 @@ async fn an_update_not_yet_loaded_goes_along_with_the_next_restart() {
     );
 
     // A Python change while that process still starts: m1 goes along.
-    fs::write(dir.path().join("addons/m2/models.py"), "z = 3\n").expect("write");
-    let events = events_until(&mut rx, |ev| spawns(ev) == 1).await;
+    let models = dir.path().join("addons/m2/models.py");
+    fs::write(&models, "z = 3\n").expect("write");
+    let events = spawned_for(&mut rx, &models).await;
     assert_eq!(
         reload_action(&events),
         Some(&Action::Update {
@@ -402,8 +415,8 @@ async fn an_update_not_yet_loaded_goes_along_with_the_next_restart() {
     assert_eq!(log_text(&m).matches("Loading module m1 ").count(), 1);
 
     // Once a process with it runs, the next restart is plain.
-    fs::write(dir.path().join("addons/m2/models.py"), "z = 4\n").expect("write");
-    let events = events_until(&mut rx, |ev| spawns(ev) == 1).await;
+    fs::write(&models, "z = 4\n").expect("write");
+    let events = spawned_for(&mut rx, &models).await;
     assert_eq!(reload_action(&events), Some(&Action::Restart));
     m.stop(&owner()).await.expect("stop");
 }

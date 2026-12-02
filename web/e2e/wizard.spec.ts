@@ -1,4 +1,19 @@
+import type { Page } from '@playwright/test'
 import { card, expect, test } from './fixtures'
+
+/**
+ * Clicks Next until step `step` shows. Choosing an Odoo source re-renders the
+ * Enterprise list above the button, so a click can land where the button was
+ * a moment ago (WebKit, once on CI 2026-12-01); Next is clicked again only
+ * while the step hasn't changed, so it never skips one.
+ */
+async function nextTo(page: Page, step: number): Promise<void> {
+  const heading = page.getByRole('heading', { name: new RegExp(`Step ${step} of 3`) })
+  await expect(async () => {
+    if (!(await heading.isVisible())) await page.getByRole('button', { name: 'Next' }).click()
+    await expect(heading).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 20_000 })
+}
 
 test('sign in, create a project with the wizard, start it and stop it', async ({ page, signIn }) => {
   test.setTimeout(180_000)
@@ -13,10 +28,9 @@ test('sign in, create a project with the wizard, start it and stop it', async ({
   // Step 1: the registered fake Odoo 19 source; Enterprise stays "Community only".
   await page.getByRole('radio', { name: /Odoo 19\.0 · odoo-19\.0/ }).check()
   await expect(page.getByRole('radio', { name: /Community only/ })).toBeChecked()
-  await page.getByRole('button', { name: 'Next' }).click()
+  await nextTo(page, 2)
   // Step 2: no module folders of our own.
-  await expect(page.getByRole('heading', { name: /Step 2 of 3/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Next' }).click()
+  await nextTo(page, 3)
   // Step 3: only the name; Python, port and database keep their defaults.
   await page.getByLabel('Project name').fill(name)
   await expect(page.getByTestId('wizard-summary')).toContainText(`${name}_main`)

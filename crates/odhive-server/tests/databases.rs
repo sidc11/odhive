@@ -1632,7 +1632,13 @@ async fn activity_lists_queries_on_the_projects_databases_only() {
             .as_array()
             .expect("sessions")
             .iter()
-            .any(|s| s["application"] == "odoo-4242" && s["state"] == "active");
+            // `active` comes a moment before the sleep starts waiting: wait
+            // for both, so the wait event below is never caught too early.
+            .any(|s| {
+                s["application"] == "odoo-4242"
+                    && s["state"] == "active"
+                    && s["wait_event"] == "PgSleep"
+            });
         if running {
             break body;
         }

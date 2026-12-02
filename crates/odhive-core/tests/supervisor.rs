@@ -1,7 +1,10 @@
 //! Supervisor integration tests against the `fake-odoo-bin` fixture.
 //!
 //! Each test allocates ports from its own range so tests running in parallel
-//! processes do not race each other for the same port.
+//! processes do not race each other for the same port. The ranges (12000–14500,
+//! and 31000 for one test) stay below the Linux ephemeral range (32768–60999):
+//! outgoing connections of other tests could take a port there between the
+//! probe and the bind.
 
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -129,7 +132,7 @@ async fn start_listen_stop_leaves_no_processes() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "main", 36_000),
+        alloc(&reg, "main", 12_000),
         &events,
     );
     let http = sup.http_port();
@@ -163,7 +166,7 @@ async fn start_listen_stop_leaves_no_processes() {
 async fn busy_port_moves_and_the_event_reports_it() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg = PortRegistry::new();
-    let base = 36_200;
+    let base = 12_200;
     let (busy, _hold) = (base..base + 40)
         .find_map(|p| {
             TcpListener::bind((Ipv4Addr::LOCALHOST, p))
@@ -202,12 +205,12 @@ async fn two_instances_of_one_project_run_side_by_side() {
     let (ev_a, ev_b) = (Events::default(), Events::default());
     let a = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "main", 36_400),
+        alloc(&reg, "main", 12_400),
         &ev_a,
     );
     let b = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "test", 36_400),
+        alloc(&reg, "test", 12_400),
         &ev_b,
     );
     let pid_a = wait_running(&a, &ev_a).await;
@@ -240,7 +243,7 @@ async fn crash_sets_crashed_with_exit_code() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &["--simulate", "crash"]),
-        alloc(&reg, "main", 36_600),
+        alloc(&reg, "main", 12_600),
         &events,
     );
     let status = wait_terminal(&sup).await;
@@ -263,7 +266,7 @@ async fn crash_sets_crashed_with_exit_code() {
 async fn port_taken_after_the_probe_is_flagged() {
     let dir = tempfile::tempdir().expect("tempdir");
     let reg = PortRegistry::new();
-    let (busy, _hold) = (36_800..36_840)
+    let (busy, _hold) = (12_800..12_840)
         .find_map(|p| {
             TcpListener::bind((Ipv4Addr::LOCALHOST, p))
                 .ok()
@@ -291,7 +294,7 @@ async fn exit_code_zero_without_a_request_is_stopped() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &["--exit-after", "0.5"]),
-        alloc(&reg, "main", 37_000),
+        alloc(&reg, "main", 13_000),
         &events,
     );
     let status = wait_terminal(&sup).await;
@@ -308,7 +311,7 @@ async fn killed_from_outside_is_a_crash_with_the_signal() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "main", 37_200),
+        alloc(&reg, "main", 13_200),
         &events,
     );
     let raw = wait_running(&sup, &events).await;
@@ -328,7 +331,7 @@ async fn restart_runs_a_new_process_on_the_same_ports() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "main", 37_400),
+        alloc(&reg, "main", 13_400),
         &events,
     );
     let first = wait_running(&sup, &events).await;
@@ -406,7 +409,7 @@ async fn ignored_sigint_falls_back_to_sigkill_of_the_group() {
     };
     let events = Events::default();
     let sup =
-        supervisor::start(spec, alloc(&reg, "main", 37_600), opts, events.sink()).expect("start");
+        supervisor::start(spec, alloc(&reg, "main", 13_600), opts, events.sink()).expect("start");
     let leader = sup.status().pid().expect("pid");
     let grandchild = tokio::time::timeout(WAIT, async {
         loop {
@@ -454,7 +457,7 @@ async fn orphans_are_killed_when_the_leader_exits() {
     )]));
     let reg = PortRegistry::new();
     let events = Events::default();
-    let sup = start(spec, alloc(&reg, "main", 37_800), &events);
+    let sup = start(spec, alloc(&reg, "main", 13_800), &events);
     let status = wait_terminal(&sup).await;
     assert!(
         matches!(&status, Status::Crashed { exit } if exit.code == Some(3)),
@@ -475,7 +478,7 @@ async fn dropping_the_handle_kills_the_group_and_releases_ports() {
     let events = Events::default();
     let sup = start(
         fake_spec(dir.path(), &[]),
-        alloc(&reg, "main", 38_000),
+        alloc(&reg, "main", 14_000),
         &events,
     );
     let raw = wait_running(&sup, &events).await;
@@ -498,7 +501,7 @@ async fn spawn_failures_are_reported() {
     spec.python = dir.path().join("missing-python");
     let err = supervisor::start(
         spec,
-        alloc(&reg, "main", 38_200),
+        alloc(&reg, "main", 14_200),
         SuperviseOptions::default(),
         |_| {},
     )
@@ -512,7 +515,7 @@ async fn spawn_failures_are_reported() {
     let mut spec = fake_spec(dir.path(), &[]);
     spec.python = link.clone();
     let events = Events::default();
-    let sup = start(spec, alloc(&reg, "main", 38_200), &events);
+    let sup = start(spec, alloc(&reg, "main", 14_200), &events);
     wait_running(&sup, &events).await;
     std::fs::remove_file(&link).expect("remove link");
     let err = sup.restart().await.expect_err("restart");
@@ -531,7 +534,7 @@ async fn invalid_specs_are_rejected_before_spawning() {
     let spec = fake_spec(dir.path(), &["--http-port=9999"]);
     let err = supervisor::start(
         spec,
-        alloc(&reg, "main", 38_400),
+        alloc(&reg, "main", 14_400),
         SuperviseOptions::default(),
         |_| {},
     )
