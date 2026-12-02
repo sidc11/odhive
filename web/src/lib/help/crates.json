@@ -318,6 +318,12 @@
     "version": "0.17.1"
   },
   {
+    "license": "Apache-2.0 OR MIT",
+    "name": "hashify",
+    "repository": "https://github.com/stalwartlabs/hashify",
+    "version": "0.2.9"
+  },
+  {
     "license": "MIT OR Apache-2.0",
     "name": "heck",
     "repository": "https://github.com/withoutboats/heck",
@@ -436,6 +442,12 @@
     "name": "log",
     "repository": "https://github.com/rust-lang/log",
     "version": "0.4.35"
+  },
+  {
+    "license": "Apache-2.0 OR MIT",
+    "name": "mail-parser",
+    "repository": "https://github.com/stalwartlabs/mail-parser",
+    "version": "0.11.9"
   },
   {
     "license": "MIT",

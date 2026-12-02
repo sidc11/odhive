@@ -162,3 +162,42 @@ async fn a_taken_pinned_port_is_an_error_and_nothing_runs() {
     assert_eq!(catchers.port("shop").await, None);
     drop(taken);
 }
+
+#[tokio::test]
+async fn the_running_store_indexes_caught_mail_and_a_restart_applies_new_limits() {
+    let base = free_block(27_400, 10);
+    let tmp = tempfile::tempdir().expect("tmp");
+    let catchers = Catchers::with_first_port(PortRegistry::new(), base);
+    assert!(catchers.store("shop").await.is_none());
+    let port = catchers
+        .ensure("shop", tmp.path(), &on())
+        .await
+        .expect("on")
+        .expect("port");
+    for _ in 0..3 {
+        let replies = tokio::task::spawn_blocking(move || send(port))
+            .await
+            .expect("send");
+        assert!(replies[4].starts_with("250"), "{replies:?}");
+    }
+    let store = catchers.store("shop").await.expect("store");
+    let list = store.list();
+    assert_eq!(list.len(), 3);
+    assert_eq!(list[0].headline.subject, "hi");
+    assert_eq!(list[0].headline.envelope_to, ["a@x.test"]);
+
+    // New limits: the store is opened again from the files and pruned.
+    let keep_one = MailSettings { keep: 1, ..on() };
+    catchers
+        .ensure("shop", tmp.path(), &keep_one)
+        .await
+        .expect("restart");
+    let store = catchers.store("shop").await.expect("store");
+    assert_eq!(store.list(), vec![list[0].clone()]);
+    assert_eq!(
+        std::fs::read_dir(mail_dir(tmp.path())).expect("ls").count(),
+        1
+    );
+    catchers.stop("shop").await;
+    assert!(catchers.store("shop").await.is_none());
+}
