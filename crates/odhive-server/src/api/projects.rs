@@ -501,6 +501,7 @@ pub(super) async fn remove(
     for i in svc.manager().list_project(&name) {
         let _ = svc.manager().stop(&i.owner).await;
     }
+    svc.stop_mail_catcher(&name).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

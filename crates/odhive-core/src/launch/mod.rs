@@ -253,7 +253,8 @@ pub struct Prepared {
 /// folders that contain at least one module; those folders are also what
 /// Smart Reload watches (Odoo's own sources are not). `http_interface` defaults to
 /// [`DEFAULT_HTTP_INTERFACE`], so a new instance is reachable from this
-/// machine only.
+/// machine only. `mail_port` is the project's running mail catcher: Odoo's
+/// mail goes there (see [`conf::MAIL_KEYS`]).
 ///
 /// # Errors
 /// See [`LaunchError`].
@@ -262,6 +263,7 @@ pub async fn prepare(
     paths: &AppPaths,
     project: &LoadedProject,
     instances: &[&Instance],
+    mail_port: Option<u16>,
 ) -> Result<Prepared, LaunchError> {
     let dir = project.dir();
     let (community, enterprise) = project.config.resolve_sources(cfg)?;
@@ -297,7 +299,7 @@ pub async fn prepare(
         ctx,
         config,
         skipped_addons,
-    } = start_conf(&project.config, dir, community, enterprise);
+    } = start_conf(&project.config, dir, community, enterprise, mail_port);
     // Smart Reload watches the custom folders Odoo loads modules from.
     let watched: Vec<PathBuf> = project
         .config
@@ -368,7 +370,8 @@ pub async fn prepare(
 
 /// What a start writes into `odoo.conf`: the project's options with
 /// [`DEFAULT_HTTP_INTERFACE`] unless set, and the addons path without the
-/// project's folders that hold no module yet (Odoo refuses those).
+/// project's folders that hold no module yet (Odoo refuses those), and the
+/// mail catcher's port while it is on.
 #[derive(Debug, Clone)]
 pub struct StartConf {
     /// Generated paths.
@@ -386,8 +389,10 @@ pub fn start_conf(
     dir: &Path,
     community: &SourceEntry,
     enterprise: Option<&SourceEntry>,
+    mail_port: Option<u16>,
 ) -> StartConf {
     let mut ctx = ConfContext::for_project(project, dir, community, enterprise);
+    ctx.mail_port = mail_port;
     let skipped_addons: Vec<PathBuf> = project
         .resolved_addons_paths(dir)
         .into_iter()

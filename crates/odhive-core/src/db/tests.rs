@@ -2171,3 +2171,58 @@ async fn activity_of_an_unreachable_server_is_a_finding() {
     assert!(a.sessions.is_empty() && a.databases.is_empty());
     assert!(!serde_json::to_string(&a).unwrap().contains("s3cret"));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn active_mail_servers_are_listed_in_odoos_order() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    pg.sql("CREATE DATABASE mailing").await;
+    pg.sql("CREATE DATABASE empty").await;
+    sql_in(
+        &pg,
+        "mailing",
+        "CREATE TABLE ir_mail_server (id serial PRIMARY KEY, name varchar, \
+             smtp_host varchar, sequence int, active bool); \
+         INSERT INTO ir_mail_server (name, smtp_host, sequence, active) VALUES \
+           ('Second', 'b.example.com', 20, true), \
+           ('Off', 'c.example.com', 1, false), \
+           ('First', NULL, 10, true)",
+    )
+    .await;
+    let target = PgTarget::for_project(
+        &options(&[
+            ("db_host", pg.socket_dir.to_str().expect("utf-8")),
+            ("db_port", "5432"),
+        ]),
+        &EnvVars::default(),
+    );
+    let found = active_mail_servers(&target, "mailing", TIMEOUT)
+        .await
+        .expect("read");
+    assert_eq!(
+        found,
+        vec![
+            MailServer {
+                name: "First".into(),
+                host: None
+            },
+            MailServer {
+                name: "Second".into(),
+                host: Some("b.example.com".into())
+            },
+        ]
+    );
+    assert!(
+        active_mail_servers(&target, "empty", TIMEOUT)
+            .await
+            .expect("no table")
+            .is_empty()
+    );
+    assert!(
+        active_mail_servers(&target, "missing", TIMEOUT)
+            .await
+            .is_err()
+    );
+}

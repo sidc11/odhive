@@ -50,6 +50,8 @@ export class ConfigForm {
   /** Options the form edits, in Odoo's order. */
   options = $state.raw<OdooOption[]>([])
   managedKeys = $state.raw<string[]>([])
+  /** `smtp_*` keys the mail catcher sets while it is on (the saved ones wait). */
+  mailKeys = $state.raw<string[]>([])
   secretKeys = $state.raw<string[]>([])
   /** Secrets that have a saved value. */
   secretsSet = $state.raw<string[]>([])
@@ -258,6 +260,7 @@ export class ConfigForm {
         secret_keys: this.secretKeys,
         managed_keys: this.managedKeys,
         conf_path: this.confPath,
+        mail_keys: this.mailKeys,
       },
       false,
     )
@@ -267,6 +270,7 @@ export class ConfigForm {
 
   private fill(saved: ProjectOptions, keepRows: boolean): void {
     this.managedKeys = saved.managed_keys
+    this.mailKeys = saved.mail_keys ?? []
     this.secretKeys = saved.secret_keys
     this.secretsSet = saved.secrets_set
     this.confPath = saved.conf_path

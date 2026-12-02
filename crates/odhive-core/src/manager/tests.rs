@@ -285,6 +285,46 @@ fn reload_notices_serialize() {
         serde_json::to_value(&n).expect("json"),
         serde_json::json!({"event": "module_added", "module": "m9"})
     );
+    let n = Notice::MailServersActive {
+        database: "shop_main".into(),
+        servers: vec![crate::db::MailServer {
+            name: "Gmail".into(),
+            host: Some("smtp.gmail.com".into()),
+        }],
+    };
+    assert_eq!(
+        serde_json::to_value(&n).expect("json"),
+        serde_json::json!({
+            "event": "mail_servers_active",
+            "database": "shop_main",
+            "servers": [{"name": "Gmail", "host": "smtp.gmail.com"}],
+        })
+    );
+}
+
+#[tokio::test]
+async fn reported_notices_reach_subscribers() {
+    let m = Manager::new(ManagerOptions::default());
+    let mut rx = m.subscribe();
+    let owner = PortOwner::new("shop", "main");
+    m.report(
+        &owner,
+        Notice::MailServersActive {
+            database: "shop_main".into(),
+            servers: Vec::new(),
+        },
+    );
+    let got = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await
+        .expect("in time");
+    let Some(crate::events::Delivery::Event(ev)) = got else {
+        panic!("{got:?}");
+    };
+    assert_eq!(ev.owner, owner);
+    assert!(matches!(
+        ev.event,
+        InstanceEvent::Manager(Notice::MailServersActive { .. })
+    ));
 }
 
 #[tokio::test]

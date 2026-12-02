@@ -1159,6 +1159,94 @@ async fn options_preview_save_writes_odoo_conf_and_import_reads_one() {
 }
 
 #[tokio::test]
+async fn the_mail_catcher_listens_and_goes_into_odoo_conf_while_it_is_on() {
+    use tokio::io::AsyncBufReadExt;
+
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable("shop", 19_160, 19_161);
+    let dir = env.project_dir("shop");
+    let set_catch = |on: bool| {
+        let mut p = odhive_core::project::ProjectConfig::load(&dir).expect("load");
+        p.mail.catch = on;
+        p.odoo_options
+            .0
+            .insert("smtp_server".into(), "smtp.example.com".into());
+        p.save(&dir).expect("save");
+    };
+    let preview = || async {
+        let (status, body) = api
+            .post(
+                "/api/v1/projects/shop/options/preview",
+                Some(json!({ "options": { "smtp_server": "smtp.example.com" } })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["text"].as_str().expect("text").to_owned()
+    };
+
+    // Off: the project's own SMTP settings, no keys set by OdHive.
+    set_catch(false);
+    assert!(preview().await.contains("smtp_server = smtp.example.com\n"));
+    let (_, options) = api.get("/api/v1/projects/shop/options").await;
+    assert_eq!(options["mail_keys"], json!([]));
+
+    // On: a listener on loopback, and odoo.conf points at it.
+    set_catch(true);
+    let text = preview().await;
+    assert!(text.contains("smtp_server = 127.0.0.1\n"), "{text}");
+    assert!(!text.contains("smtp.example.com"), "{text}");
+    let port: u16 = text
+        .lines()
+        .find_map(|l| l.strip_prefix("smtp_port = "))
+        .expect("smtp_port")
+        .parse()
+        .expect("port");
+    let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("catcher");
+    let mut greeting = String::new();
+    tokio::io::BufReader::new(stream)
+        .read_line(&mut greeting)
+        .await
+        .expect("greeting");
+    assert!(greeting.starts_with("220 "), "{greeting}");
+    let (_, options) = api.get("/api/v1/projects/shop/options").await;
+    assert!(
+        options["mail_keys"]
+            .as_array()
+            .expect("keys")
+            .contains(&json!("smtp_server"))
+    );
+
+    // A start writes the same conf.
+    let (status, info) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    let written = std::fs::read_to_string(dir.join("odoo.conf")).expect("conf");
+    assert!(
+        written.contains(&format!("smtp_port = {port}\n")),
+        "{written}"
+    );
+    let (status, _) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Off again: the listener is gone.
+    set_catch(false);
+    assert!(preview().await.contains("smtp_server = smtp.example.com\n"));
+    assert!(
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn projects_show_the_git_branch_of_their_addons() {
     let env = Env::new();
     let api = env.app();

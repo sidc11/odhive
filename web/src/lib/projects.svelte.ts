@@ -125,6 +125,7 @@ export class ProjectsStore {
       case 'reload':
       case 'reload_watching':
       case 'log_file':
+      case 'mail_servers_active':
         return false
       default:
         // Notices (auto-fix, port retry, attach, …) change fields the event

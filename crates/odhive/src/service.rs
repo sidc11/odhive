@@ -103,6 +103,7 @@ pub async fn run(port: u16, mode: Mode) -> anyhow::Result<ExitCode> {
     });
     log_recovery(&manager)?;
     let service = Service::new(paths.clone(), auth.clone(), boot.workspace, manager.clone());
+    service.start_mail_catchers().await;
 
     // Registered before anyone can find the service, so no signal is missed.
     let mut interrupt = signal(SignalKind::interrupt()).context("could not watch for Ctrl+C")?;
@@ -155,6 +156,7 @@ pub async fn run(port: u16, mode: Mode) -> anyhow::Result<ExitCode> {
             tracing::warn!(instance = %owner, "could not stop: {e}");
         }
     }
+    service.stop_mail_catchers().await;
     // Released last: once the lock is free, the instances are stopped.
     drop(lock);
     served.context("server error")?;
