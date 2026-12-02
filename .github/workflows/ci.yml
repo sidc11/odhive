@@ -242,7 +242,7 @@ jobs:
           done
 
   fuzz:
-    name: Fuzz (log parser)
+    name: Fuzz (log parser, SMTP)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -267,6 +267,13 @@ jobs:
           cargo +nightly fuzz run --target x86_64-unknown-linux-gnu log_parser fuzz/corpus/log_parser \
             crates/odhive-core/src/logs/parse/fixtures \
             -- -max_total_time=120 -max_len=65536
+      - name: fuzz the mail catcher's SMTP conversation (seeded with an Odoo send)
+        run: |
+          mkdir -p fuzz/corpus/smtp_session
+          printf '\x07EHLO odoo\r\nAUTH PLAIN AAAA\r\nMAIL FROM:<a@x> SIZE=10\r\nRCPT TO:<b@x>\r\nDATA\r\nSubject: x\r\n\r\n..hi\r\n.\r\nQUIT\r\n' \
+            > fuzz/corpus/smtp_session/odoo
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu smtp_session fuzz/corpus/smtp_session \
+            -- -max_total_time=60 -max_len=8192
 
   cargo-deny:
     name: cargo-deny

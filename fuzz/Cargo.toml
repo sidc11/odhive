@@ -24,3 +24,10 @@ path = "fuzz_targets/log_parser.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "smtp_session"
+path = "fuzz_targets/smtp_session.rs"
+test = false
+doc = false
+bench = false

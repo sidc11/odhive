@@ -8111,7 +8111,8 @@
         "description": "Which of an instance's ports.",
         "enum": [
           "http",
-          "gevent"
+          "gevent",
+          "smtp"
         ]
       },
       "PortOwner": {

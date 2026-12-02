@@ -10,8 +10,9 @@ use tokio::net::TcpListener;
 mod alloc;
 
 pub use alloc::{
-    AllocError, AllocOptions, DEFAULT_GEVENT_PORT, DEFAULT_HTTP_PORT, DEFAULT_SCAN, PortChange,
-    PortKind, PortOwner, PortRegistry, Reservation, Unavailable, is_free,
+    AllocError, AllocOptions, DEFAULT_GEVENT_PORT, DEFAULT_HTTP_PORT, DEFAULT_SCAN, MAIL_OWNER,
+    MailReservation, PortChange, PortKind, PortOwner, PortRegistry, Reservation, Unavailable,
+    is_free,
 };
 
 /// Default port for the OdHive web UI.

@@ -22,6 +22,9 @@
 
 use std::path::{Path, PathBuf};
 
+pub mod listener;
+pub mod smtp;
+
 use serde::{Deserialize, Serialize};
 
 /// Folder under the project folder that holds the caught messages.

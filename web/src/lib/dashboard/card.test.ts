@@ -28,6 +28,9 @@ describe('card helpers', () => {
     // Ports were given up (stopped): nothing to explain.
     expect(portMove({ ...info, http_port: null, port_changes: [moved] })).toBeNull()
     expect(portMove(null)).toBeNull()
+    // A port held by a project's mail catcher is named as such.
+    const byMail: PortChange = { ...moved, reason: { reason: 'reserved_by', owner: { project: 'crm', instance: '@mail' } } }
+    expect(portMove({ ...info, port_changes: [byMail] })?.reason).toBe('8069 is used by the mail catcher of crm; using 8070')
   })
 
   it('summarises git heads', () => {
