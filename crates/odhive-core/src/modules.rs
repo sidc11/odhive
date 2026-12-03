@@ -4,6 +4,7 @@
 //! [`index`] adds each module's manifest and which copy Odoo loads;
 //! [`state`] puts it next to its state in a database.
 
+pub mod deps;
 pub mod index;
 pub mod state;
 
