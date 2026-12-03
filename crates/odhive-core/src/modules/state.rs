@@ -3,13 +3,13 @@
 //! installed, compared the way Odoo's *Update Apps List* does
 //! (`adapt_version`, then `parse_version`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::index::IndexedModule;
 use crate::db::{DatabaseModules, ModuleState};
 
 /// A module of the index in one database.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ModuleDbState {
     /// Its state; `None` when the database doesn't know the module yet
     /// (added since Odoo last updated its apps list).

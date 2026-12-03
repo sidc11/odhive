@@ -75,7 +75,11 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         Command::Serve(_) | Command::Quit | Command::Service(_) | Command::Token(_) => {
             unreachable!("handled by the service module")
         }
-        Command::Db(_) | Command::DebugBundle(_) | Command::Mail(_) | Command::Update(_) => {
+        Command::Db(_)
+        | Command::DebugBundle(_)
+        | Command::Mail(_)
+        | Command::Modules(_)
+        | Command::Update(_) => {
             unreachable!("dispatched by the commands module")
         }
     };

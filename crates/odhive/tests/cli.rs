@@ -1397,3 +1397,86 @@ fn mail_commands_list_show_and_clear_the_caught_mail() {
 
     assert!(env.run(&["quit"]).status.success());
 }
+
+#[test]
+fn modules_commands_list_and_show_the_module_index() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_931, 18_932, &[])]);
+    let manifest = |module: PathBuf, text: &str| {
+        fs::create_dir_all(&module).expect("mkdir");
+        fs::write(module.join("__manifest__.py"), text).expect("manifest");
+    };
+    let src = env.home.join("odoo-src");
+    manifest(src.join("odoo/addons/base"), "{}");
+    manifest(
+        src.join("addons/sale"),
+        "{'name': 'Sales', 'category': 'Sales/Sales', 'application': True}",
+    );
+    let addons = dir.join("addons");
+    manifest(
+        addons.join("shop_custom"),
+        "{'name': 'Shop \\x1b[2J custom', 'version': '1.1', 'depends': ['sale', 'website']}",
+    );
+    manifest(addons.join("shop_extra"), "{'depends': ['shop_custom']}");
+    // Code in a manifest is never run.
+    manifest(
+        addons.join("evil"),
+        "{'name': __import__('os').system('touch pwned')}",
+    );
+
+    // The service is started for it; custom modules by default.
+    let out = env.ok(&["--port", "18930", "modules", "list", "shop"]);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("MODULE "), "{out}");
+    assert!(
+        lines[1].starts_with("evil ") && lines[1].contains("manifest error"),
+        "{out}"
+    );
+    assert!(
+        lines[2].contains("Shop �[2J custom") && lines[2].contains("dependency problem"),
+        "{out}"
+    );
+    assert!(lines[3].starts_with("shop_extra "), "{out}");
+    assert!(out.contains("3 of 5 modules (custom only"), "{out}");
+    // No PostgreSQL here: the instance's database is reported, not read.
+    assert!(
+        out.contains("states of database shop_main not read"),
+        "{out}"
+    );
+    assert!(!out.contains('\x1b'), "{out:?}");
+    assert!(!dir.join("pwned").exists() && !env.home.join("pwned").exists());
+
+    let out = env.ok(&["modules", "list", "shop", "--all", "-s", "SALE"]);
+    assert!(out.contains("sale ") && out.contains("app"), "{out}");
+    assert!(out.contains("1 of 5 modules match"), "{out}");
+    let out = env.ok(&["modules", "list", "shop", "--source", "odoo", "-c", "sales"]);
+    assert!(out.contains("1 of 5 modules match"), "{out}");
+    let out = env.ok(&["modules", "list", "shop", "--state", "problems"]);
+    assert!(out.contains("3 of 5 modules match (custom only"), "{out}");
+    let out = env.ok(&["modules", "list", "shop", "-s", "nothing&q=x"]);
+    assert!(out.contains("no module of shop matches"), "{out}");
+    let err = env.fails(&["modules", "list", "shop", "-d", "other_db"]);
+    assert!(err.contains("other_db"), "{err}");
+
+    let out = env.ok(&["modules", "show", "shop", "shop_custom"]);
+    assert!(out.contains("Version:      1.1"), "{out}");
+    assert!(out.contains("Depends on:  sale, website"), "{out}");
+    assert!(out.contains("Used by:     shop_extra"), "{out}");
+    assert!(out.contains("Problem:     website is missing"), "{out}");
+    assert!(
+        out.contains("├─ sale\n│  └─ base\n└─ website (missing)"),
+        "{out}"
+    );
+    assert!(out.contains("  shop_main  not read:"), "{out}");
+    assert!(!out.contains('\x1b'), "{out:?}");
+
+    let err = env.fails(&["modules", "show", "shop", "../base"]);
+    assert!(err.contains("invalid module name"), "{err}");
+    let err = env.fails(&["modules", "show", "shop", "website"]);
+    assert!(err.contains("not in the project's module folders"), "{err}");
+    let err = env.fails(&["modules", "list", "nope"]);
+    assert!(err.contains("no project named \"nope\""), "{err}");
+
+    assert!(env.run(&["quit"]).status.success());
+}

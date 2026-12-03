@@ -132,7 +132,7 @@ impl ModuleFilter {
 }
 
 /// One row of the module list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ModuleSummary {
     /// Technical name (the folder name).
     pub technical_name: String,

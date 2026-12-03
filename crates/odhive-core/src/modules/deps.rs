@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::index::IndexedModule;
 
@@ -21,7 +21,7 @@ pub const MAX_TREE_NODES: usize = 5000;
 pub const MAX_TREE_DEPTH: usize = 128;
 
 /// Why a dependency can't be loaded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum DependencyProblem {
     /// No folder of the project holds it.
@@ -33,7 +33,7 @@ pub enum DependencyProblem {
 }
 
 /// One node of a `depends` tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DependencyNode {
     /// Technical name.
     pub name: String,
@@ -42,20 +42,20 @@ pub struct DependencyNode {
     pub problem: Option<DependencyProblem>,
     /// It is already one of its own ancestors in this tree: a cycle. Its
     /// dependencies are not repeated.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cycle: bool,
     /// It was already shown higher up or to the left in this tree; its
     /// dependencies are not repeated.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub repeated: bool,
     /// Its own dependencies, in manifest order.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schema(no_recursion)]
     pub depends: Vec<DependencyNode>,
 }
 
 /// A module's `depends` tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct DependencyTree {
     /// The module itself, with its dependencies below it.
     pub root: DependencyNode,
@@ -65,7 +65,7 @@ pub struct DependencyTree {
 }
 
 /// What the module browser shows about one module's dependencies.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ModuleDependencies {
     /// Direct dependencies, in manifest order (`base` when it lists none).
     pub depends: Vec<String>,

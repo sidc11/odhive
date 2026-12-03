@@ -51,7 +51,7 @@ fn list_path(a: &MailListArgs) -> anyhow::Result<String> {
 }
 
 /// Percent-encodes everything but RFC 3986 unreserved characters.
-fn encode(s: &str) -> String {
+pub(super) fn encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
@@ -146,7 +146,7 @@ fn addresses(list: &[Mailbox]) -> String {
 }
 
 /// `s` cut to `max` characters, with `…` when cut.
-fn cut(s: &str, max: usize) -> String {
+pub(super) fn cut(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_owned();
     }
@@ -336,7 +336,7 @@ fn clean(s: &str) -> String {
 
 /// One line of mail text: line breaks and tabs become spaces, anything else
 /// unsafe `�`.
-fn clean_line(s: &str) -> String {
+pub(super) fn clean_line(s: &str) -> String {
     s.chars()
         .map(|c| match c {
             '\n' | '\r' | '\t' => ' ',

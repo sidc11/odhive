@@ -81,7 +81,7 @@ pub fn addons_folders(
 
 /// `auto_install`: a flag, or (Odoo 16+) the dependencies whose
 /// installation installs the module.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 #[serde(untagged)]
 pub enum AutoInstall {
     /// `True` / `False`.
@@ -92,7 +92,7 @@ pub enum AutoInstall {
 
 /// The manifest fields the index keeps, with Odoo's defaults for missing
 /// ones.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct ManifestInfo {
     /// `name` (display name; the technical name when missing).
     pub name: String,
@@ -115,7 +115,7 @@ pub struct ManifestInfo {
 }
 
 /// One module of the index: the copy Odoo loads.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct IndexedModule {
     /// Technical name (the folder name).
     pub technical_name: String,
@@ -131,12 +131,12 @@ pub struct IndexedModule {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// Later copies of the same name, which Odoo does not load.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shadowed: Vec<ShadowedCopy>,
 }
 
 /// A copy of a module that another folder wins over.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct ShadowedCopy {
     /// The copy's folder.
     #[schema(value_type = String)]
