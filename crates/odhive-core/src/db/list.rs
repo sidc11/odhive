@@ -251,6 +251,15 @@ pub(super) fn pg_message(e: &tokio_postgres::Error) -> String {
         .map_or_else(|| e.to_string(), |d| d.message().to_owned())
 }
 
+/// Why [`postgres::connect`] failed, as text.
+pub(super) fn connect_message(e: postgres::ConnectError) -> String {
+    match e {
+        postgres::ConnectError::Tls(mode) => format!("db_sslmode = {} needs TLS", mode.as_str()),
+        postgres::ConnectError::Refused { label, .. } => format!("{label}: the login was refused"),
+        postgres::ConnectError::Unreachable(tried) => tried.join("; "),
+    }
+}
+
 pub(super) struct OdooFacts {
     pub(super) version: Option<String>,
     pub(super) last_modified: Option<String>,

@@ -11,6 +11,7 @@
 //! takes, lists, restores and deletes instant restore points. [`activity()`]
 //! shows what the server is doing on the project's databases.
 //! [`active_mail_servers`] lists a database's own outgoing mail servers.
+//! [`module_states`] reads each module's state and installed version.
 
 mod activity;
 pub mod archive;
@@ -20,6 +21,7 @@ mod delete;
 mod duplicate;
 mod list;
 mod mail_servers;
+mod module_states;
 pub(crate) mod pgpass;
 mod restore;
 mod snapshot;
@@ -49,6 +51,9 @@ pub use duplicate::{
 };
 pub use list::{Database, DatabaseList, list};
 pub use mail_servers::{MAX_LISTED_SERVERS, MailServer, active_mail_servers};
+pub use module_states::{
+    DatabaseModule, DatabaseModules, MAX_DATABASE_MODULES, ModuleState, module_states,
+};
 pub use restore::{
     FINALIZE_RESTORE_SCRIPT, NEUTRALIZED_KEY, PgTools, RestoreError, RestoreEvent, RestoreOptions,
     RestoreRequest, RestoreStep, RestoredDatabase, pg_path_option, restore, template_option,
