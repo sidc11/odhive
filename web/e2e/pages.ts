@@ -50,6 +50,7 @@ export const appPages: AppPage[] = [
   { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
   { name: 'help', path: '/help', heading: 'Help' },
   { name: 'help topic', path: '/help/getting-started', heading: 'Getting started' },
+  { name: 'help mail', path: '/help/mail', heading: 'Mail' },
   { name: 'troubleshooting', path: '/help/troubleshooting', heading: 'Troubleshooting' },
   {
     name: 'about',

@@ -9,6 +9,18 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Mail catcher.** With the catcher on (the default for new projects), the
+  mail a project's Odoo sends goes to OdHive instead of out: a small SMTP
+  listener on `127.0.0.1` only (port 2525 or the next free one) that accepts
+  any login and never relays. `odoo.conf` gets the mail settings while it is
+  on, and OdHive warns when the database has outgoing mail servers of its own
+  switched on. The project's **Mail** page lists, searches and shows the
+  caught mail — text by default, HTML in a sandboxed frame with scripts,
+  forms and outside images blocked, attachments as downloads — with a
+  new-mail badge and an optional desktop notification. Each project keeps
+  its newest 500 messages (200 MB, 10 MB per message; `[mail]` in
+  `odhive.toml`). Also `odhive mail list | show | clear <project>` and the
+  `/projects/{name}/mail` API with WebSocket new-mail events.
 - **More of the web UI from the terminal.** `odhive db list | backup |
   restore | duplicate | delete` and `odhive db snapshot create | list |
   restore | delete` run the database actions, `odhive update

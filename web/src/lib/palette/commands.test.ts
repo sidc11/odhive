@@ -22,6 +22,7 @@ const HELP = [
   'help:update-module',
   'help:reload',
   'help:databases',
+  'help:mail',
   'help:logs',
   'help:settings',
   'help:troubleshooting',
@@ -46,6 +47,7 @@ describe('buildCommands', () => {
     const commands = buildCommands({ status: 'loading' }, d)
     expect(search(commands, 'faq')[0]?.command.id).toBe('help')
     expect(search(commands, 'snapshot')[0]?.command.id).toBe('help:databases')
+    expect(search(commands, 'smtp')[0]?.command.id).toBe('help:mail')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()
