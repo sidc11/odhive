@@ -57,6 +57,22 @@ describe('HelpPage', () => {
     expect(light).toHaveAttribute('loading', 'lazy')
   })
 
+  it('explains the mail catcher and points to it from Getting started', () => {
+    const { unmount } = render(HelpPage, { topic: 'getting-started' })
+    const run = screen.getByRole('region', { name: 'Run it' })
+    expect(within(run).getByRole('link', { name: 'Mail' })).toHaveAttribute('href', '/help/mail')
+    unmount()
+    render(HelpPage, { topic: 'mail' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Mail' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    expect(within(contents).getByRole('link', { name: 'When mail still goes out' })).toHaveAttribute('href', '#outgoing-servers')
+    expect(screen.getByText("Catch this project's mail", { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Copies and restored backups' })).toHaveAttribute('href', '/help/databases#copies')
+    for (const command of ['list', 'show', 'clear']) {
+      expect(screen.getByText(`odhive mail ${command} shop`, { selector: 'code' })).toBeInTheDocument()
+    }
+  })
+
   it('lists the known problems with a table of contents', () => {
     render(HelpPage, { topic: 'troubleshooting' })
     const contents = screen.getByRole('navigation', { name: 'On this page' })

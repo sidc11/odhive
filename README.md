@@ -71,7 +71,8 @@ missing.
    add the folders with your own modules, give the project a name and press
    **Create project**.
 4. On the Dashboard, press **Start**, wait for "Running on port …", then
-   **Open Odoo**.
+   **Open Odoo**. Mail that Odoo sends stays on your computer: open **Mail**
+   on the project page to read it.
 
 <p align="center">
   <picture>
@@ -102,6 +103,11 @@ The **Help** page inside OdHive walks through everything below.
 - **Databases** — create, copy, delete, back up and restore (Odoo's zip with
   the filestore, or a `pg_dump` archive), plus quick restore points before
   risky changes.
+- **Mail catcher** — the mail a project's Odoo sends lands in an inbox in
+  OdHive instead of reaching real people: a small SMTP listener on
+  `127.0.0.1` that never relays, text view by default, HTML in a locked-down
+  frame (no scripts, forms or outside images), attachments as downloads, a
+  new-mail badge and `odhive mail list | show | clear`. On for new projects.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.

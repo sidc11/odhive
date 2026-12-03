@@ -12,6 +12,7 @@ export const HELP_TOPIC_IDS = [
   'update-module',
   'reload',
   'databases',
+  'mail',
   'logs',
   'settings',
   'troubleshooting',
@@ -234,6 +235,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('Back on the Dashboard, your project has a card. Press **Start**, wait for “Running on port …”, then press **Open Odoo**. Odoo asks you to create its first database the first time.'),
           image('dashboard-running', 'The Dashboard with a project card that says Running on port, and its Stop, Open Odoo and Update module buttons.'),
+          tip('Mail Odoo sends — a password reset, an invitation — stays on this computer: open **Mail** on the project page to read it. See [Mail](/help/mail).'),
           p('Next: [Start and stop Odoo](/help/start-stop) and [Update a module](/help/update-module).'),
         ],
       },
@@ -392,6 +394,63 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('A restored backup has its links to the outside cut by default: outgoing mail servers and scheduled actions are switched off, so a copy of a live database can’t send mail to real customers.'),
           p('**Make a copy** keeps the links of the database it copies. With Advanced on, both dialogs have **Cut links to the outside** to choose.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'mail',
+    group: 'How to',
+    title: 'Mail',
+    summary: 'Catch the mail Odoo sends and read it in OdHive, so nothing reaches real people.',
+    keywords: ['mail', 'email', 'smtp', 'catcher', 'inbox', 'outgoing', 'password reset', 'notification'],
+    sections: [
+      {
+        id: 'catch',
+        heading: 'Catch the mail',
+        blocks: [
+          p('With the mail catcher on, every mail the project’s Odoo sends lands in OdHive instead of going out: password resets, invitations, quotations, notifications. Nothing ever leaves this computer.'),
+          p('New projects have it on (the wizard’s **Change these defaults** can turn it off). For a project, open **Mail** on its project page, or type “mail” in the [command palette](/help/shortcuts), and use **Catch this project\'s mail**.'),
+          tip('Odoo reads where to send mail when it starts: restart running Odoo servers after you switch the catcher on or off.'),
+          p('While it’s on, OdHive writes the mail settings into `odoo.conf` itself. [Odoo settings](/help/settings) marks them “set by OdHive while the mail catcher is on”; your own values come back when you switch it off.'),
+        ],
+      },
+      {
+        id: 'inbox',
+        heading: 'The inbox',
+        blocks: [
+          list(
+            'Newest mail first; search by subject, sender or recipient.',
+            'A message opens as text. **HTML** shows it as designed, with scripts, forms and outside images blocked.',
+            'Attachments and **Download .eml** save files; nothing is opened for you.',
+            '**Delete** removes one message, **Delete all…** every message of the project.',
+          ),
+          p('New mail puts a count next to **Mail** on the project page and in the side bar. Turn on **Desktop notification on new mail** to hear about it while OdHive is in the background.'),
+        ],
+      },
+      {
+        id: 'outgoing-servers',
+        heading: 'When mail still goes out',
+        blocks: [
+          p('Odoo prefers the outgoing mail servers saved in its database over `odoo.conf`. When OdHive finds one switched on, it warns “mail goes past the mail catcher”. Switch them off in Odoo under Settings → Technical → Outgoing Mail Servers.'),
+          tip('Restored backups have these servers switched off already — see [Copies and restored backups](/help/databases#copies).'),
+        ],
+      },
+      {
+        id: 'limits',
+        heading: 'How much is kept',
+        blocks: [
+          p('Each project keeps its newest 500 messages, 200 MB at most, and refuses a message over 10 MB; the oldest go first. To change this, edit `[mail]` in the project’s `odhive.toml`: `keep`, `max_total_mb`, `max_message_mb`, `max_age_days` (drop mail older than that many days) and `port` (the catcher listens on 2525 or the next free port).'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive mail list shop'),
+          command('odhive mail show shop'),
+          command('odhive mail clear shop'),
+          p('`list` takes `-s` to search, `show` takes a message id from the list (the newest without one) and `--html`, `--headers` or `--raw`.'),
         ],
       },
     ],
