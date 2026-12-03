@@ -50,6 +50,9 @@ pub enum Command {
     /// Back up, restore, copy, delete and snapshot a project's databases.
     #[command(subcommand)]
     Db(DbCommand),
+    /// Read and clear the mail a project's mail catcher caught.
+    #[command(subcommand)]
+    Mail(MailCommand),
     /// Save a project's debug bundle (settings, logs, environment; secrets
     /// masked) as a zip.
     DebugBundle(DebugBundleArgs),
@@ -405,4 +408,53 @@ pub struct DebugBundleArgs {
     /// Leave out the PostgreSQL server log.
     #[arg(long)]
     pub no_postgres: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MailCommand {
+    /// List the mail a project caught, newest first.
+    List(MailListArgs),
+    /// Show one caught mail (the newest without an id).
+    Show(MailShowArgs),
+    /// Delete every mail a project caught.
+    Clear(MailClearArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct MailListArgs {
+    /// Project name.
+    pub project: String,
+    /// Only mail whose subject, sender or recipients contain this text.
+    #[arg(short, long, value_name = "TEXT")]
+    pub search: Option<String>,
+    /// Number of mails to show (1–500).
+    #[arg(short = 'n', long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=500))]
+    pub limit: u16,
+}
+
+#[derive(Debug, Args)]
+pub struct MailShowArgs {
+    /// Project name.
+    pub project: String,
+    /// Mail id, as `odhive mail list` shows it; the newest mail when omitted.
+    pub id: Option<String>,
+    /// Print the whole message as received (`.eml`), e.g. to save it with
+    /// `> mail.eml`.
+    #[arg(long, conflicts_with_all = ["html", "headers"])]
+    pub raw: bool,
+    /// Print the HTML body's source instead of the text.
+    #[arg(long)]
+    pub html: bool,
+    /// Also print every header.
+    #[arg(long)]
+    pub headers: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct MailClearArgs {
+    /// Project name.
+    pub project: String,
+    /// Clear without asking.
+    #[arg(short, long)]
+    pub yes: bool,
 }

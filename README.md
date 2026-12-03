@@ -165,6 +165,9 @@ odhive db duplicate shop shop_main shop_test --neutralize
 odhive db delete shop shop_test               # type the name, or --yes
 odhive db snapshot create shop shop_main      # also: list, restore, delete
 odhive debug-bundle shop                      # zip with secrets masked
+odhive mail list shop -s reset                # mail the catcher caught
+odhive mail show shop                         # newest; or an id, --html, --raw
+odhive mail clear shop                        # asks, or --yes
 ```
 
 Progress goes to stderr; Ctrl+C cancels a database job.

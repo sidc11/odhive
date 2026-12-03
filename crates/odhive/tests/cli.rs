@@ -1280,3 +1280,120 @@ fn service_only_commands_start_the_service_and_check_names_first() {
 
     assert!(env.run(&["quit"]).status.success());
 }
+
+/// Sends one message to the SMTP catcher on `port`.
+fn send_mail(port: u16, rcpt: &[&str], message: &str) {
+    use std::io::Write;
+    let stream = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+    stream.set_read_timeout(Some(WAIT)).expect("timeout");
+    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut w = stream;
+    let mut expect = |code: &str| loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("read");
+        assert!(line.starts_with(code), "wanted {code}, got {line:?}");
+        if line.as_bytes().get(3) != Some(&b'-') {
+            break;
+        }
+    };
+    expect("220");
+    w.write_all(b"EHLO test\r\n").expect("write");
+    expect("250");
+    w.write_all(b"MAIL FROM:<noreply@example.com>\r\n")
+        .expect("write");
+    expect("250");
+    for r in rcpt {
+        write!(w, "RCPT TO:<{r}>\r\n").expect("write");
+        expect("250");
+    }
+    w.write_all(b"DATA\r\n").expect("write");
+    expect("354");
+    write!(w, "{message}\r\n.\r\n").expect("write");
+    expect("250");
+    w.write_all(b"QUIT\r\n").expect("write");
+}
+
+#[test]
+fn mail_commands_list_show_and_clear_the_caught_mail() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_942, 18_943, &[])]);
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.mail.catch = true;
+    p.mail.port = Some(18_941);
+    p.save(&dir).expect("save");
+
+    // The service is started for it; an empty inbox says where mail goes.
+    let out = env.ok(&["--port", "18940", "mail", "list", "shop"]);
+    assert!(out.contains("no mail caught for shop"), "{out}");
+    assert!(out.contains("listens on 127.0.0.1:18941"), "{out}");
+    let err = env.fails(&["mail", "show", "shop"]);
+    assert!(err.contains("no mail caught for shop"), "{err}");
+
+    send_mail(
+        18_941,
+        &["admin@example.com"],
+        "From: My Company <noreply@example.com>\r\nTo: admin@example.com\r\nSubject: Welcome\r\n\r\nHello",
+    );
+    send_mail(
+        18_941,
+        &["admin@example.com", "audit@example.com"],
+        "From: noreply@example.com\r\nTo: admin@example.com\r\nSubject: Password reset \x1b[31mnow\r\n\r\nReset at http://localhost:8069/web/reset\x1b]0;pwned\x07",
+    );
+
+    let out = env.ok(&["mail", "list", "shop"]);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("ID "), "{out}");
+    assert!(lines[1].contains("Password reset [31mnow"), "{out}");
+    assert!(lines[2].contains("Welcome"), "{out}");
+    assert!(out.contains("2 of 2"), "{out}");
+    assert!(!out.contains('\x1b'), "{out:?}");
+    let welcome_id = lines[2].split_whitespace().next().expect("id").to_owned();
+
+    let out = env.ok(&["mail", "list", "shop", "-s", "WELCOME"]);
+    assert!(out.contains("1 of 1 matching, 2 in the inbox"), "{out}");
+    let out = env.ok(&["mail", "list", "shop", "-n", "1"]);
+    assert!(
+        out.contains("1 of 2") && out.contains("-n shows more"),
+        "{out}"
+    );
+    let out = env.ok(&["mail", "list", "shop", "-s", "nothing&q=x"]);
+    assert!(out.contains("no mail of shop matches"), "{out}");
+
+    // The newest without an id; control characters never reach the terminal.
+    let out = env.ok(&["mail", "show", "shop"]);
+    assert!(out.contains("Bcc:      audit@example.com"), "{out}");
+    assert!(
+        out.contains("Reset at http://localhost:8069/web/reset�]0;pwned�"),
+        "{out}"
+    );
+    assert!(!out.contains('\x1b') && !out.contains('\x07'), "{out:?}");
+    let out = env.ok(&["mail", "show", "shop", &welcome_id]);
+    assert!(
+        out.contains("From:     My Company <noreply@example.com>") && out.ends_with("Hello\n"),
+        "{out}"
+    );
+    // Into a pipe, --raw gives the message as stored.
+    let out = env.ok(&["mail", "show", "shop", &welcome_id, "--raw"]);
+    assert!(
+        out.starts_with("Return-Path: <noreply@example.com>\r\n"),
+        "{out}"
+    );
+    assert!(out.contains("Subject: Welcome\r\n"), "{out}");
+    let err = env.fails(&["mail", "show", "shop", "../x"]);
+    assert!(err.contains("invalid mail id"), "{err}");
+    let err = env.fails(&["mail", "show", "shop", "1-1"]);
+    assert!(err.contains("no message 1-1"), "{err}");
+    let err = env.fails(&["mail", "list", "nope"]);
+    assert!(err.contains("no project named \"nope\""), "{err}");
+
+    // Clearing asks first, or takes --yes where nobody can type.
+    let err = env.fails(&["mail", "clear", "shop"]);
+    assert!(err.contains("add --yes"), "{err}");
+    let out = env.ok(&["mail", "clear", "shop", "--yes"]);
+    assert!(out.contains("deleted 2 mails of shop"), "{out}");
+    let out = env.ok(&["mail", "list", "shop"]);
+    assert!(out.contains("no mail caught for shop"), "{out}");
+
+    assert!(env.run(&["quit"]).status.success());
+}
