@@ -7,6 +7,9 @@ import type {
   DatabaseList,
   Job,
   MailList,
+  ModuleDetail,
+  ModuleIndexList,
+  ModuleSummary,
   Snapshot,
   EnvCheck,
   EnvCheckReport,
@@ -308,6 +311,68 @@ export function mailList(mails: StoredMail[], overrides: Partial<MailList> = {})
     total_bytes: mails.length * 100,
     catching: true,
     port: 2525,
+    ...overrides,
+  }
+}
+
+/** A row of the module browser. */
+export function moduleRow(name: string, overrides: Partial<ModuleSummary> = {}): ModuleSummary {
+  return {
+    technical_name: name,
+    name: name.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
+    version: '1.0',
+    summary: `Summary of ${name}`,
+    category: 'Sales',
+    source: 'custom',
+    application: false,
+    installable: true,
+    shadowed: 0,
+    problems: false,
+    in_cycle: false,
+    states: { shop_main: { state: 'installed', installed_version: '19.0.1.0', needs_update: false } },
+    ...overrides,
+  }
+}
+
+/** The module browser's list. */
+export function moduleList(modules: ModuleSummary[], overrides: Partial<ModuleIndexList> = {}): ModuleIndexList {
+  return {
+    modules,
+    total: modules.length,
+    categories: ['Sales', 'Sales/CRM'],
+    databases: [{ name: 'shop_main', instances: ['main'], series: '19.0', error: null }],
+    cycles: [],
+    ...overrides,
+  }
+}
+
+/** One module of the module browser. */
+export function moduleDetail(name: string, overrides: Partial<ModuleDetail> = {}): ModuleDetail {
+  return {
+    module: {
+      technical_name: name,
+      path: `/home/me/OdHive/projects/shop/addons/${name}`,
+      source: 'custom',
+      manifest: {
+        name: 'Sale X',
+        version: '1.0',
+        summary: 'Extra sale things',
+        category: 'Sales',
+        depends: ['sale'],
+        license: 'LGPL-3',
+        auto_install: false,
+        application: false,
+        installable: true,
+      },
+      shadowed: [],
+    },
+    dependencies: { depends: ['sale'], used_by: ['sale_y'], used_by_all: ['sale_y', 'sale_z'], problems: {}, in_cycle: false },
+    tree: {
+      root: { name, depends: [{ name: 'sale', depends: [{ name: 'base' }] }] },
+      truncated: false,
+    },
+    databases: [{ name: 'shop_main', instances: ['main'], series: '19.0', error: null }],
+    states: { shop_main: { state: 'uninstalled', installed_version: null, needs_update: false } },
     ...overrides,
   }
 }

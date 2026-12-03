@@ -92,6 +92,7 @@ describe('buildCommands', () => {
       'config:shop',
       'databases:shop',
       'mail:shop',
+      'modules:shop',
       'stop:shop/main',
       'restart:shop/main',
       'update:shop/main',
@@ -104,6 +105,7 @@ describe('buildCommands', () => {
       'config:crm',
       'databases:crm',
       'mail:crm',
+      'modules:crm',
       'logs:crm/main',
       'settings:crm/main',
       ...HELP,
@@ -118,6 +120,15 @@ describe('buildCommands', () => {
     expect(config?.title).toBe('Odoo settings of shop')
     config?.run()
     expect(d.navigate).toHaveBeenCalledWith('/projects/shop/config')
+  })
+
+  it('opens the module browser of a project', () => {
+    const d = deps()
+    const modules = buildCommands(READY, d).find((command) => command.id === 'modules:shop')
+    expect(modules?.title).toBe('Modules of shop')
+    modules?.run()
+    expect(d.navigate).toHaveBeenCalledWith('/projects/shop/modules')
+    expect(search(buildCommands(READY, d), 'addons')[0]?.command.id).toBe('modules:shop')
   })
 
   it('keeps each group together, whatever the number of projects', () => {
