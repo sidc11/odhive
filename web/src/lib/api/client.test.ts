@@ -38,6 +38,24 @@ describe('ApiClient', () => {
     ])
   })
 
+  it('lists the module index with filters and reads one module', async () => {
+    const list = { modules: [], total: 0, categories: [], databases: [], cycles: [] }
+    const { fetcher, calls } = routedFetch({
+      'GET /projects/shop/module-index': [200, list],
+      'GET /projects/shop/module-index?q=sale&source=custom&state=needs_update': [200, list],
+      'GET /projects/shop/module-index/sale': [404, { error: 'module_not_found', message: 'sale is not there' }],
+    })
+    const api = new ApiClient(fetcher)
+    expect(await api.moduleIndex('shop')).toEqual(list)
+    await api.moduleIndex('shop', { q: 'sale', source: 'custom', state: 'needs_update' })
+    await expect(api.moduleDetail('shop', 'sale')).rejects.toMatchObject({ code: 'module_not_found' })
+    expect(calls.map((c) => c.path)).toEqual([
+      '/projects/shop/module-index',
+      '/projects/shop/module-index?q=sale&source=custom&state=needs_update',
+      '/projects/shop/module-index/sale',
+    ])
+  })
+
   it('reads instance usage', async () => {
     const usage = [
       { project: 'shop', instance: 'main', pid: 7, cpu_percent: 1.5, memory_bytes: 1024, processes: 2, started_at: 100 },

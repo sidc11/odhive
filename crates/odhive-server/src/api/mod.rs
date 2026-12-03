@@ -15,6 +15,7 @@ pub mod error;
 pub mod instances;
 mod jobs;
 pub mod mail;
+pub mod modules;
 pub mod options;
 pub mod postgres_log;
 pub mod projects;
@@ -125,6 +126,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(instances::install))
         .routes(routes!(instances::apply_modules))
         .routes(routes!(instances::modules))
+        .routes(routes!(modules::list))
+        .routes(routes!(modules::get))
         .routes(routes!(instances::confirm_fix))
         .routes(routes!(instances::decline_fix))
         .routes(routes!(instances::logs))

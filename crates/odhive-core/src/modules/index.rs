@@ -31,7 +31,9 @@ pub const MAX_FIELD_CHARS: usize = 500;
 pub const MAX_DEPENDS: usize = 500;
 
 /// Where an addons folder comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, utoipa::ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, utoipa::ToSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ModuleSource {
     /// One of the project's own module folders.

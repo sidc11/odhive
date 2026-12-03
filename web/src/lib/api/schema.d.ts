@@ -858,6 +858,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/module-index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the modules of the project's addons path (custom folders, Odoo
+         *     and Enterprise; the copy Odoo loads), with manifest fields, dependency
+         *     problems and the state in each database the project's instances use,
+         *     filtered by text, source, category and state. Works with every instance
+         *     stopped; a database that can't be read is reported in its `error`.
+         */
+        get: operations["list_module_index"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/module-index/{module}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One module of the project's addons path: its manifest, folder, shadowed
+         *     copies, dependencies (direct, users, problems, cycle, `depends` tree)
+         *     and its state in each database the project's instances use.
+         */
+        get: operations["get_module"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/modules": {
         parameters: {
             query?: never;
@@ -1383,6 +1427,11 @@ export interface components {
             size: number;
         };
         /**
+         * @description `auto_install`: a flag, or (Odoo 16+) the dependencies whose
+         *     installation installs the module.
+         */
+        AutoInstall: boolean | string[];
+        /**
          * @description What happens on `ModuleNotFoundError`.
          * @enum {string}
          */
@@ -1763,6 +1812,39 @@ export interface components {
             /** @description Database name. */
             name: string;
         };
+        /** @description One node of a `depends` tree. */
+        DependencyNode: {
+            /**
+             * @description It is already one of its own ancestors in this tree: a cycle. Its
+             *     dependencies are not repeated.
+             */
+            cycle?: boolean;
+            /** @description Its own dependencies, in manifest order. */
+            depends?: components["schemas"]["DependencyNode"][];
+            /** @description Technical name. */
+            name: string;
+            problem?: components["schemas"]["DependencyProblem"] | null;
+            /**
+             * @description It was already shown higher up or to the left in this tree; its
+             *     dependencies are not repeated.
+             */
+            repeated?: boolean;
+        };
+        /**
+         * @description Why a dependency can't be loaded.
+         * @enum {string}
+         */
+        DependencyProblem: "missing" | "unreadable" | "not_installable";
+        /** @description A module's `depends` tree. */
+        DependencyTree: {
+            /** @description The module itself, with its dependencies below it. */
+            root: components["schemas"]["DependencyNode"];
+            /**
+             * @description More than [`MAX_TREE_NODES`] nodes or deeper than [`MAX_TREE_DEPTH`]:
+             *     some branches are left out.
+             */
+            truncated: boolean;
+        };
         /**
          * @description What a dump file is.
          * @enum {string}
@@ -2125,6 +2207,20 @@ export interface components {
             };
             /** @description What was not imported, and why. */
             warnings: string[];
+        };
+        /** @description One module of the index: the copy Odoo loads. */
+        IndexedModule: {
+            /** @description Why the manifest could not be read. */
+            error?: string | null;
+            manifest?: components["schemas"]["ManifestInfo"] | null;
+            /** @description The module's folder. */
+            path: string;
+            /** @description Later copies of the same name, which Odoo does not load. */
+            shadowed?: components["schemas"]["ShadowedCopy"][];
+            /** @description Where that folder comes from. */
+            source: components["schemas"]["ModuleSource"];
+            /** @description Technical name (the folder name). */
+            technical_name: string;
         };
         /** @description Progress of [`install`]. */
         InstallEvent: {
@@ -2677,6 +2773,30 @@ export interface components {
         };
         /** @description An event, with the instance it belongs to. */
         ManagerEvent: components["schemas"]["PortOwner"] & components["schemas"]["InstanceEvent"];
+        /**
+         * @description The manifest fields the index keeps, with Odoo's defaults for missing
+         *     ones.
+         */
+        ManifestInfo: {
+            /** @description `application` (default `False`). */
+            application: boolean;
+            /** @description `auto_install` (default `False`). */
+            auto_install: components["schemas"]["AutoInstall"];
+            /** @description `category` (default `Uncategorized`). */
+            category: string;
+            /** @description `depends`, in order. */
+            depends: string[];
+            /** @description `installable` (default `True`). */
+            installable: boolean;
+            /** @description `license` (default `LGPL-3`). */
+            license: string;
+            /** @description `name` (display name; the technical name when missing). */
+            name: string;
+            /** @description `summary` (default empty). */
+            summary: string;
+            /** @description `version` as written (default `1.0`). */
+            version: string;
+        };
         /** @description The kinds of line OdHive writes into an instance's log. */
         Mark: {
             /** @enum {string} */
@@ -2749,12 +2869,86 @@ export interface components {
              */
             update?: string[];
         };
+        /** @description A database whose module states were read (or not). */
+        ModuleDatabase: {
+            /**
+             * @description Why its states could not be read; it is then left out of every
+             *     module's `states`.
+             */
+            error?: string | null;
+            /** @description Ids of the project's instances using it. */
+            instances: string[];
+            /** @description Database name. */
+            name: string;
+            /** @description Odoo series of its installed `base`, e.g. `19.0`. */
+            series?: string | null;
+        };
+        /** @description A module of the index in one database. */
+        ModuleDbState: {
+            /** @description The version last installed or updated. */
+            installed_version?: string | null;
+            /**
+             * @description Installed, and the manifest's version is newer than the installed
+             *     one: `-u` would run its migrations.
+             */
+            needs_update: boolean;
+            state?: components["schemas"]["ModuleState"] | null;
+        };
+        /** @description What the module browser shows about one module's dependencies. */
+        ModuleDependencies: {
+            /** @description Direct dependencies, in manifest order (`base` when it lists none). */
+            depends: string[];
+            /** @description It is part of a dependency cycle. */
+            in_cycle: boolean;
+            /** @description Dependencies, direct or not, that can't be loaded, sorted by name. */
+            problems: {
+                [key: string]: components["schemas"]["DependencyProblem"];
+            };
+            /** @description Modules that list it directly, sorted by name. */
+            used_by: string[];
+            /** @description Every module that needs it, directly or through others, sorted. */
+            used_by_all: string[];
+        };
+        /** @description Everything the module browser shows about one module. */
+        ModuleDetail: {
+            /** @description The databases read, by name. */
+            databases: components["schemas"]["ModuleDatabase"][];
+            /**
+             * @description Direct dependencies, users, dependencies that can't be loaded and
+             *     whether it is in a cycle.
+             */
+            dependencies: components["schemas"]["ModuleDependencies"];
+            /**
+             * @description The module: folder, source, manifest (or why it can't be read) and
+             *     the shadowed copies Odoo doesn't load.
+             */
+            module: components["schemas"]["IndexedModule"];
+            /** @description Its state in each database read, by database name. */
+            states: {
+                [key: string]: components["schemas"]["ModuleDbState"];
+            };
+            /** @description Its `depends` tree. */
+            tree: components["schemas"]["DependencyTree"];
+        };
         /** @description One module the project can load. */
         ModuleEntry: {
             /** @description In one of the project's own module folders (not Odoo's or Enterprise's). */
             custom: boolean;
             /** @description Technical name (the folder name). */
             name: string;
+        };
+        /** @description The module browser's list. */
+        ModuleIndexList: {
+            /** @description Every category in the index, sorted (for the category filter). */
+            categories: string[];
+            /** @description Dependency cycles among the project's modules, each sorted. */
+            cycles: string[][];
+            /** @description The databases read, by name. */
+            databases: components["schemas"]["ModuleDatabase"][];
+            /** @description The modules passing the filters, by technical name. */
+            modules: components["schemas"]["ModuleSummary"][];
+            /** @description Modules in the index, before filtering. */
+            total: number;
         };
         /** @description The modules a project can load, for choosing which to update. */
         ModuleList: {
@@ -2763,6 +2957,47 @@ export interface components {
              *     group sorted by name.
              */
             modules: components["schemas"]["ModuleEntry"][];
+        };
+        /**
+         * @description Where an addons folder comes from.
+         * @enum {string}
+         */
+        ModuleSource: "custom" | "odoo" | "enterprise";
+        /**
+         * @description A module's `state` in `ir_module_module`.
+         * @enum {string}
+         */
+        ModuleState: "installed" | "uninstalled" | "to_install" | "to_upgrade" | "to_remove" | "uninstallable" | "other";
+        /** @description One row of the module list. */
+        ModuleSummary: {
+            /** @description An application (shown in Odoo's Apps by default). */
+            application: boolean;
+            /** @description Category (`Uncategorized` when it can't be read). */
+            category: string;
+            /** @description Why the manifest can't be read. */
+            error?: string | null;
+            /** @description Part of a dependency cycle. */
+            in_cycle: boolean;
+            /** @description The manifest allows installing it. */
+            installable: boolean;
+            /** @description Display name (the technical name when the manifest can't be read). */
+            name: string;
+            /** @description A dependency, direct or not, can't be loaded. */
+            problems: boolean;
+            /** @description Later copies of the same name that Odoo does not load. */
+            shadowed: number;
+            /** @description Where the copy Odoo loads comes from. */
+            source: components["schemas"]["ModuleSource"];
+            /** @description Its state in each database read, by database name. */
+            states: {
+                [key: string]: components["schemas"]["ModuleDbState"];
+            };
+            /** @description One-line summary. */
+            summary: string;
+            /** @description Technical name (the folder name). */
+            technical_name: string;
+            /** @description Manifest version as written (empty when it can't be read). */
+            version: string;
         };
         /** @description Settings of a project's first instance. */
         NewInstance: {
@@ -3584,6 +3819,13 @@ export interface components {
             recreate?: boolean;
             /** @description Skip installing requirements. */
             skip_requirements?: boolean;
+        };
+        /** @description A copy of a module that another folder wins over. */
+        ShadowedCopy: {
+            /** @description The copy's folder. */
+            path: string;
+            /** @description Where it comes from. */
+            source: components["schemas"]["ModuleSource"];
         };
         /** @description Something found but not installed. */
         Skipped: {
@@ -5975,6 +6217,110 @@ export interface operations {
                 };
             };
             /** @description No such project or message */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_module_index: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Search text: modules whose technical name, display name or summary
+                 *     contain it, case ignored. At most 200 characters.
+                 */
+                q?: string;
+                /** @description Only modules whose loaded copy comes from here. */
+                source?: "custom" | "odoo" | "enterprise";
+                /**
+                 * @description Only this category, case ignored; a parent (`Sales`) also matches
+                 *     its subcategories (`Sales/CRM`). At most 200 characters.
+                 */
+                category?: string;
+                /** @description Only modules in this state in at least one database read. */
+                state?: "installed" | "not_installed" | "needs_update" | "pending" | "problems";
+                /**
+                 * @description Read only this database (one the project's instances use) instead
+                 *     of all of them.
+                 */
+                database?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleIndexList"];
+                };
+            };
+            /** @description Filter too long, or a database the project's instances don't use */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Technical name */
+                module: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModuleDetail"];
+                };
+            };
+            /** @description Not a module name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, or no such module in its addons path */
             404: {
                 headers: {
                     [name: string]: unknown;

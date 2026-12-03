@@ -2913,6 +2913,178 @@
         }
       }
     },
+    "/api/v1/projects/{name}/module-index": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Lists the modules of the project's addons path (custom folders, Odoo\nand Enterprise; the copy Odoo loads), with manifest fields, dependency\nproblems and the state in each database the project's instances use,\nfiltered by text, source, category and state. Works with every instance\nstopped; a database that can't be read is reported in its `error`.",
+        "operationId": "list_module_index",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search text: modules whose technical name, display name or summary\ncontain it, case ignored. At most 200 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Only modules whose loaded copy comes from here.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an addons folder comes from.",
+              "enum": [
+                "custom",
+                "odoo",
+                "enterprise"
+              ]
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "description": "Only this category, case ignored; a parent (`Sales`) also matches\nits subcategories (`Sales/CRM`). At most 200 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only modules in this state in at least one database read.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Which states a module must have (in at least one of the databases read).",
+              "enum": [
+                "installed",
+                "not_installed",
+                "needs_update",
+                "pending",
+                "problems"
+              ]
+            }
+          },
+          {
+            "name": "database",
+            "in": "query",
+            "description": "Read only this database (one the project's instances use) instead\nof all of them.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleIndexList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filter too long, or a database the project's instances don't use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/module-index/{module}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "One module of the project's addons path: its manifest, folder, shadowed\ncopies, dependencies (direct, users, problems, cycle, `depends` tree)\nand its state in each database the project's instances use.",
+        "operationId": "get_module",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "module",
+            "in": "path",
+            "description": "Technical name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModuleDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a module name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or no such module in its addons path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/modules": {
       "get": {
         "tags": [
@@ -4499,6 +4671,22 @@
           }
         }
       },
+      "AutoInstall": {
+        "oneOf": [
+          {
+            "type": "boolean",
+            "description": "`True` / `False`."
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Installed once all of these are installed."
+          }
+        ],
+        "description": "`auto_install`: a flag, or (Odoo 16+) the dependencies whose\ninstallation installs the module."
+      },
       "AutofixMode": {
         "type": "string",
         "description": "What happens on `ModuleNotFoundError`.",
@@ -5504,6 +5692,72 @@
           }
         }
       },
+      "DependencyNode": {
+        "type": "object",
+        "description": "One node of a `depends` tree.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "cycle": {
+            "type": "boolean",
+            "description": "It is already one of its own ancestors in this tree: a cycle. Its\ndependencies are not repeated."
+          },
+          "depends": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DependencyNode"
+            },
+            "description": "Its own dependencies, in manifest order."
+          },
+          "name": {
+            "type": "string",
+            "description": "Technical name."
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DependencyProblem",
+                "description": "Why it can't be loaded, if it can't."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "repeated": {
+            "type": "boolean",
+            "description": "It was already shown higher up or to the left in this tree; its\ndependencies are not repeated."
+          }
+        }
+      },
+      "DependencyProblem": {
+        "type": "string",
+        "description": "Why a dependency can't be loaded.",
+        "enum": [
+          "missing",
+          "unreadable",
+          "not_installable"
+        ]
+      },
+      "DependencyTree": {
+        "type": "object",
+        "description": "A module's `depends` tree.",
+        "required": [
+          "root",
+          "truncated"
+        ],
+        "properties": {
+          "root": {
+            "$ref": "#/components/schemas/DependencyNode",
+            "description": "The module itself, with its dependencies below it."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More than [`MAX_TREE_NODES`] nodes or deeper than [`MAX_TREE_DEPTH`]:\nsome branches are left out."
+          }
+        }
+      },
       "DumpFormat": {
         "type": "string",
         "description": "What a dump file is.",
@@ -6428,6 +6682,54 @@
               "type": "string"
             },
             "description": "What was not imported, and why."
+          }
+        }
+      },
+      "IndexedModule": {
+        "type": "object",
+        "description": "One module of the index: the copy Odoo loads.",
+        "required": [
+          "technical_name",
+          "path",
+          "source"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the manifest could not be read."
+          },
+          "manifest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManifestInfo",
+                "description": "The manifest, when it could be read."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "The module's folder."
+          },
+          "shadowed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShadowedCopy"
+            },
+            "description": "Later copies of the same name, which Odoo does not load."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ModuleSource",
+            "description": "Where that folder comes from."
+          },
+          "technical_name": {
+            "type": "string",
+            "description": "Technical name (the folder name)."
           }
         }
       },
@@ -8101,6 +8403,62 @@
         ],
         "description": "An event, with the instance it belongs to."
       },
+      "ManifestInfo": {
+        "type": "object",
+        "description": "The manifest fields the index keeps, with Odoo's defaults for missing\nones.",
+        "required": [
+          "name",
+          "version",
+          "summary",
+          "category",
+          "depends",
+          "license",
+          "auto_install",
+          "application",
+          "installable"
+        ],
+        "properties": {
+          "application": {
+            "type": "boolean",
+            "description": "`application` (default `False`)."
+          },
+          "auto_install": {
+            "$ref": "#/components/schemas/AutoInstall",
+            "description": "`auto_install` (default `False`)."
+          },
+          "category": {
+            "type": "string",
+            "description": "`category` (default `Uncategorized`)."
+          },
+          "depends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`depends`, in order."
+          },
+          "installable": {
+            "type": "boolean",
+            "description": "`installable` (default `True`)."
+          },
+          "license": {
+            "type": "string",
+            "description": "`license` (default `LGPL-3`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "`name` (display name; the technical name when missing)."
+          },
+          "summary": {
+            "type": "string",
+            "description": "`summary` (default empty)."
+          },
+          "version": {
+            "type": "string",
+            "description": "`version` as written (default `1.0`)."
+          }
+        }
+      },
       "Mark": {
         "oneOf": [
           {
@@ -8321,6 +8679,162 @@
         },
         "additionalProperties": false
       },
+      "ModuleDatabase": {
+        "type": "object",
+        "description": "A database whose module states were read (or not).",
+        "required": [
+          "name",
+          "instances"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why its states could not be read; it is then left out of every\nmodule's `states`."
+          },
+          "instances": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the project's instances using it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Database name."
+          },
+          "series": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Odoo series of its installed `base`, e.g. `19.0`."
+          }
+        }
+      },
+      "ModuleDbState": {
+        "type": "object",
+        "description": "A module of the index in one database.",
+        "required": [
+          "needs_update"
+        ],
+        "properties": {
+          "installed_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version last installed or updated."
+          },
+          "needs_update": {
+            "type": "boolean",
+            "description": "Installed, and the manifest's version is newer than the installed\none: `-u` would run its migrations."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModuleState",
+                "description": "Its state; `None` when the database doesn't know the module yet\n(added since Odoo last updated its apps list)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ModuleDependencies": {
+        "type": "object",
+        "description": "What the module browser shows about one module's dependencies.",
+        "required": [
+          "depends",
+          "used_by",
+          "used_by_all",
+          "problems",
+          "in_cycle"
+        ],
+        "properties": {
+          "depends": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Direct dependencies, in manifest order (`base` when it lists none)."
+          },
+          "in_cycle": {
+            "type": "boolean",
+            "description": "It is part of a dependency cycle."
+          },
+          "problems": {
+            "type": "object",
+            "description": "Dependencies, direct or not, that can't be loaded, sorted by name.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DependencyProblem"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "used_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Modules that list it directly, sorted by name."
+          },
+          "used_by_all": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every module that needs it, directly or through others, sorted."
+          }
+        }
+      },
+      "ModuleDetail": {
+        "type": "object",
+        "description": "Everything the module browser shows about one module.",
+        "required": [
+          "module",
+          "dependencies",
+          "tree",
+          "databases",
+          "states"
+        ],
+        "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleDatabase"
+            },
+            "description": "The databases read, by name."
+          },
+          "dependencies": {
+            "$ref": "#/components/schemas/ModuleDependencies",
+            "description": "Direct dependencies, users, dependencies that can't be loaded and\nwhether it is in a cycle."
+          },
+          "module": {
+            "$ref": "#/components/schemas/IndexedModule",
+            "description": "The module: folder, source, manifest (or why it can't be read) and\nthe shadowed copies Odoo doesn't load."
+          },
+          "states": {
+            "type": "object",
+            "description": "Its state in each database read, by database name.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModuleDbState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "tree": {
+            "$ref": "#/components/schemas/DependencyTree",
+            "description": "Its `depends` tree."
+          }
+        }
+      },
       "ModuleEntry": {
         "type": "object",
         "description": "One module the project can load.",
@@ -8339,6 +8853,55 @@
           }
         }
       },
+      "ModuleIndexList": {
+        "type": "object",
+        "description": "The module browser's list.",
+        "required": [
+          "modules",
+          "total",
+          "categories",
+          "databases",
+          "cycles"
+        ],
+        "properties": {
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every category in the index, sorted (for the category filter)."
+          },
+          "cycles": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "description": "Dependency cycles among the project's modules, each sorted."
+          },
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleDatabase"
+            },
+            "description": "The databases read, by name."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleSummary"
+            },
+            "description": "The modules passing the filters, by technical name."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Modules in the index, before filtering.",
+            "minimum": 0
+          }
+        }
+      },
       "ModuleList": {
         "type": "object",
         "description": "The modules a project can load, for choosing which to update.",
@@ -8352,6 +8915,110 @@
               "$ref": "#/components/schemas/ModuleEntry"
             },
             "description": "The project's own modules first, then Odoo's and Enterprise's; each\ngroup sorted by name."
+          }
+        }
+      },
+      "ModuleSource": {
+        "type": "string",
+        "description": "Where an addons folder comes from.",
+        "enum": [
+          "custom",
+          "odoo",
+          "enterprise"
+        ]
+      },
+      "ModuleState": {
+        "type": "string",
+        "description": "A module's `state` in `ir_module_module`.",
+        "enum": [
+          "installed",
+          "uninstalled",
+          "to_install",
+          "to_upgrade",
+          "to_remove",
+          "uninstallable",
+          "other"
+        ]
+      },
+      "ModuleSummary": {
+        "type": "object",
+        "description": "One row of the module list.",
+        "required": [
+          "technical_name",
+          "name",
+          "version",
+          "summary",
+          "category",
+          "source",
+          "application",
+          "installable",
+          "shadowed",
+          "problems",
+          "in_cycle",
+          "states"
+        ],
+        "properties": {
+          "application": {
+            "type": "boolean",
+            "description": "An application (shown in Odoo's Apps by default)."
+          },
+          "category": {
+            "type": "string",
+            "description": "Category (`Uncategorized` when it can't be read)."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the manifest can't be read."
+          },
+          "in_cycle": {
+            "type": "boolean",
+            "description": "Part of a dependency cycle."
+          },
+          "installable": {
+            "type": "boolean",
+            "description": "The manifest allows installing it."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name (the technical name when the manifest can't be read)."
+          },
+          "problems": {
+            "type": "boolean",
+            "description": "A dependency, direct or not, can't be loaded."
+          },
+          "shadowed": {
+            "type": "integer",
+            "description": "Later copies of the same name that Odoo does not load.",
+            "minimum": 0
+          },
+          "source": {
+            "$ref": "#/components/schemas/ModuleSource",
+            "description": "Where the copy Odoo loads comes from."
+          },
+          "states": {
+            "type": "object",
+            "description": "Its state in each database read, by database name.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ModuleDbState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "summary": {
+            "type": "string",
+            "description": "One-line summary."
+          },
+          "technical_name": {
+            "type": "string",
+            "description": "Technical name (the folder name)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Manifest version as written (empty when it can't be read)."
           }
         }
       },
@@ -10662,6 +11329,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "ShadowedCopy": {
+        "type": "object",
+        "description": "A copy of a module that another folder wins over.",
+        "required": [
+          "path",
+          "source"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The copy's folder."
+          },
+          "source": {
+            "$ref": "#/components/schemas/ModuleSource",
+            "description": "Where it comes from."
+          }
+        }
       },
       "Skipped": {
         "type": "object",
