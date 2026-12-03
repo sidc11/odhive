@@ -6,6 +6,7 @@ mod bundle;
 mod db;
 pub mod logs;
 mod mail;
+mod modules;
 pub mod project;
 mod remote;
 pub mod run;
@@ -62,6 +63,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Db(cmd) => db::run(&client, cmd).await,
             Command::DebugBundle(args) => bundle::save(&client, &args).await,
             Command::Mail(cmd) => mail::run(&client, cmd).await,
+            Command::Modules(cmd) => modules::run(&client, cmd).await,
             Command::Update(args) => remote::update(&client, &args).await,
             _ => unreachable!("needs_service lists these"),
         };
@@ -97,18 +99,27 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         Command::Serve(_) | Command::Quit | Command::Service(_) | Command::Token(_) => {
             unreachable!("handled by the service module")
         }
-        Command::Db(_) | Command::DebugBundle(_) | Command::Mail(_) | Command::Update(_) => {
+        Command::Db(_)
+        | Command::DebugBundle(_)
+        | Command::Mail(_)
+        | Command::Modules(_)
+        | Command::Update(_) => {
             unreachable!("run through the service")
         }
     }
 }
 
 /// Commands only the service does: they need its job runner, its running
-/// instances, its log buffers or its mail catchers.
+/// instances, its log buffers, its mail catchers or its module index and
+/// database reads.
 fn needs_service(command: &Command) -> bool {
     matches!(
         command,
-        Command::Db(_) | Command::DebugBundle(_) | Command::Mail(_) | Command::Update(_)
+        Command::Db(_)
+            | Command::DebugBundle(_)
+            | Command::Mail(_)
+            | Command::Modules(_)
+            | Command::Update(_)
     )
 }
 
@@ -126,6 +137,13 @@ pub fn say(line: impl std::fmt::Display) {
 
 /// Prints a table with left-aligned columns.
 pub fn table(header: &[&str], rows: &[Vec<String>]) {
+    for line in table_lines(header, rows) {
+        say(line);
+    }
+}
+
+/// The lines of a table with left-aligned columns.
+pub fn table_lines(header: &[&str], rows: &[Vec<String>]) -> Vec<String> {
     let mut widths: Vec<usize> = header.iter().map(|h| h.chars().count()).collect();
     for row in rows {
         for (w, cell) in widths.iter_mut().zip(row) {
@@ -143,8 +161,9 @@ pub fn table(header: &[&str], rows: &[Vec<String>]) {
         }
         s.trim_end().to_owned()
     };
-    say(line(header.to_vec()));
+    let mut out = vec![line(header.to_vec())];
     for row in rows {
-        say(line(row.iter().map(String::as_str).collect()));
+        out.push(line(row.iter().map(String::as_str).collect()));
     }
+    out
 }

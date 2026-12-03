@@ -173,6 +173,9 @@ odhive db snapshot create shop shop_main      # also: list, restore, delete
 odhive debug-bundle shop                      # zip with secrets masked
 odhive mail list shop -s reset                # mail the catcher caught
 odhive mail show shop                         # newest; or an id, --html, --raw
+odhive modules list shop                      # custom modules, state per database
+odhive modules list shop --all -s sale        # also Odoo and Enterprise; --state, -c
+odhive modules show shop my_module            # manifest, states, dependency tree
 odhive mail clear shop                        # asks, or --yes
 ```
 

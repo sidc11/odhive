@@ -66,7 +66,7 @@ pub struct ModuleDatabase {
 }
 
 /// The module browser's list.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ModuleIndexList {
     /// The modules passing the filters, by technical name.
     pub modules: Vec<ModuleSummary>,
@@ -81,7 +81,7 @@ pub struct ModuleIndexList {
 }
 
 /// Everything the module browser shows about one module.
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ModuleDetail {
     /// The module: folder, source, manifest (or why it can't be read) and
     /// the shadowed copies Odoo doesn't load.

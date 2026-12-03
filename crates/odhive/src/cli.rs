@@ -53,6 +53,10 @@ pub enum Command {
     /// Read and clear the mail a project's mail catcher caught.
     #[command(subcommand)]
     Mail(MailCommand),
+    /// List a project's modules and show one, with its state in each
+    /// database and its dependencies.
+    #[command(subcommand)]
+    Modules(ModulesCommand),
     /// Save a project's debug bundle (settings, logs, environment; secrets
     /// masked) as a zip.
     DebugBundle(DebugBundleArgs),
@@ -457,4 +461,74 @@ pub struct MailClearArgs {
     /// Clear without asking.
     #[arg(short, long)]
     pub yes: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ModulesCommand {
+    /// List a project's modules with their state in each database its
+    /// instances use (custom modules unless `--source` says otherwise).
+    List(ModulesListArgs),
+    /// Show one module: manifest, folder, state per database and its
+    /// dependencies.
+    Show(ModulesShowArgs),
+}
+
+/// Where the modules `odhive modules list` shows come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ModuleSourceArg {
+    /// The project's own module folders.
+    Custom,
+    /// The Odoo (Community) source tree.
+    Odoo,
+    /// The Enterprise tree.
+    Enterprise,
+    /// Every folder of the addons path.
+    All,
+}
+
+/// Which states `odhive modules list` keeps (in at least one database).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum ModuleStateArg {
+    /// Installed (also when marked to update or remove).
+    Installed,
+    /// Not installed, or not known to the database yet.
+    NotInstalled,
+    /// Installed, and the manifest's version is newer.
+    NeedsUpdate,
+    /// Marked to install, update or remove at the next update.
+    Pending,
+    /// Manifest unreadable, a dependency that can't be loaded, or a cycle.
+    Problems,
+}
+
+#[derive(Debug, Args)]
+pub struct ModulesListArgs {
+    /// Project name.
+    pub project: String,
+    /// Only modules whose technical name, name or summary contain this text.
+    #[arg(short, long, value_name = "TEXT")]
+    pub search: Option<String>,
+    /// Where the modules come from.
+    #[arg(long, value_enum, default_value_t = ModuleSourceArg::Custom)]
+    pub source: ModuleSourceArg,
+    /// Shorthand for `--source all`.
+    #[arg(short, long, conflicts_with = "source")]
+    pub all: bool,
+    /// Only this category; a parent (`Sales`) also takes its subcategories.
+    #[arg(short, long, value_name = "CATEGORY")]
+    pub category: Option<String>,
+    /// Only modules in this state in at least one database.
+    #[arg(long, value_enum)]
+    pub state: Option<ModuleStateArg>,
+    /// Read only this database (one the project's instances use).
+    #[arg(short, long, value_name = "NAME")]
+    pub database: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ModulesShowArgs {
+    /// Project name.
+    pub project: String,
+    /// Technical name of the module (its folder name).
+    pub module: String,
 }
