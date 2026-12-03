@@ -109,6 +109,8 @@ export class ProjectWizard {
   instanceId = $state('main')
   db = $state('')
   httpPort = $state('')
+  /** Keep the project's mail in OdHive's mail catcher instead of sending it. */
+  catchMail = $state(true)
 
   sources = $state<Loadable<SourceEntry[]>>({ status: 'idle' })
   pythons = $state<Loadable<PythonList>>({ status: 'idle' })
@@ -356,6 +358,7 @@ export class ProjectWizard {
         db: this.db === '' ? null : this.db,
         http_port: this.httpPort === '' ? null : Number(this.httpPort),
       },
+      catch_mail: this.catchMail,
     }
   }
 

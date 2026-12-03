@@ -46,6 +46,10 @@ pub struct CreateProject {
     /// database `<project>_main`.
     #[serde(default)]
     pub instance: Option<NewInstance>,
+    /// Send the project's mail to OdHive's mail catcher (`[mail] catch`);
+    /// omitted = off. The web wizard turns it on.
+    #[serde(default)]
+    pub catch_mail: bool,
 }
 
 /// Settings of a project's first instance.
@@ -280,6 +284,7 @@ pub(super) async fn create(
                 addons_paths,
                 python,
                 instance: req.instance.clone().unwrap_or_default().into_instance(),
+                catch_mail: req.catch_mail,
             };
             let project = setup::create_project(cfg, &ws, &new)?;
             Ok((cfg.clone(), project))

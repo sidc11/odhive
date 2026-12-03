@@ -1,7 +1,7 @@
 <script lang="ts">
   import Skeleton from './Skeleton.svelte'
   import { worstStatus } from '../environment.svelte'
-  import { environment, projects } from '../stores'
+  import { environment, mailAlerts, projects } from '../stores'
   import { routeHref, router } from '../router.svelte'
   import { instanceState, upCount } from '../status'
   import StatusDot from './StatusDot.svelte'
@@ -96,6 +96,13 @@
                 onclick={follow}
               >
                 <span class="min-w-0 flex-1 truncate" title={project.name}>{project.name}</span>
+                {#if mailAlerts.count(project.name) > 0}
+                  <span
+                    class="rounded-full border border-line px-1.5 text-xs font-medium text-fg tabular-nums"
+                    title="{mailAlerts.count(project.name)} new mail"
+                    >{mailAlerts.count(project.name)}<span class="sr-only"> new mail</span></span
+                  >
+                {/if}
                 {#if project.instances.length > 0}
                   <span class="text-xs text-fg-muted tabular-nums" title="{up} of {project.instances.length} running">
                     {up}/{project.instances.length}

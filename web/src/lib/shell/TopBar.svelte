@@ -42,6 +42,11 @@
           { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
           { label: 'Databases' },
         ]
+      case 'mail':
+        return [
+          { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
+          { label: 'Mail' },
+        ]
       case 'logs':
         return [{ label: 'Logs' }]
       case 'help':

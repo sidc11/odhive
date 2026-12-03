@@ -2,8 +2,10 @@
 //! mail catcher).
 //!
 //! The inbox stays readable while the catcher is off. Nothing here renders
-//! a message: the HTML body is handed out as text, the raw message and the
-//! attachments only as downloads (`application/octet-stream` /
+//! a message in OdHive's pages: the HTML body is handed out as text, or as
+//! its own sandboxed document (`…/html`, see
+//! [`crate::security::MAIL_HTML_POLICY`]) for an `<iframe sandbox>`; the
+//! raw message and the attachments only as downloads (`application/octet-stream` /
 //! `message/rfc822` with `Content-Disposition: attachment`). Message ids
 //! from the URL must have the exact form the store writes
 //! (`<unix-ms>-<seq>`), so they can never name anything but a message file.
@@ -17,6 +19,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use odhive_core::mail::MailSettings;
 use odhive_core::mail::catcher::MailEvent;
 use odhive_core::mail::parse::{self, Mailbox, ParsedMail};
 use odhive_core::mail::store::{self, EmlStore, StoredMail};
@@ -24,7 +27,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::error::{ApiError, ApiResult, ErrorBody};
-use super::{Params, QueryArgs};
+use super::{Body, Params, QueryArgs};
+use crate::security::SandboxedDocument;
 use crate::service::Service;
 
 /// Messages per page by default.
@@ -214,6 +218,108 @@ pub(super) async fn get(
         size: entry.size,
         mail,
     }))
+}
+
+/// The HTML body of a caught message as its own document, for an
+/// `<iframe sandbox>` in OdHive's pages: `Content-Security-Policy:
+/// sandbox; default-src 'none'; img-src data:; …` (no scripts, forms,
+/// refreshes or remote content; inline styles only), framed by OdHive's own
+/// pages only, never cached.
+#[utoipa::path(operation_id = "get_project_mail_html", get, path = "/projects/{name}/mail/{id}/html", tag = "mail",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Message id"),
+    ),
+    responses(
+        (status = OK, description = "The HTML body", content_type = "text/html", body = String),
+        (status = BAD_REQUEST, description = "Not a message id", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project or message, or the message has no HTML body", body = ErrorBody),
+    ))]
+pub(super) async fn html(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+) -> ApiResult<Response> {
+    check_id(&id)?;
+    let store = inbox(&svc, &name).await?;
+    let bytes = raw(store, id.clone()).await?;
+    let body = blocking(move || parse::parse(&bytes).html)
+        .await?
+        .ok_or_else(|| {
+            ApiError::not_found(
+                "mail_html_not_found",
+                format!("message {id} has no HTML body"),
+            )
+        })?;
+    let mut resp = (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response();
+    resp.extensions_mut().insert(SandboxedDocument);
+    Ok(resp)
+}
+
+/// The project's mail catcher settings (`[mail]` in its `odhive.toml`).
+#[utoipa::path(operation_id = "get_mail_settings", get, path = "/projects/{name}/mail-settings", tag = "mail",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success", body = MailSettings),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+    ))]
+pub(super) async fn get_settings(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<MailSettings>> {
+    let (_, project) = svc.project(&name)?;
+    Ok(Json(project.config.mail))
+}
+
+/// Saves the project's mail catcher settings as `[mail]` in its
+/// `odhive.toml` and starts, restarts or stops its catcher to match. When
+/// the catcher cannot listen (a pinned port is taken) nothing is saved
+/// (`409 mail_catcher_unavailable`). Running instances keep sending where
+/// they did until their next start, which writes the new `odoo.conf`.
+#[utoipa::path(operation_id = "put_mail_settings", put, path = "/projects/{name}/mail-settings", tag = "mail",
+    request_body = MailSettings,
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Saved", body = MailSettings),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+        (status = CONFLICT, description = "A setup of the project runs, the port is pinned elsewhere, or the catcher cannot listen", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "A value is out of range", body = ErrorBody),
+    ))]
+pub(super) async fn put_settings(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+    Body(req): Body<MailSettings>,
+) -> ApiResult<Json<MailSettings>> {
+    req.validate()
+        .map_err(|e| ApiError::invalid("invalid_mail_settings", e))?;
+    let (cfg, _) = svc.project(&name)?;
+    super::projects::ensure_ports_free(&cfg, &name, "mail", [req.port])?;
+    let old = svc
+        .edit_project(&name, move |c| Ok(std::mem::replace(&mut c.mail, req)))
+        .await?;
+    let (_, project) = svc.project(&name)?;
+    if let Err(e) = svc.mail_port(&project).await {
+        // Back to what worked: the catcher as it was.
+        svc.edit_project(&name, move |c| {
+            c.mail = old;
+            Ok(())
+        })
+        .await?;
+        if let Ok((_, project)) = svc.project(&name)
+            && let Err(e) = svc.mail_port(&project).await
+        {
+            tracing::warn!(project = %name, "{}", e.message);
+        }
+        return Err(e);
+    }
+    Ok(Json(req))
 }
 
 /// Downloads a caught message as it was stored (`.eml`, the envelope kept

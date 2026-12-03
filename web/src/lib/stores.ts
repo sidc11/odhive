@@ -6,11 +6,12 @@ import { EnvironmentStore } from './environment.svelte'
 import { FixRunner } from './errors/fixes.svelte'
 import { JobsStore } from './jobs.svelte'
 import { LiveConnection } from './live.svelte'
+import { MailAlerts } from './mail/mail.svelte'
 import { StreamPool } from './logs/pool'
 import { Notifier } from './notices'
 import { PaletteStore } from './palette/palette.svelte'
 import { ProjectsStore } from './projects.svelte'
-import { router } from './router.svelte'
+import { routeHref, router } from './router.svelte'
 import { SettingsDrawerStore } from './settings/settings.svelte'
 import { ShortcutsStore } from './shortcuts/shortcuts.svelte'
 import { ToastStore } from './toasts.svelte'
@@ -38,6 +39,8 @@ export const environment = new EnvironmentStore(api)
 export const palette = new PaletteStore()
 export const updateDialog = new UpdateDialogStore()
 export const shortcuts = new ShortcutsStore()
+/** New-mail counts and notifications of every project's mail catcher. */
+export const mailAlerts = new MailAlerts({ open: (project) => router.navigate(routeHref({ name: 'mail', project })) })
 
 /** Wait after a stale event before asking for a snapshot (events come in bursts). */
 export const RESYNC_DELAY_MS = 200
@@ -47,6 +50,7 @@ export interface Stores {
   projects: ProjectsStore
   jobs: JobsStore
   notifier: Pick<Notifier, 'handle'>
+  mail: Pick<MailAlerts, 'apply'>
 }
 
 /**
@@ -54,13 +58,14 @@ export interface Stores {
  * Returns the function that disconnects.
  */
 export function connectStores(stores: Stores = defaultStores()): () => void {
-  const { connection, projects, jobs, notifier } = stores
+  const { connection, projects, jobs, notifier, mail } = stores
   let opened = false
   let resync: ReturnType<typeof setTimeout> | null = null
 
   const offOpen = connection.onopen(() => {
     connection.send({ op: 'subscribe_events' })
     connection.send({ op: 'subscribe_jobs' })
+    connection.send({ op: 'subscribe_mail' })
     // Anything may have changed while disconnected (projects added, …).
     if (opened) void projects.load()
     opened = true
@@ -69,6 +74,7 @@ export function connectStores(stores: Stores = defaultStores()): () => void {
     projects.apply(message)
     jobs.apply(message)
     notifier.handle(message)
+    mail.apply(message)
   })
   // Subscribing again answers with a fresh snapshot.
   projects.onstale = () => {
@@ -96,5 +102,7 @@ export function connectStores(stores: Stores = defaultStores()): () => void {
 }
 
 function defaultStores(): Stores {
-  return { connection, projects, jobs, notifier: new Notifier(toasts, api, (href) => router.navigate(href)) }
+  return { connection, projects, jobs, notifier: new Notifier(toasts, api, (href) => router.navigate(href)),
+    mail: mailAlerts,
+  }
 }

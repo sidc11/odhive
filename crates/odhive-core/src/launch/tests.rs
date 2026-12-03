@@ -58,6 +58,7 @@ fn fixture() -> Fixture {
         addons_paths: vec![extra],
         python: None,
         instance: crate::project::Instance::new(crate::project::DEFAULT_INSTANCE),
+        catch_mail: false,
     };
     let project = create_project(&mut cfg, &ws, &new).expect("create");
     let paths = AppPaths {

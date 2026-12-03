@@ -34,6 +34,7 @@ pub async fn add(ctx: &mut Ctx, args: ProjectAddArgs) -> anyhow::Result<ExitCode
         addons_paths: args.addons,
         python: python.clone(),
         instance: Instance::new(DEFAULT_INSTANCE),
+        catch_mail: false,
     };
     let mut project = setup::create_project(&mut ctx.cfg, &ctx.ws, &new)?;
     ctx.save()?;

@@ -368,3 +368,133 @@ async fn new_mail_deletes_and_clears_reach_mail_subscribers() {
         json!([{ "kind": "cleared", "project": "shop" }])
     );
 }
+
+#[tokio::test]
+async fn mail_settings_switch_the_catcher_and_html_bodies_come_sandboxed() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+
+    let (status, body) = api.get("/api/v1/projects/shop/mail-settings").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["catch"], false);
+    let mut settings = body.clone();
+
+    // On: the catcher listens at once.
+    settings["catch"] = json!(true);
+    let (status, body) = api
+        .put("/api/v1/projects/shop/mail-settings", settings.clone())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, settings);
+    let dir = env.project_dir("shop");
+    assert!(
+        odhive_core::project::ProjectConfig::load(&dir)
+            .expect("load")
+            .mail
+            .catch
+    );
+    let list = wait_for(&api, 0).await;
+    assert_eq!(list["catching"], true);
+    let port = u16::try_from(list["port"].as_u64().expect("port")).expect("u16");
+
+    // Out of range or unknown: refused, nothing saved.
+    for bad in [
+        json!({ "catch": true, "keep": 0 }),
+        json!({ "catch": true, "max_total_mb": 1, "max_message_mb": 10 }),
+        json!({ "catch": true, "port": 25 }),
+        json!({ "relay": true }),
+    ] {
+        let (status, body) = api.put("/api/v1/projects/shop/mail-settings", bad).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+
+    // A pinned port someone else holds: refused, the old catcher stays.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let taken_port = taken.local_addr().expect("addr").port();
+    let mut pinned = settings.clone();
+    pinned["port"] = json!(taken_port);
+    let (status, body) = api.put("/api/v1/projects/shop/mail-settings", pinned).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "mail_catcher_unavailable");
+    let (_, body) = api.get("/api/v1/projects/shop/mail-settings").await;
+    assert_eq!(body, settings);
+    assert_eq!(wait_for(&api, 0).await["port"], port);
+    drop(taken);
+
+    send_mail(port, &["admin@shop.test"], WITH_ATTACHMENT).await;
+    send_mail(
+        port,
+        &["admin@shop.test"],
+        &plain("Plain", "admin@shop.test"),
+    )
+    .await;
+    let list = wait_for(&api, 2).await;
+    let plain_id = list["mails"][0]["id"].as_str().expect("id").to_owned();
+    let html_id = list["mails"][1]["id"].as_str().expect("id").to_owned();
+
+    // The HTML body: its own document, sandboxed, frameable by OdHive only.
+    let (status, headers, html) =
+        bytes(&api, &format!("/api/v1/projects/shop/mail/{html_id}/html")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    assert_eq!(
+        headers[header::CONTENT_SECURITY_POLICY],
+        odhive_server::security::MAIL_HTML_POLICY
+    );
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(
+        csp.starts_with("sandbox; default-src 'none'; img-src data:;"),
+        "{csp}"
+    );
+    assert!(!csp.contains("script-src"), "{csp}");
+    assert!(!csp.contains("allow-"), "{csp}");
+    assert_eq!(headers[header::X_FRAME_OPTIONS], "SAMEORIGIN");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    let html = String::from_utf8(html).expect("utf8");
+    assert!(html.contains("<b>invoice</b>"), "{html}");
+
+    // Every other route keeps the app's policy.
+    let (_, headers, _) = bytes(&api, &format!("/api/v1/projects/shop/mail/{html_id}/raw")).await;
+    assert_eq!(
+        headers[header::CONTENT_SECURITY_POLICY],
+        odhive_server::security::CONTENT_SECURITY_POLICY
+    );
+    assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
+
+    // No HTML body, bad or unknown ids.
+    let (status, body) = api
+        .get(&format!("/api/v1/projects/shop/mail/{plain_id}/html"))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "mail_html_not_found");
+    let (status, body) = api.get("/api/v1/projects/shop/mail/..%2Fx/html").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = api.get("/api/v1/projects/shop/mail/1-1/html").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "mail_not_found");
+
+    // Off: the listener goes, the inbox stays.
+    settings["catch"] = json!(false);
+    let (status, body) = api
+        .put("/api/v1/projects/shop/mail-settings", settings)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let list = wait_for(&api, 2).await;
+    assert_eq!(list["catching"], false);
+    assert!(list.get("port").is_none(), "{list}");
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+
+    // New projects: off unless asked for (the web wizard asks).
+    let (status, body) = api
+        .post(
+            "/api/v1/projects",
+            Some(json!({ "name": "web", "community": source, "catch_mail": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (_, body) = api.get("/api/v1/projects/web/mail-settings").await;
+    assert_eq!(body["catch"], true);
+}

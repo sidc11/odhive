@@ -335,6 +335,8 @@
             <dd>{wizard.httpPort === '' ? '8069, or the next free one' : wizard.httpPort}</dd>
             <dt class="text-fg-muted">Database</dt>
             <dd class="break-all">{wizard.db === '' ? wizard.defaultDb : wizard.db}</dd>
+            <dt class="text-fg-muted">Mail</dt>
+            <dd>{wizard.catchMail ? 'Kept in OdHive’s inbox, never sent' : 'Sent with Odoo’s own settings'}</dd>
           </dl>
 
           <AdvancedToggle section="wizard" {advanced} label="Change these defaults" controls="wiz-advanced" />
@@ -416,6 +418,10 @@
                   Install the Python packages Odoo and the modules need
                 </label>
               </fieldset>
+              <label class="flex items-center gap-2 text-sm">
+                <input type="checkbox" class="accent-accent" bind:checked={wizard.catchMail} />
+                Catch the project's mail: Odoo's mail goes to OdHive's inbox, never out
+              </label>
               <div class="grid max-w-xl gap-4 sm:grid-cols-2">
                 <div class="flex flex-col gap-1.5">
                   <label for="wiz-instance" class="text-sm font-medium" title="Instance id">Name of this Odoo server</label>

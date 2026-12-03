@@ -253,6 +253,7 @@ describe('ProjectWizard', () => {
       addons_paths: ['/home/dev/addons'],
       python: '/usr/bin/python3.12',
       instance: { id: 'main', db: 'shop_db', http_port: 8070 },
+      catch_mail: true,
     })
     expect(calls.find((c) => c.path === '/projects/shop/setup')?.body).toEqual({ skip_requirements: true })
     // The sidebar learns about the project.

@@ -17,6 +17,7 @@
   import { helpTopic } from './lib/help/topics'
   import InstancePage from './pages/InstancePage.svelte'
   import LogsPage from './pages/LogsPage.svelte'
+  import MailPage from './pages/MailPage.svelte'
   import NewProject from './pages/NewProject.svelte'
   import NotFound from './pages/NotFound.svelte'
   import ProjectPage from './pages/ProjectPage.svelte'
@@ -39,6 +40,8 @@
         return `${route.project} options · OdHive`
       case 'databases':
         return `${route.project} databases · OdHive`
+      case 'mail':
+        return `${route.project} mail · OdHive`
       case 'logs':
         return 'Logs · OdHive'
       case 'help':
@@ -75,6 +78,10 @@
   {:else if route.name === 'databases'}
     {#key route.project}
       <DatabasesPage project={route.project} />
+    {/key}
+  {:else if route.name === 'mail'}
+    {#key route.project}
+      <MailPage project={route.project} />
     {/key}
   {:else if route.name === 'logs'}
     <LogsPage panes={route.panes} />

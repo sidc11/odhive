@@ -220,7 +220,7 @@ describe('App shell', () => {
     await nav.findByRole('link', { name: 'Stopped test' })
     expect(socket().url).toBe(`ws://${window.location.host}/api/v1/ws`)
     socket().open()
-    expect(socket().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }])
+    expect(socket().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }, { op: 'subscribe_mail' }])
 
     socket().receive({
       type: 'events',

@@ -16,6 +16,22 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'
 style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; \
 object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+/// Content Security Policy of a caught mail's HTML body
+/// (`/projects/{name}/mail/{id}/html`), the one document OdHive lets its
+/// own pages frame. `sandbox` without any `allow-*` gives it an opaque
+/// origin and turns off scripts, forms, popups, plugins, top navigation
+/// and `<meta http-equiv="refresh">`; `default-src 'none'` blocks every
+/// fetch (remote images, fonts, CSS, frames, …) except `data:` images.
+/// Inline styles stay on so the mail looks as sent: with no fetch allowed
+/// CSS cannot load or send anything.
+pub const MAIL_HTML_POLICY: &str = "sandbox; default-src 'none'; img-src data:; \
+style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
+/// Response extension: the response is a sandboxed mail document
+/// ([`MAIL_HTML_POLICY`]) that OdHive's own pages may frame.
+#[derive(Debug, Clone, Copy)]
+pub struct SandboxedDocument;
+
 /// Accepts only loopback host names on the port OdHive is serving.
 #[derive(Debug, Clone, Copy)]
 pub struct HostGuard {
@@ -265,7 +281,16 @@ pub async fn limit_requests(
 /// Adds the security headers to every response.
 pub async fn security_headers(req: Request, next: Next) -> Response {
     let mut resp = next.run(req).await;
-    apply_security_headers(resp.headers_mut());
+    let sandboxed = resp.extensions().get::<SandboxedDocument>().is_some();
+    let headers = resp.headers_mut();
+    apply_security_headers(headers);
+    if sandboxed {
+        headers.insert(
+            "content-security-policy",
+            HeaderValue::from_static(MAIL_HTML_POLICY),
+        );
+        headers.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
+    }
     resp
 }
 
