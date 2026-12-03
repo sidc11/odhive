@@ -132,6 +132,24 @@ pub struct Manifest {
 /// # Errors
 /// I/O, size, syntax or shape errors.
 pub fn read_manifest(path: &Path) -> Result<Manifest, ManifestError> {
+    let text = read_text(path)?;
+    let value = parse_literal(&text).map_err(|e| ManifestError::Syntax {
+        path: path.to_path_buf(),
+        line: e.line,
+        col: e.col,
+        message: e.message,
+    })?;
+    manifest_from_value(&value).map_err(|message| ManifestError::Shape {
+        path: path.to_path_buf(),
+        message,
+    })
+}
+
+/// The text of the manifest at `path`, at most [`MAX_MANIFEST_BYTES`].
+///
+/// # Errors
+/// I/O, size, or not UTF-8 (as a syntax error at 1:1).
+pub fn read_text(path: &Path) -> Result<String, ManifestError> {
     let io_err = |source| ManifestError::Io {
         path: path.to_path_buf(),
         source,
@@ -144,21 +162,11 @@ pub fn read_manifest(path: &Path) -> Result<Manifest, ManifestError> {
     if bytes.len() as u64 > MAX_MANIFEST_BYTES {
         return Err(ManifestError::TooLarge(path.to_path_buf()));
     }
-    let text = String::from_utf8(bytes).map_err(|_| ManifestError::Syntax {
+    String::from_utf8(bytes).map_err(|_| ManifestError::Syntax {
         path: path.to_path_buf(),
         line: 1,
         col: 1,
         message: "not valid UTF-8".into(),
-    })?;
-    let value = parse_literal(&text).map_err(|e| ManifestError::Syntax {
-        path: path.to_path_buf(),
-        line: e.line,
-        col: e.col,
-        message: e.message,
-    })?;
-    manifest_from_value(&value).map_err(|message| ManifestError::Shape {
-        path: path.to_path_buf(),
-        message,
     })
 }
 

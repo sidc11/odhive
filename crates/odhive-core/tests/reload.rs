@@ -14,6 +14,7 @@ use odhive_core::logs::store::Mark;
 use odhive_core::manager::{
     InstanceEvent, InstancePlan, Manager, ManagerEvent, ManagerOptions, Notice, Reload,
 };
+use odhive_core::modules::index::{AddonsFolder, ModuleSource};
 use odhive_core::ports::{AllocOptions, PortOwner};
 use odhive_core::project::{ProjectConfig, ReloadMode};
 use odhive_core::python::find_executable;
@@ -427,6 +428,12 @@ async fn a_new_module_is_reported_and_stop_ends_watching() {
     let m = Manager::new(options(31_500));
     let mut rx = m.subscribe();
     start_watched(&m, &mut rx, plan(dir.path(), ReloadMode::Auto, &[])).await;
+    let folders = [AddonsFolder {
+        path: dir.path().join("addons"),
+        source: ModuleSource::Custom,
+    }];
+    assert!(!m.module_index().scan(&folders).is_empty());
+    assert!(m.module_index().holds(&folders[0].path));
 
     let new = dir.path().join("addons/m9");
     fs::create_dir_all(&new).expect("mkdir");
@@ -438,6 +445,14 @@ async fn a_new_module_is_reported_and_stop_ends_watching() {
     })
     .await;
     assert_eq!(spawns(&events), 0);
+    // The index forgot the folder, so its next scan reads it again.
+    assert!(!m.module_index().holds(&folders[0].path));
+    assert!(
+        m.module_index()
+            .scan(&folders)
+            .iter()
+            .any(|m| m.technical_name == "m9")
+    );
     tokio::time::sleep(Duration::from_millis(500)).await;
     let late = rx.drain();
     assert_eq!(

@@ -151,6 +151,13 @@ async fn run(inner: Weak<Inner>, owner: PortOwner, me: Weak<ReloadState>, config
         let Some(state) = me.upgrade() else {
             return;
         };
+        if touches_manifests(&batch)
+            && let Some(inner) = inner.upgrade()
+        {
+            for root in &roots {
+                inner.modules.forget_under(root);
+            }
+        }
         for module in &batch.new_modules {
             notify(
                 &inner,
@@ -167,6 +174,18 @@ async fn run(inner: Weak<Inner>, owner: PortOwner, me: Weak<ReloadState>, config
     if let Some(state) = me.upgrade() {
         state.lock().watching = false;
     }
+}
+
+/// Whether `batch` may have changed what the module index shows: a manifest
+/// changed, appeared or went away, or events were lost.
+fn touches_manifests(batch: &Batch) -> bool {
+    batch.rescan
+        || !batch.new_modules.is_empty()
+        || !batch.removed_modules.is_empty()
+        || batch
+            .modules
+            .values()
+            .any(|kinds| kinds.contains(&reload::FileKind::Manifest))
 }
 
 /// Carries out `action` on the instance, if it is still the one `state`
@@ -290,6 +309,35 @@ fn shown_path(roots: &[PathBuf], path: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_manifest_changes_touch_the_module_index() {
+        use crate::reload::FileKind;
+        let with = |kind| {
+            let mut b = Batch::default();
+            b.modules.entry("m".into()).or_default().insert(kind);
+            b
+        };
+        assert!(!touches_manifests(&Batch::default()));
+        assert!(!touches_manifests(&with(FileKind::Python)));
+        assert!(touches_manifests(&with(FileKind::Manifest)));
+        for b in [
+            Batch {
+                rescan: true,
+                ..Batch::default()
+            },
+            Batch {
+                new_modules: ["m".into()].into(),
+                ..Batch::default()
+            },
+            Batch {
+                removed_modules: ["m".into()].into(),
+                ..Batch::default()
+            },
+        ] {
+            assert!(touches_manifests(&b), "{b:?}");
+        }
+    }
 
     #[test]
     fn shown_paths_are_relative_to_the_innermost_root() {
