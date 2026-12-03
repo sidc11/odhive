@@ -603,6 +603,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances/{id}/modules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restarts an instance (or starts it, if stopped) with `-i <install>` and
+         *     `-u <update>` for that run only — the module browser's Install and
+         *     Update, for one or several modules at once. Each module must be in the
+         *     project's addons path and loadable with all its dependencies (none
+         *     missing, unreadable, not installable or in a dependency cycle).
+         *     Uninstalling is left to Odoo's own Apps page.
+         */
+        post: operations["apply_module_actions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/restart": {
         parameters: {
             query?: never;
@@ -2714,6 +2738,16 @@ export interface components {
         Marker: components["schemas"]["Mark"] & {
             /** @description When it was written (UTC). */
             at: string;
+        };
+        /** @description Modules to install and to update in one restart. */
+        ModuleActions: {
+            /** @description Technical names to install (`-i`; not `all`). */
+            install?: string[];
+            /**
+             * @description Technical names to update (`-u`); `all` updates every installed
+             *     module.
+             */
+            update?: string[];
         };
         /** @description One module the project can load. */
         ModuleEntry: {
@@ -5207,6 +5241,62 @@ export interface operations {
                 };
             };
             /** @description This service does not run the instance */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    apply_module_actions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Instance id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModuleActions"];
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceInfo"];
+                };
+            };
+            /** @description No, too many, invalid or unknown modules, `all` to install, or a module Odoo can't load */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Running elsewhere, no venv, database or ports taken */
             409: {
                 headers: {
                     [name: string]: unknown;

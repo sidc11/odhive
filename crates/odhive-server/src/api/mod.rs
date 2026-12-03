@@ -123,6 +123,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(instances::restart))
         .routes(routes!(instances::update))
         .routes(routes!(instances::install))
+        .routes(routes!(instances::apply_modules))
         .routes(routes!(instances::modules))
         .routes(routes!(instances::confirm_fix))
         .routes(routes!(instances::decline_fix))

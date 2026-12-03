@@ -9,6 +9,7 @@ use odhive_core::autofix::Candidate;
 use odhive_core::launch::Target;
 use odhive_core::logs::store::Record;
 use odhive_core::manager::{InstanceInfo, StopOutcome};
+use odhive_core::modules::actions::{ActionError, action_args};
 use odhive_core::modules::{ModuleEntry, UpdateError, install_args, update_args};
 use odhive_core::ports::PortOwner;
 use odhive_core::supervisor::Status;
@@ -298,6 +299,59 @@ pub(super) async fn install(
     let known = svc.modules(&name)?;
     let once = install_args(&req.modules, &known).map_err(modules_error)?;
     Ok(Json(svc.start(&name, &id, true, once).await?))
+}
+
+/// Modules to install and to update in one restart.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModuleActions {
+    /// Technical names to install (`-i`; not `all`).
+    #[serde(default)]
+    pub install: Vec<String>,
+    /// Technical names to update (`-u`); `all` updates every installed
+    /// module.
+    #[serde(default)]
+    pub update: Vec<String>,
+}
+
+/// Restarts an instance (or starts it, if stopped) with `-i <install>` and
+/// `-u <update>` for that run only — the module browser's Install and
+/// Update, for one or several modules at once. Each module must be in the
+/// project's addons path and loadable with all its dependencies (none
+/// missing, unreadable, not installable or in a dependency cycle).
+/// Uninstalling is left to Odoo's own Apps page.
+#[utoipa::path(operation_id = "apply_module_actions", post, path = "/projects/{name}/instances/{id}/modules", tag = "instances",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Instance id"),
+    ),
+    request_body = ModuleActions,
+    responses(
+        (status = OK, description = "Success", body = InstanceInfo),
+        (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules, `all` to install, or a module Odoo can't load", body = ErrorBody),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+    ))]
+pub(super) async fn apply_modules(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+    Body(req): Body<ModuleActions>,
+) -> ApiResult<Json<InstanceInfo>> {
+    instance(&svc, &name, &id)?;
+    let index = svc.module_scan(&name).await?;
+    let once = action_args(&req.install, &req.update, &index).map_err(action_error)?;
+    Ok(Json(svc.start(&name, &id, true, once).await?))
+}
+
+/// A refused install/update as a `400`.
+fn action_error(e: ActionError) -> ApiError {
+    match e {
+        ActionError::Names(e) => modules_error(e),
+        e @ ActionError::Unloadable { .. } => {
+            ApiError::bad_request("unloadable_modules", e.to_string())
+        }
+        e @ ActionError::Cycle { .. } => ApiError::bad_request("dependency_cycle", e.to_string()),
+    }
 }
 
 /// A refused module list as a `400`.

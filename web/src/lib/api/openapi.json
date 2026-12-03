@@ -1869,6 +1869,87 @@
         }
       }
     },
+    "/api/v1/projects/{name}/instances/{id}/modules": {
+      "post": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "Restarts an instance (or starts it, if stopped) with `-i <install>` and\n`-u <update>` for that run only — the module browser's Install and\nUpdate, for one or several modules at once. Each module must be in the\nproject's addons path and loadable with all its dependencies (none\nmissing, unreadable, not installable or in a dependency cycle).\nUninstalling is left to Odoo's own Apps page.",
+        "operationId": "apply_module_actions",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Instance id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleActions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No, too many, invalid or unknown modules, `all` to install, or a module Odoo can't load",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Running elsewhere, no venv, database or ports taken",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances/{id}/restart": {
       "post": {
         "tags": [
@@ -8218,6 +8299,27 @@
           }
         ],
         "description": "What a line OdHive wrote into an instance's log reports, and when."
+      },
+      "ModuleActions": {
+        "type": "object",
+        "description": "Modules to install and to update in one restart.",
+        "properties": {
+          "install": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Technical names to install (`-i`; not `all`)."
+          },
+          "update": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Technical names to update (`-u`); `all` updates every installed\nmodule."
+          }
+        },
+        "additionalProperties": false
       },
       "ModuleEntry": {
         "type": "object",
