@@ -1,6 +1,9 @@
 //! The Odoo modules a project can load: subfolders with a `__manifest__.py`
 //! in its addons paths. Offered when choosing modules to update, and used to
-//! check module names before they become a `-u` or `-i` argument.
+//! check module names before they become a `-u` or `-i` argument. The full
+//! [`index`] adds each module's manifest and which copy Odoo loads.
+
+pub mod index;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

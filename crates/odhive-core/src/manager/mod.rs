@@ -57,6 +57,7 @@ use crate::autofix::{Candidate, GiveUp, Trust};
 use crate::events::{BusOptions, EventBus, LogEvent, Subscription};
 use crate::logs::store::{Page, Record};
 use crate::logs::{LOGS_DIR, LogSettings};
+use crate::modules::index::ModuleIndex;
 use crate::pidfile::{self, Attached, AttachedStop, PidFileError, PidRecord, Recovered, RunDir};
 use crate::ports::{AllocError, AllocOptions, PortChange, PortOwner, PortRegistry};
 use crate::project::{ProjectConfig, ProjectError};
@@ -523,6 +524,7 @@ struct Inner {
     bus: EventBus,
     entries: Mutex<BTreeMap<PortOwner, Entry>>,
     next_gen: AtomicU64,
+    modules: Arc<ModuleIndex>,
 }
 
 #[derive(Debug)]
@@ -606,6 +608,7 @@ impl Manager {
                 bus,
                 entries: Mutex::new(BTreeMap::new()),
                 next_gen: AtomicU64::new(1),
+                modules: Arc::new(ModuleIndex::new()),
             }),
         }
     }
@@ -614,6 +617,13 @@ impl Manager {
     #[must_use]
     pub fn registry(&self) -> &PortRegistry {
         &self.inner.registry
+    }
+
+    /// The module index, which Smart Reload keeps fresh for the custom
+    /// folders it watches.
+    #[must_use]
+    pub fn module_index(&self) -> &Arc<ModuleIndex> {
+        &self.inner.modules
     }
 
     /// The bus the manager publishes to.
