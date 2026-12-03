@@ -6,6 +6,7 @@ import type {
   Database,
   DatabaseList,
   Job,
+  MailList,
   Snapshot,
   EnvCheck,
   EnvCheckReport,
@@ -17,6 +18,7 @@ import type {
   SchemaInfo,
   ServerMessage,
   Status,
+  StoredMail,
 } from './lib/api'
 import type { DatabaseJob } from './lib/databases/progress'
 import type { SocketLike } from './lib/live.svelte'
@@ -278,4 +280,34 @@ export function advancedStore(...shown: AdvancedSection[]): AdvancedStore {
   const store = new AdvancedStore()
   for (const section of ADVANCED_SECTIONS) store.set(section, shown.includes(section))
   return store
+}
+
+/** A message of an inbox list. */
+export function stored(id: string, overrides: Partial<StoredMail> = {}): StoredMail {
+  return {
+    id,
+    received_ms: 1_796_000_000_000,
+    size: 100,
+    subject: `Subject ${id}`,
+    from: [{ name: 'My Company', address: 'noreply@shop.test' }],
+    to: [{ address: 'admin@shop.test' }],
+    cc: [],
+    envelope_to: ['admin@shop.test'],
+    preview: 'Hello',
+    attachments: 0,
+    ...overrides,
+  }
+}
+
+/** One page of an inbox. */
+export function mailList(mails: StoredMail[], overrides: Partial<MailList> = {}): MailList {
+  return {
+    mails,
+    matched: mails.length,
+    total: mails.length,
+    total_bytes: mails.length * 100,
+    catching: true,
+    port: 2525,
+    ...overrides,
+  }
 }

@@ -15,6 +15,7 @@ function setup() {
     projects: new ProjectsStore(new ApiClient(fetcher)),
     jobs: new JobsStore(),
     notifier: { handle: vi.fn() },
+    mail: { apply: vi.fn() },
   }
   const disconnect = connectStores(stores)
   return { sockets, calls, stores, disconnect }
@@ -28,7 +29,7 @@ describe('connectStores', () => {
     const { sockets, calls } = setup()
     await vi.waitFor(() => expect(calls).toHaveLength(1))
     sockets.last().open()
-    expect(sockets.last().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }])
+    expect(sockets.last().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }, { op: 'subscribe_mail' }])
   })
 
   it('feeds every message to the stores and the notifier', async () => {
@@ -41,6 +42,7 @@ describe('connectStores', () => {
     expect(stores.projects.find('shop')?.instances[0]?.live?.status.state).toBe('running')
     expect(stores.notifier.handle).toHaveBeenCalledWith(snapshot)
     expect(stores.notifier.handle).toHaveBeenCalledTimes(2)
+    expect(stores.mail.apply).toHaveBeenCalledWith(snapshot)
   })
 
   it('reloads projects and subscribes again after a reconnect', async () => {
@@ -50,7 +52,7 @@ describe('connectStores', () => {
     sockets.last().drop()
     vi.advanceTimersByTime(100)
     sockets.last().open()
-    expect(sockets.last().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }])
+    expect(sockets.last().sent).toEqual([{ op: 'subscribe_events' }, { op: 'subscribe_jobs' }, { op: 'subscribe_mail' }])
     await vi.waitFor(() => expect(calls).toHaveLength(2))
   })
 

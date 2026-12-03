@@ -80,6 +80,7 @@ describe('NewProject', () => {
       addons_paths: ['/home/dev/addons'],
       python: null,
       instance: { id: 'main', db: null, http_port: null },
+      catch_mail: true,
     })
     expect(within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')).toHaveLength(3)
 
@@ -100,6 +101,7 @@ describe('NewProject', () => {
     expect(screen.getByRole('radio', { name: /3\.8\.10/ })).toBeDisabled()
     await fireEvent.click(screen.getByRole('radio', { name: /^Python 3\.12\.4/ }))
     await fireEvent.input(screen.getByLabelText('Port'), { target: { value: '8070' } })
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Catch the project's mail/ }))
     expect(screen.getByLabelText('Database')).toHaveAttribute('placeholder', 'shop_main')
     await fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
 
@@ -107,6 +109,7 @@ describe('NewProject', () => {
     expect(calls.find((c) => c.method === 'POST' && c.path === '/projects')?.body).toMatchObject({
       python: '/usr/bin/python3.12',
       instance: { id: 'main', db: null, http_port: 8070 },
+      catch_mail: false,
     })
   })
 

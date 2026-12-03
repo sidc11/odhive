@@ -109,6 +109,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mail::list, mail::clear))
         .routes(routes!(mail::get, mail::delete))
         .routes(routes!(mail::download))
+        .routes(routes!(mail::html))
+        .routes(routes!(mail::get_settings, mail::put_settings))
         .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
         .routes(routes!(jobs::list))

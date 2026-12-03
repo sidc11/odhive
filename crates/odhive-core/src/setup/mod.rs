@@ -173,6 +173,8 @@ pub struct NewProject {
     pub python: Option<PathBuf>,
     /// The project's first instance.
     pub instance: Instance,
+    /// Turn the mail catcher on (`[mail] catch`).
+    pub catch_mail: bool,
 }
 
 /// Creates `<workspace>/projects/<name>/` with `addons/`, `data/`, `logs/`,
@@ -194,6 +196,7 @@ pub fn create_project(
     config.sources.enterprise.clone_from(&new.enterprise);
     config.python.clone_from(&new.python);
     config.instances = vec![new.instance.clone()];
+    config.mail.catch = new.catch_mail;
     for p in &new.addons_paths {
         let real = fs::canonicalize(p)
             .ok()

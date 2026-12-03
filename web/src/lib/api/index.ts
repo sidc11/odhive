@@ -89,5 +89,13 @@ export type Snapshot = Schemas['Snapshot']
 export type JobKind = Schemas['JobKind']
 export type JobResult = Schemas['JobResult']
 
+/** Mail caught by a project's mail catcher. */
+export type MailList = Schemas['MailList']
+export type MailMessage = Schemas['MailMessage']
+export type StoredMail = Schemas['StoredMail']
+export type Mailbox = Schemas['Mailbox']
+export type MailSettings = Schemas['MailSettings']
+export type MailEvent = Schemas['MailEvent']
+
 /** One-time code that signs a browser in at `path` (`/login?t=…`). */
 export type LoginCode = Schemas['LoginCode']

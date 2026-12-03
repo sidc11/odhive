@@ -89,6 +89,7 @@ describe('buildCommands', () => {
       // No venv: nothing to run. Settings: always.
       'config:shop',
       'databases:shop',
+      'mail:shop',
       'stop:shop/main',
       'restart:shop/main',
       'update:shop/main',
@@ -100,6 +101,7 @@ describe('buildCommands', () => {
       'settings:shop/test',
       'config:crm',
       'databases:crm',
+      'mail:crm',
       'logs:crm/main',
       'settings:crm/main',
       ...HELP,

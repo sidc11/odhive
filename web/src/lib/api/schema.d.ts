@@ -725,6 +725,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/mail-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The project's mail catcher settings (`[mail]` in its `odhive.toml`). */
+        get: operations["get_mail_settings"];
+        /**
+         * Saves the project's mail catcher settings as `[mail]` in its
+         *     `odhive.toml` and starts, restarts or stops its catcher to match. When
+         *     the catcher cannot listen (a pinned port is taken) nothing is saved
+         *     (`409 mail_catcher_unavailable`). Running instances keep sending where
+         *     they did until their next start, which writes the new `odoo.conf`.
+         */
+        put: operations["put_mail_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/mail/{id}": {
         parameters: {
             query?: never;
@@ -759,6 +783,29 @@ export interface paths {
          *     gave it.
          */
         get: operations["download_project_mail_attachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/mail/{id}/html": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The HTML body of a caught message as its own document, for an
+         *     `<iframe sandbox>` in OdHive's pages: `Content-Security-Policy:
+         *     sandbox; default-src 'none'; img-src data:; …` (no scripts, forms,
+         *     refreshes or remote content; inline styles only), framed by OdHive's own
+         *     pages only, never cached.
+         */
+        get: operations["get_project_mail_html"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1559,6 +1606,11 @@ export interface components {
              *     own `addons/`.
              */
             addons_paths?: string[];
+            /**
+             * @description Send the project's mail to OdHive's mail catcher (`[mail] catch`);
+             *     omitted = off. The web wizard turns it on.
+             */
+            catch_mail?: boolean;
             /**
              * @description Registered Community source id.
              * @example odoo-19.0
@@ -2559,6 +2611,38 @@ export interface components {
             host?: string | null;
             /** @description Its name in Odoo. */
             name: string;
+        };
+        /** @description The `[mail]` section. */
+        MailSettings: {
+            /** @description Whether the project's instances send their mail to the catcher. */
+            catch?: boolean;
+            /**
+             * Format: int32
+             * @description Newest messages kept (1–[`MAX_KEEP`]).
+             */
+            keep?: number;
+            /**
+             * Format: int32
+             * @description Messages older than this many days are dropped; `None` = no age limit.
+             */
+            max_age_days?: number | null;
+            /**
+             * Format: int32
+             * @description Largest message accepted, in MiB (1–[`MAX_MESSAGE_MB`]).
+             */
+            max_message_mb?: number;
+            /**
+             * Format: int32
+             * @description Largest total size of the store in MiB (1–[`MAX_TOTAL_MB`]), oldest
+             *     messages dropped first; at least `max_message_mb`.
+             */
+            max_total_mb?: number;
+            /**
+             * Format: int32
+             * @description Pinned listener port; `None` = first free port from
+             *     [`DEFAULT_SMTP_PORT`].
+             */
+            port?: number | null;
         };
         /** @description One mailbox: optional display name and address. */
         Mailbox: {
@@ -5501,6 +5585,101 @@ export interface operations {
             };
         };
     };
+    get_mail_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettings"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_mail_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSettings"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A setup of the project runs, the port is pinned elsewhere, or the catcher cannot listen */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A value is out of range */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_project_mail: {
         parameters: {
             query?: never;
@@ -5620,6 +5799,49 @@ export interface operations {
                 };
             };
             /** @description No such project, message or attachment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_mail_html: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Message id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The HTML body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            /** @description Not a message id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or message, or the message has no HTML body */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -49,6 +49,7 @@ fn new_project(name: &str) -> NewProject {
         addons_paths: Vec::new(),
         python: None,
         instance: Instance::new(DEFAULT_INSTANCE),
+        catch_mail: false,
     }
 }
 

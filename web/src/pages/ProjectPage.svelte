@@ -1,7 +1,7 @@
 <script lang="ts">
   import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
-  import { actions, api, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
+  import { actions, api, mailAlerts, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
   import AddServerDialog from '../lib/project/AddServerDialog.svelte'
@@ -68,6 +68,14 @@
   <nav aria-label="Project" class="mt-4 flex flex-wrap gap-2">
     <a href={routeHref({ name: 'databases', project: name })} class={link} onclick={router.link}>Databases</a>
     <a href={routeHref({ name: 'config', project: name })} class={link} onclick={router.link}>Odoo settings</a>
+    <a href={routeHref({ name: 'mail', project: name })} class="{link} gap-2" onclick={router.link}>
+      Mail
+      {#if mailAlerts.count(name) > 0}
+        <span class="rounded-full bg-accent px-1.5 text-xs text-accent-fg tabular-nums" data-testid="mail-badge"
+          >{mailAlerts.count(name)}<span class="sr-only"> new</span></span
+        >
+      {/if}
+    </a>
     {#each project.instances as view (view.id)}
       <a href={routeHref({ name: 'instance', project: name, instance: view.id })} class={link} onclick={router.link}
         >{several ? `Log of ${view.id}` : 'Log'}</a

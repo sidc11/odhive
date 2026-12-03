@@ -38,6 +38,14 @@ export const appPages: AppPage[] = [
       await expect(page.getByText('Loading databases…')).toHaveCount(0)
     },
   },
+  {
+    name: 'mail',
+    path: '/projects/shop/mail',
+    heading: 'Mail',
+    ready: async (page) => {
+      await expect(page.getByText('Loading mail…')).toHaveCount(0)
+    },
+  },
   { name: 'logs', path: '/logs', heading: 'Logs' },
   { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
   { name: 'help', path: '/help', heading: 'Help' },

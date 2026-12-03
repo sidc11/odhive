@@ -121,6 +121,9 @@ struct Running {
     store: Arc<EmlStore>,
 }
 
+/// Tries at a scanned port lost to another process between probe and bind.
+const BIND_ATTEMPTS: u32 = 4;
+
 /// The catchers of one OdHive process.
 #[derive(Debug)]
 pub struct Catchers {
@@ -197,8 +200,6 @@ impl Catchers {
         if !settings.catch {
             return Ok(None);
         }
-        let reservation = self.allocate(project, settings.port, old_port)?;
-        let port = reservation.port();
         let idle = self.idle.lock().await.remove(project);
         let store = match idle {
             Some((d, store)) if d == dir => {
@@ -212,14 +213,36 @@ impl Catchers {
             store: Arc::clone(&store),
             events: self.events.clone(),
         });
-        let listener =
-            MailListener::start(reservation, ListenerOptions::from_settings(settings), sink)
-                .await
-                .map_err(|source| CatcherError::Bind {
-                    project: project.to_owned(),
-                    port,
-                    source,
-                })?;
+        let mut attempt = 1;
+        let (listener, port) = loop {
+            let reservation = self.allocate(project, settings.port, old_port)?;
+            let port = reservation.port();
+            match MailListener::start(
+                reservation,
+                ListenerOptions::from_settings(settings),
+                Arc::clone(&sink),
+            )
+            .await
+            {
+                Ok(listener) => break (listener, port),
+                // Taken between the probe and the bind (another process
+                // scanning at the same time): the scan finds the next one.
+                Err(e)
+                    if settings.port.is_none()
+                        && e.kind() == io::ErrorKind::AddrInUse
+                        && attempt < BIND_ATTEMPTS =>
+                {
+                    attempt += 1;
+                }
+                Err(source) => {
+                    return Err(CatcherError::Bind {
+                        project: project.to_owned(),
+                        port,
+                        source,
+                    });
+                }
+            }
+        };
         tracing::info!(project, port, "mail catcher listening");
         running.insert(
             project.to_owned(),

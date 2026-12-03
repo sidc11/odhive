@@ -469,6 +469,50 @@ export class ApiClient {
     return this.call('DELETE', `${this.projectPath(project)}/snapshots/${segment(snapshot)}`)
   }
 
+  // Mail
+
+  listMail(project: string, query: Query<'list_project_mail'> = {}): Promise<Ok<'list_project_mail', 200>> {
+    return this.call('GET', `${this.projectPath(project)}/mail`, { query })
+  }
+
+  getMail(project: string, id: string): Promise<Ok<'get_project_mail', 200>> {
+    return this.get(`${this.projectPath(project)}/mail/${segment(id)}`)
+  }
+
+  deleteMail(project: string, id: string): Promise<void> {
+    return this.call('DELETE', `${this.projectPath(project)}/mail/${segment(id)}`)
+  }
+
+  clearMail(project: string): Promise<Ok<'clear_project_mail', 200>> {
+    return this.call('DELETE', `${this.projectPath(project)}/mail`)
+  }
+
+  mailSettings(project: string): Promise<Ok<'get_mail_settings', 200>> {
+    return this.get(`${this.projectPath(project)}/mail-settings`)
+  }
+
+  putMailSettings(project: string, body: Body<'put_mail_settings'>): Promise<Ok<'put_mail_settings', 200>> {
+    return this.call('PUT', `${this.projectPath(project)}/mail-settings`, { body })
+  }
+
+  /**
+   * Where a message's HTML body is served as its own sandboxed document:
+   * only ever the `src` of an `<iframe sandbox>`.
+   */
+  mailHtmlUrl(project: string, id: string): string {
+    return this.url(`${this.projectPath(project)}/mail/${segment(id)}/html`)
+  }
+
+  /** Where the browser downloads a message as `.eml` (a plain link). */
+  mailRawUrl(project: string, id: string): string {
+    return this.url(`${this.projectPath(project)}/mail/${segment(id)}/raw`)
+  }
+
+  /** Where the browser downloads attachment `index` of a message (a plain link). */
+  mailAttachmentUrl(project: string, id: string, index: number): string {
+    return this.url(`${this.projectPath(project)}/mail/${segment(id)}/attachments/${index}`)
+  }
+
   // Jobs
 
   listJobs(): Promise<Ok<'list_jobs', 200>> {

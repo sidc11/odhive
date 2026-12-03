@@ -2394,6 +2394,128 @@
         }
       }
     },
+    "/api/v1/projects/{name}/mail-settings": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "The project's mail catcher settings (`[mail]` in its `odhive.toml`).",
+        "operationId": "get_mail_settings",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettings"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Saves the project's mail catcher settings as `[mail]` in its\n`odhive.toml` and starts, restarts or stops its catcher to match. When\nthe catcher cannot listen (a pinned port is taken) nothing is saved\n(`409 mail_catcher_unavailable`). Running instances keep sending where\nthey did until their next start, which writes the new `odoo.conf`.",
+        "operationId": "put_mail_settings",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MailSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A setup of the project runs, the port is pinned elsewhere, or the catcher cannot listen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A value is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/mail/{id}": {
       "get": {
         "tags": [
@@ -2572,6 +2694,67 @@
           },
           "404": {
             "description": "No such project, message or attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/mail/{id}/html": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "The HTML body of a caught message as its own document, for an\n`<iframe sandbox>` in OdHive's pages: `Content-Security-Policy:\nsandbox; default-src 'none'; img-src data:; …` (no scripts, forms,\nrefreshes or remote content; inline styles only), framed by OdHive's own\npages only, never cached.",
+        "operationId": "get_project_mail_html",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The HTML body",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a message id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or message, or the message has no HTML body",
             "content": {
               "application/json": {
                 "schema": {
@@ -4905,6 +5088,10 @@
               "type": "string"
             },
             "description": "Existing addons folders (absolute paths), used after the project's\nown `addons/`."
+          },
+          "catch_mail": {
+            "type": "boolean",
+            "description": "Send the project's mail to OdHive's mail catcher (`[mail] catch`);\nomitted = off. The web wizard turns it on."
           },
           "community": {
             "type": "string",
@@ -7752,6 +7939,53 @@
             "description": "Its name in Odoo."
           }
         }
+      },
+      "MailSettings": {
+        "type": "object",
+        "description": "The `[mail]` section.",
+        "properties": {
+          "catch": {
+            "type": "boolean",
+            "description": "Whether the project's instances send their mail to the catcher."
+          },
+          "keep": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Newest messages kept (1–[`MAX_KEEP`]).",
+            "minimum": 0
+          },
+          "max_age_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Messages older than this many days are dropped; `None` = no age limit.",
+            "minimum": 0
+          },
+          "max_message_mb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Largest message accepted, in MiB (1–[`MAX_MESSAGE_MB`]).",
+            "minimum": 0
+          },
+          "max_total_mb": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Largest total size of the store in MiB (1–[`MAX_TOTAL_MB`]), oldest\nmessages dropped first; at least `max_message_mb`.",
+            "minimum": 0
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pinned listener port; `None` = first free port from\n[`DEFAULT_SMTP_PORT`].",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
       },
       "Mailbox": {
         "type": "object",
