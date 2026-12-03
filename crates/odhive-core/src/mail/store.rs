@@ -36,7 +36,7 @@ const FILE_MODE: u32 = 0o600;
 const DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// One message in the index.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct StoredMail {
     /// `<unix-ms>-<seq>`, the file name without `.eml`.
     pub id: String,

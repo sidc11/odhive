@@ -201,3 +201,64 @@ async fn the_running_store_indexes_caught_mail_and_a_restart_applies_new_limits(
     catchers.stop("shop").await;
     assert!(catchers.store("shop").await.is_none());
 }
+
+#[tokio::test]
+async fn caught_mail_is_published_and_the_inbox_stays_readable_with_the_catcher_off() {
+    let base = free_block(27_300, 10);
+    let tmp = tempfile::tempdir().expect("tmp");
+    let catchers = Catchers::with_first_port(PortRegistry::new(), base);
+
+    // Off and never on: an empty inbox, opened on demand.
+    let store = catchers
+        .open("shop", tmp.path(), &MailSettings::default())
+        .await
+        .expect("open");
+    assert!(store.list().is_empty());
+
+    let mut events = catchers.subscribe();
+    let port = catchers
+        .ensure("shop", tmp.path(), &on())
+        .await
+        .expect("on")
+        .expect("port");
+    // The idle store became the running one.
+    let running = catchers
+        .open("shop", tmp.path(), &on())
+        .await
+        .expect("open");
+    assert!(Arc::ptr_eq(&store, &running));
+    tokio::task::spawn_blocking(move || send(port))
+        .await
+        .expect("send");
+    let Some(crate::events::Delivery::Event(MailEvent::Caught { project, mail })) =
+        events.recv().await
+    else {
+        panic!("no caught event");
+    };
+    assert_eq!(project, "shop");
+    assert_eq!(mail.headline.subject, "hi");
+    assert_eq!(running.list(), vec![mail.clone()]);
+
+    // Off: no listener, the same mail still there; new limits apply.
+    assert_eq!(
+        catchers
+            .ensure("shop", tmp.path(), &MailSettings::default())
+            .await
+            .expect("off"),
+        None
+    );
+    let idle = catchers
+        .open("shop", tmp.path(), &MailSettings::default())
+        .await
+        .expect("open");
+    assert_eq!(idle.get(&mail.id), Some(mail.clone()));
+
+    // A deleted project lets go of it; a fresh open reads the folder again.
+    catchers.stop("shop").await;
+    let again = catchers
+        .open("shop", tmp.path(), &MailSettings::default())
+        .await
+        .expect("open");
+    assert!(!Arc::ptr_eq(&idle, &again));
+    assert_eq!(again.list(), vec![mail]);
+}

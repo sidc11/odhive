@@ -2273,6 +2273,382 @@
         }
       }
     },
+    "/api/v1/projects/{name}/mail": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Lists the project's caught mail, newest first, optionally searched.",
+        "operationId": "list_project_mail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Search text: messages whose subject, sender or recipients (To, Cc\nand envelope recipients, names and addresses) contain it, case\nignored. At most 200 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "Matching messages to skip (newest first).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Messages per page, 1–500 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Deletes every caught message of the project.",
+        "operationId": "clear_project_mail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailCleared"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/mail/{id}": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "One caught message, decoded: headers, text and HTML bodies (as text,\nnever rendered here) and the list of attachments.",
+        "operationId": "get_project_mail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MailMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a message id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Deletes one caught message.",
+        "operationId": "delete_project_mail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "Not a message id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/mail/{id}/attachments/{index}": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Downloads one attachment of a caught message, decoded. Always sent as\n`application/octet-stream` for download, whatever type the message\ngave it.",
+        "operationId": "download_project_mail_attachment",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "description": "Position among the message's attachments",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The attachment",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a message id or index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, message or attachment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/mail/{id}/raw": {
+      "get": {
+        "tags": [
+          "mail"
+        ],
+        "summary": "Downloads a caught message as it was stored (`.eml`, the envelope kept\nas `Return-Path` and `Delivered-To` headers in front).",
+        "operationId": "download_project_mail",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message",
+            "content": {
+              "message/rfc822": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a message id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/modules": {
       "get": {
         "tags": [
@@ -3822,6 +4198,43 @@
         },
         "additionalProperties": false
       },
+      "AttachmentInfo": {
+        "type": "object",
+        "description": "One attachment, without its bytes.",
+        "required": [
+          "index",
+          "name",
+          "content_type",
+          "size"
+        ],
+        "properties": {
+          "content_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`Content-ID`, for inline images."
+          },
+          "content_type": {
+            "type": "string",
+            "description": "`type/subtype`, lowercase."
+          },
+          "index": {
+            "type": "integer",
+            "description": "Position among the message's attachments (what\n[`attachment`] takes).",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "File name from the message, or `attachment-<n>` when it has none.\nOnly ever shown or offered as a download name, never used as a path."
+          },
+          "size": {
+            "type": "integer",
+            "description": "Decoded size in bytes.",
+            "minimum": 0
+          }
+        }
+      },
       "AutofixMode": {
         "type": "string",
         "description": "What happens on `ModuleNotFoundError`.",
@@ -4120,6 +4533,36 @@
                 "type": "string",
                 "enum": [
                   "unsubscribe_jobs"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Receive every project's mail events (new mail, deletes, clears).\nAnswered with [`ServerMessage::MailSubscribed`].",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "subscribe_mail"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Stop receiving mail events.",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "unsubscribe_mail"
                 ]
               }
             }
@@ -5541,6 +5984,70 @@
             ],
             "format": "date-time",
             "description": "When the record was logged (UTC, RFC 3339)."
+          }
+        }
+      },
+      "Headline": {
+        "type": "object",
+        "description": "What the index keeps of a message (read from its headers and first text\npart).",
+        "required": [
+          "subject",
+          "from",
+          "to",
+          "cc",
+          "envelope_to",
+          "preview",
+          "attachments"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "integer",
+            "description": "Number of attachments.",
+            "minimum": 0
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mailbox"
+            },
+            "description": "`Cc`."
+          },
+          "date": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`Date` header as Unix seconds, when present and valid."
+          },
+          "envelope_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Envelope recipients (`Delivered-To`, Bcc included)."
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mailbox"
+            },
+            "description": "`From`."
+          },
+          "preview": {
+            "type": "string",
+            "description": "Start of the text body, whitespace collapsed."
+          },
+          "subject": {
+            "type": "string",
+            "description": "`Subject`, decoded; empty when missing."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mailbox"
+            },
+            "description": "`To`."
           }
         }
       },
@@ -7053,6 +7560,179 @@
           }
         }
       },
+      "MailCleared": {
+        "type": "object",
+        "description": "How many messages a clear removed.",
+        "required": [
+          "deleted"
+        ],
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "description": "Messages deleted.",
+            "minimum": 0
+          }
+        }
+      },
+      "MailEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A message was caught (older ones may have been dropped by the\nretention limits on the way).",
+            "required": [
+              "project",
+              "mail",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "caught"
+                ]
+              },
+              "mail": {
+                "$ref": "#/components/schemas/StoredMail",
+                "description": "The new message."
+              },
+              "project": {
+                "type": "string",
+                "description": "Project."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "One message was deleted.",
+            "required": [
+              "project",
+              "id",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Its id."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Every message of the project was deleted.",
+            "required": [
+              "project",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cleared"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project."
+              }
+            }
+          }
+        ],
+        "description": "A change to a project's inbox."
+      },
+      "MailList": {
+        "type": "object",
+        "description": "One page of a project's inbox.",
+        "required": [
+          "mails",
+          "matched",
+          "total",
+          "total_bytes",
+          "catching"
+        ],
+        "properties": {
+          "catching": {
+            "type": "boolean",
+            "description": "The catcher is on in the project's settings."
+          },
+          "mails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredMail"
+            },
+            "description": "Messages of this page, newest first."
+          },
+          "matched": {
+            "type": "integer",
+            "description": "Messages matching the search (all of them without `q`).",
+            "minimum": 0
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Port the catcher listens on, while it runs.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "description": "Messages in the inbox.",
+            "minimum": 0
+          },
+          "total_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the inbox in bytes.",
+            "minimum": 0
+          }
+        }
+      },
+      "MailMessage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ParsedMail",
+            "description": "Headers, bodies and attachments."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "received_ms",
+              "size"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Message id."
+              },
+              "received_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When it was caught, Unix milliseconds.",
+                "minimum": 0
+              },
+              "size": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Size of the stored message in bytes.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "One message, decoded."
+      },
       "MailServer": {
         "type": "object",
         "description": "An active outgoing mail server record.",
@@ -7070,6 +7750,26 @@
           "name": {
             "type": "string",
             "description": "Its name in Odoo."
+          }
+        }
+      },
+      "Mailbox": {
+        "type": "object",
+        "description": "One mailbox: optional display name and address.",
+        "required": [
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Address (`local@domain`); empty when the header had only a name."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name, if any."
           }
         }
       },
@@ -8122,6 +8822,76 @@
           "dnf"
         ]
       },
+      "ParsedMail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Headline",
+            "description": "The headline fields."
+          },
+          {
+            "type": "object",
+            "required": [
+              "reply_to",
+              "headers",
+              "attachment_list"
+            ],
+            "properties": {
+              "attachment_list": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AttachmentInfo"
+                },
+                "description": "The attachments."
+              },
+              "headers": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": false,
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "description": "Every header in order, raw values unfolded."
+              },
+              "html": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "HTML body as sent (never rendered here)."
+              },
+              "message_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`Message-ID`."
+              },
+              "reply_to": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Mailbox"
+                },
+                "description": "`Reply-To`."
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Text body; made from the HTML body when the message has only HTML."
+              }
+            }
+          }
+        ],
+        "description": "A whole message, decoded."
+      },
       "PortChange": {
         "type": "object",
         "description": "An automatic port that moved away from its starting point.",
@@ -9173,6 +9943,59 @@
             }
           },
           {
+            "type": "object",
+            "description": "Mail events will be sent from now on.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mail_subscribed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Mail events, oldest first.",
+            "required": [
+              "events",
+              "type"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MailEvent"
+                },
+                "description": "The events."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mail_events"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Mail events were lost (the connection fell behind): reload the\ninboxes shown.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "mail_missed"
+                ]
+              }
+            }
+          },
+          {
             "allOf": [
               {
                 "$ref": "#/components/schemas/ErrorBody",
@@ -9840,6 +10663,41 @@
           }
         }
       },
+      "StoredMail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Headline",
+            "description": "Headers and preview."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "received_ms",
+              "size"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "`<unix-ms>-<seq>`, the file name without `.eml`."
+              },
+              "received_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "When it was caught, Unix milliseconds.",
+                "minimum": 0
+              },
+              "size": {
+                "type": "integer",
+                "format": "int64",
+                "description": "File size in bytes.",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "One message in the index."
+      },
       "Stream": {
         "type": "string",
         "description": "Output stream a line came from.",
@@ -10171,6 +11029,10 @@
     {
       "name": "databases",
       "description": "Odoo databases and the PostgreSQL server they live on"
+    },
+    {
+      "name": "mail",
+      "description": "Mail caught by the projects' mail catchers"
     },
     {
       "name": "jobs",
