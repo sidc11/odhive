@@ -74,7 +74,7 @@ async fn job(c: &Client, method: Method, path: &str, body: &Value) -> anyhow::Re
 }
 
 /// `1.5 GB`-style size.
-fn size(bytes: u64) -> String {
+pub(super) fn size(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     #[allow(clippy::cast_precision_loss)]
     let mut n = bytes as f64;
@@ -422,7 +422,7 @@ async fn ask(question: &str) -> anyhow::Result<String> {
 }
 
 /// Asks a yes/no question; anything but yes stops the command.
-async fn confirm(question: &str) -> anyhow::Result<()> {
+pub(super) async fn confirm(question: &str) -> anyhow::Result<()> {
     if is_yes(&ask(question).await?) {
         Ok(())
     } else {
