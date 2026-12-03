@@ -9,6 +9,18 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Module browser.** The project's **Modules** page lists every module its
+  Odoo can load — from your module folders, Odoo and Enterprise — with search,
+  source / state / category filters and a chip per database: installed,
+  needs update (the manifest has a newer version), not installed, pending,
+  not listed. A module's details show its manifest, which folder wins when two
+  hold the same module, the dependency tree, what uses it and missing or
+  broken dependencies and cycles. **Install** and **Update** restart the Odoo
+  server once with `-i` / `-u`; uninstalling stays in Odoo's Apps page.
+  Manifests are read as plain text and never run, and the database states are
+  read straight from PostgreSQL, so Odoo doesn't need to run. Also
+  `odhive modules list | show <project>` and the `/projects/{name}/module-index`
+  API.
 - **Mail catcher.** With the catcher on (the default for new projects), the
   mail a project's Odoo sends goes to OdHive instead of out: a small SMTP
   listener on `127.0.0.1` only (port 2525 or the next free one) that accepts

@@ -73,6 +73,26 @@ describe('HelpPage', () => {
     }
   })
 
+  it('explains the module browser and points to it from Update a module', () => {
+    const { unmount } = render(HelpPage, { topic: 'update-module' })
+    const when = screen.getByRole('region', { name: 'When you need it' })
+    expect(within(when).getByRole('link', { name: 'Modules' })).toHaveAttribute('href', '/help/modules')
+    unmount()
+    render(HelpPage, { topic: 'modules' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Modules' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    expect(within(contents).getByRole('link', { name: 'States in each database' })).toHaveAttribute('href', '#states')
+    expect(within(contents).getByRole('link', { name: 'Install, update and uninstall' })).toHaveAttribute('href', '#install')
+    for (const chip of ['needs update', 'not listed', 'to install']) {
+      expect(screen.getByText(chip, { selector: 'strong' })).toBeInTheDocument()
+    }
+    expect(screen.getByText('Show Odoo and Enterprise modules by default', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText('Uninstall in Odoo', { selector: 'strong' })).toBeInTheDocument()
+    for (const command of ['list shop', 'show shop sale']) {
+      expect(screen.getByText(`odhive modules ${command}`, { selector: 'code' })).toBeInTheDocument()
+    }
+  })
+
   it('lists the known problems with a table of contents', () => {
     render(HelpPage, { topic: 'troubleshooting' })
     const contents = screen.getByRole('navigation', { name: 'On this page' })

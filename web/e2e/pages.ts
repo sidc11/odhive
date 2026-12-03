@@ -59,6 +59,7 @@ export const appPages: AppPage[] = [
   { name: 'help', path: '/help', heading: 'Help' },
   { name: 'help topic', path: '/help/getting-started', heading: 'Getting started' },
   { name: 'help mail', path: '/help/mail', heading: 'Mail' },
+  { name: 'help modules', path: '/help/modules', heading: 'Modules' },
   { name: 'troubleshooting', path: '/help/troubleshooting', heading: 'Troubleshooting' },
   {
     name: 'about',

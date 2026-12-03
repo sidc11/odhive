@@ -20,6 +20,7 @@ const HELP = [
   'help:getting-started',
   'help:start-stop',
   'help:update-module',
+  'help:modules',
   'help:reload',
   'help:databases',
   'help:mail',
@@ -48,6 +49,7 @@ describe('buildCommands', () => {
     expect(search(commands, 'faq')[0]?.command.id).toBe('help')
     expect(search(commands, 'snapshot')[0]?.command.id).toBe('help:databases')
     expect(search(commands, 'smtp')[0]?.command.id).toBe('help:mail')
+    expect(search(commands, 'uninstall')[0]?.command.id).toBe('help:modules')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()
