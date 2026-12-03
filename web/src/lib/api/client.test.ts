@@ -56,6 +56,14 @@ describe('ApiClient', () => {
     ])
   })
 
+  it('installs and updates several modules in one restart', async () => {
+    const { fetcher, calls } = routedFetch({ 'POST /projects/shop/instances/main/modules': [200, { project: 'shop', instance: 'main' }] })
+    await new ApiClient(fetcher).applyModuleActions('shop', 'main', { install: ['sale_x'], update: ['stock_y'] })
+    expect(calls).toMatchObject([
+      { method: 'POST', path: '/projects/shop/instances/main/modules', body: { install: ['sale_x'], update: ['stock_y'] } },
+    ])
+  })
+
   it('reads instance usage', async () => {
     const usage = [
       { project: 'shop', instance: 'main', pid: 7, cpu_percent: 1.5, memory_bytes: 1024, processes: 2, started_at: 100 },

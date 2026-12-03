@@ -148,6 +148,14 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       keywords: ['mail', 'email', 'inbox', 'smtp', 'catcher'],
       run: () => navigate(routeHref({ name: 'mail', project: project.name })),
     })
+    actionCommands.push({
+      id: `modules:${project.name}`,
+      group: 'Actions',
+      title: `Modules of ${project.name}`,
+      hint: 'Browse, install and update modules',
+      keywords: ['module', 'modules', 'addon', 'addons', 'apps', 'install', 'manifest', 'depends'],
+      run: () => navigate(routeHref({ name: 'modules', project: project.name })),
+    })
     for (const view of project.instances) {
       const name = `${project.name}/${view.id}`
       const status = instanceState(view)

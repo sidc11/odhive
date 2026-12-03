@@ -18,6 +18,7 @@
   import InstancePage from './pages/InstancePage.svelte'
   import LogsPage from './pages/LogsPage.svelte'
   import MailPage from './pages/MailPage.svelte'
+  import ModulesPage from './pages/ModulesPage.svelte'
   import NewProject from './pages/NewProject.svelte'
   import NotFound from './pages/NotFound.svelte'
   import ProjectPage from './pages/ProjectPage.svelte'
@@ -42,6 +43,8 @@
         return `${route.project} databases · OdHive`
       case 'mail':
         return `${route.project} mail · OdHive`
+      case 'modules':
+        return `${route.project} modules · OdHive`
       case 'logs':
         return 'Logs · OdHive'
       case 'help':
@@ -82,6 +85,10 @@
   {:else if route.name === 'mail'}
     {#key route.project}
       <MailPage project={route.project} />
+    {/key}
+  {:else if route.name === 'modules'}
+    {#key route.project}
+      <ModulesPage project={route.project} />
     {/key}
   {:else if route.name === 'logs'}
     <LogsPage panes={route.panes} />

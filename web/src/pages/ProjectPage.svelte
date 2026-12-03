@@ -67,6 +67,7 @@
 
   <nav aria-label="Project" class="mt-4 flex flex-wrap gap-2">
     <a href={routeHref({ name: 'databases', project: name })} class={link} onclick={router.link}>Databases</a>
+    <a href={routeHref({ name: 'modules', project: name })} class={link} onclick={router.link}>Modules</a>
     <a href={routeHref({ name: 'config', project: name })} class={link} onclick={router.link}>Odoo settings</a>
     <a href={routeHref({ name: 'mail', project: name })} class="{link} gap-2" onclick={router.link}>
       Mail

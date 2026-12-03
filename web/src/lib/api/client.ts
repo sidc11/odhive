@@ -306,6 +306,15 @@ export class ApiClient {
     return this.post(`${this.instancePath(project, instance)}/install`, body)
   }
 
+  /** Restarts (or starts) the instance with `-i`/`-u` for several modules in one run. */
+  applyModuleActions(
+    project: string,
+    instance: string,
+    body: Body<'apply_module_actions'>,
+  ): Promise<Ok<'apply_module_actions', 200>> {
+    return this.post(`${this.instancePath(project, instance)}/modules`, body)
+  }
+
   projectModules(project: string): Promise<Ok<'list_project_modules', 200>> {
     return this.get(`${this.projectPath(project)}/modules`)
   }

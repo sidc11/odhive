@@ -11,6 +11,7 @@ export type Route =
   | { name: 'config'; project: string }
   | { name: 'databases'; project: string }
   | { name: 'mail'; project: string }
+  | { name: 'modules'; project: string }
   | { name: 'logs'; panes: LogPane[] }
   /** `topic: null` = the list of help topics. */
   | { name: 'help'; topic: HelpTopicId | null }
@@ -70,6 +71,7 @@ export function parseRoute(path: string): Route {
   if (parts.length === 3 && parts[2] === 'config') return { name: 'config', project }
   if (parts.length === 3 && parts[2] === 'databases') return { name: 'databases', project }
   if (parts.length === 3 && parts[2] === 'mail') return { name: 'mail', project }
+  if (parts.length === 3 && parts[2] === 'modules') return { name: 'modules', project }
 
   const instance = parts[3] === undefined ? null : segment(parts[3])
   if (parts.length === 4 && parts[2] === 'instances' && instance !== null) {
@@ -96,6 +98,8 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
       return `/projects/${encodeURIComponent(route.project)}/databases`
     case 'mail':
       return `/projects/${encodeURIComponent(route.project)}/mail`
+    case 'modules':
+      return `/projects/${encodeURIComponent(route.project)}/modules`
     case 'help':
       return route.topic === null ? '/help' : `/help/${route.topic}`
     case 'about':
