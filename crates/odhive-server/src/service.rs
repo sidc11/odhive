@@ -15,6 +15,7 @@ use odhive_core::launch::{self, LoadedProject, Prepared, Target};
 use odhive_core::mail::catcher::Catchers;
 use odhive_core::mail::store::EmlStore;
 use odhive_core::manager::{InstanceInfo, Manager, Notice, StopOutcome};
+use odhive_core::modules::index::{IndexedModule, addons_folders};
 use odhive_core::modules::{ModuleEntry, list_modules};
 use odhive_core::pglog::{self, SearchDir};
 use odhive_core::pidfile::{self, PidRecord, RecordState, RunDir};
@@ -557,6 +558,24 @@ impl Service {
         ];
         source.extend(enterprise.map(|e| e.path.clone()));
         Ok(list_modules(&custom, &source))
+    }
+
+    /// The module index of project `name`: every module its addons path
+    /// holds, the copy Odoo loads, with its manifest. Scanned on the
+    /// blocking pool (manifests kept from earlier scans are reused).
+    pub(crate) async fn module_scan(&self, name: &str) -> ApiResult<Vec<IndexedModule>> {
+        let (cfg, project) = self.project(name)?;
+        let (community, enterprise) = project.config.resolve_sources(&cfg)?;
+        let custom = project.config.resolved_addons_paths(project.dir());
+        let folders = addons_folders(
+            &community.path,
+            enterprise.map(|e| e.path.as_path()),
+            &custom,
+        );
+        let index = Arc::clone(self.inner.manager.module_index());
+        tokio::task::spawn_blocking(move || index.scan(&folders))
+            .await
+            .map_err(|e| ApiError::internal(format!("module scan: {e}")))
     }
 
     /// The root process of every running instance this service knows of:

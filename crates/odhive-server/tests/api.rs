@@ -1531,6 +1531,97 @@ async fn install_module_restarts_with_i_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn module_actions_install_and_update_in_one_restart() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable("shop", 19_170, 19_171);
+    let manifest = |dir: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), text).expect("manifest");
+    };
+    let addons = env.project_dir("shop").join("addons");
+    manifest(env.source_dir().join("odoo/addons/base"), "{}");
+    manifest(
+        env.source_dir().join("addons/sale"),
+        "{'depends': ['base']}",
+    );
+    manifest(addons.join("shop_custom"), "{'depends': ['sale']}");
+    manifest(addons.join("needs_web"), "{'depends': ['sale', 'website']}");
+    manifest(addons.join("loop_a"), "{'depends': ['loop_b']}");
+    manifest(addons.join("loop_b"), "{'depends': ['loop_a']}");
+    manifest(addons.join("old_mod"), "{'installable': False}");
+
+    // Refused before anything runs.
+    let url = "/api/v1/projects/shop/instances/main/modules";
+    for (body, code) in [
+        (json!({}), "invalid_modules"),
+        (json!({ "install": ["all"] }), "invalid_modules"),
+        (json!({ "update": ["--init=base"] }), "invalid_modules"),
+        (json!({ "install": ["gone"] }), "unknown_modules"),
+        (json!({ "install": ["needs_web"] }), "unloadable_modules"),
+        (json!({ "update": ["old_mod"] }), "unloadable_modules"),
+        (json!({ "install": ["loop_a"] }), "dependency_cycle"),
+    ] {
+        let (status, err) = api.post(url, Some(body.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}: {err}");
+        assert_eq!(err["error"], code, "{body}");
+    }
+    let (status, err) = api
+        .post(url, Some(json!({ "install": ["needs_web"] })))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        err["message"],
+        "needs_web can't be loaded: website (not found in the project's module folders)"
+    );
+    let (status, _) = api.post(url, Some(json!({ "uninstall": ["sale"] }))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert_eq!(list, json!([]));
+    let (status, _) = api
+        .post(
+            "/api/v1/projects/shop/instances/nope/modules",
+            Some(json!({ "install": ["sale"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Several modules, installed and updated by one start.
+    let (status, info) = api
+        .post(
+            url,
+            Some(json!({ "install": ["shop_custom", "sale"], "update": ["base"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    wait_main(&api, "shop", "running", |m| state(m) == "running").await;
+    let deadline = Instant::now() + WAIT;
+    let text = loop {
+        let (_, page) = api.get("/api/v1/projects/shop/instances/main/logs").await;
+        let text = page.to_string();
+        if text.contains("Registry loaded") {
+            break text;
+        }
+        assert!(Instant::now() < deadline, "no registry: {page}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    for line in [
+        "Installing module shop_custom ",
+        "Installing module sale ",
+        "Loading module base (2/42)",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn update_module_restarts_with_u_once_and_lists_modules() {
     let env = Env::new();
     let api = env.app();
