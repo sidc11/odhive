@@ -1693,3 +1693,157 @@ async fn update_module_restarts_with_u_once_and_lists_modules() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn module_index_lists_filters_and_details_modules() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let manifest = |dir: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), text).expect("manifest");
+    };
+    let addons = env.project_dir("shop").join("addons");
+    manifest(env.source_dir().join("odoo/addons/base"), "{}");
+    manifest(
+        env.source_dir().join("addons/sale"),
+        "{'name': 'Sales', 'category': 'Sales/Sales', 'application': True, 'summary': 'Quotations'}",
+    );
+    manifest(addons.join("sale"), "{'name': 'My sale fork'}");
+    manifest(
+        addons.join("shop_custom"),
+        "{'depends': ['sale'], 'category': 'Sales'}",
+    );
+    manifest(addons.join("needs_web"), "{'depends': ['sale', 'website']}");
+    manifest(addons.join("loop_a"), "{'depends': ['loop_b']}");
+    manifest(addons.join("loop_b"), "{'depends': ['loop_a']}");
+    // Code in a manifest is never run.
+    manifest(
+        addons.join("evil"),
+        "{'name': __import__('os').system('touch pwned')}",
+    );
+
+    let (status, list) = api.get("/api/v1/projects/shop/module-index").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let names = |list: &Value| -> Vec<String> {
+        list["modules"]
+            .as_array()
+            .expect("modules")
+            .iter()
+            .map(|m| m["technical_name"].as_str().expect("name").to_owned())
+            .collect()
+    };
+    assert_eq!(
+        names(&list),
+        [
+            "base",
+            "evil",
+            "loop_a",
+            "loop_b",
+            "needs_web",
+            "sale",
+            "shop_custom"
+        ]
+    );
+    assert_eq!(list["total"], 7);
+    assert_eq!(list["cycles"], json!([["loop_a", "loop_b"]]));
+    assert_eq!(
+        list["categories"],
+        json!(["Sales", "Sales/Sales", "Uncategorized"])
+    );
+    // The instance's database can't be read here (no server): reported,
+    // left out of the states.
+    assert_eq!(list["databases"][0]["name"], "shop_main");
+    assert!(list["databases"][0]["error"].is_string(), "{list}");
+    let sale = &list["modules"][5];
+    assert_eq!(sale["name"], "Sales");
+    assert_eq!(sale["source"], "odoo", "Odoo's copy wins");
+    assert_eq!(sale["shadowed"], 1);
+    assert_eq!(sale["application"], true);
+    assert_eq!(sale["states"], json!({}));
+    assert!(list["modules"][1]["error"].is_string(), "{list}");
+    assert!(!env.project_dir("shop").join("pwned").exists());
+
+    for (query, want) in [
+        ("q=QUOTATION", vec!["sale"]),
+        ("q=loop", vec!["loop_a", "loop_b"]),
+        ("source=custom&q=shop", vec!["shop_custom"]),
+        ("category=sales", vec!["sale", "shop_custom"]),
+        (
+            "state=problems",
+            vec!["evil", "loop_a", "loop_b", "needs_web"],
+        ),
+        ("state=installed", vec![]),
+    ] {
+        let (status, list) = api
+            .get(&format!("/api/v1/projects/shop/module-index?{query}"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{query}: {list}");
+        assert_eq!(names(&list), want, "{query}");
+        assert_eq!(list["total"], 7);
+    }
+    let long = "x".repeat(201);
+    for (query, status, code) in [
+        (
+            format!("q={long}"),
+            StatusCode::BAD_REQUEST,
+            "invalid_filter",
+        ),
+        (
+            "database=other".into(),
+            StatusCode::BAD_REQUEST,
+            "unknown_database",
+        ),
+        ("source=elsewhere".into(), StatusCode::BAD_REQUEST, ""),
+        ("sort=name".into(), StatusCode::BAD_REQUEST, ""),
+    ] {
+        let (got, err) = api
+            .get(&format!("/api/v1/projects/shop/module-index?{query}"))
+            .await;
+        assert_eq!(got, status, "{query}: {err}");
+        if !code.is_empty() {
+            assert_eq!(err["error"], code, "{query}");
+        }
+    }
+    let (status, _) = api.get("/api/v1/projects/nope/module-index").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Detail: manifest, shadowed copy, dependencies and tree.
+    let (status, detail) = api
+        .get("/api/v1/projects/shop/module-index/shop_custom")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["module"]["source"], "custom");
+    assert_eq!(detail["module"]["manifest"]["depends"], json!(["sale"]));
+    assert_eq!(detail["dependencies"]["depends"], json!(["sale"]));
+    assert_eq!(detail["tree"]["root"]["depends"][0]["name"], "sale");
+    assert_eq!(detail["tree"]["truncated"], false);
+    let (_, sale) = api.get("/api/v1/projects/shop/module-index/sale").await;
+    assert_eq!(
+        sale["dependencies"]["used_by"],
+        json!(["needs_web", "shop_custom"])
+    );
+    assert_eq!(sale["module"]["shadowed"][0]["source"], "custom");
+    let (_, web) = api
+        .get("/api/v1/projects/shop/module-index/needs_web")
+        .await;
+    assert_eq!(
+        web["dependencies"]["problems"],
+        json!({ "website": "missing" })
+    );
+    let (_, looped) = api.get("/api/v1/projects/shop/module-index/loop_a").await;
+    assert_eq!(looped["dependencies"]["in_cycle"], true);
+
+    for (path, status, code) in [
+        ("website", StatusCode::NOT_FOUND, "module_not_found"),
+        ("Bad-Name", StatusCode::BAD_REQUEST, "invalid_module"),
+        ("..", StatusCode::BAD_REQUEST, "invalid_module"),
+    ] {
+        let (got, err) = api
+            .get(&format!("/api/v1/projects/shop/module-index/{path}"))
+            .await;
+        assert_eq!(got, status, "{path}: {err}");
+        assert_eq!(err["error"], code, "{path}");
+    }
+}

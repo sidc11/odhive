@@ -310,6 +310,16 @@ export class ApiClient {
     return this.get(`${this.projectPath(project)}/modules`)
   }
 
+  /** The module browser's list: manifest, problems and state per database, filtered. */
+  moduleIndex(project: string, query: Query<'list_module_index'> = {}): Promise<Ok<'list_module_index', 200>> {
+    return this.get(`${this.projectPath(project)}/module-index`, query)
+  }
+
+  /** One module: manifest, shadowed copies, dependencies, tree and states. */
+  moduleDetail(project: string, module: string): Promise<Ok<'get_module', 200>> {
+    return this.get(`${this.projectPath(project)}/module-index/${segment(module)}`)
+  }
+
   confirmFix(project: string, instance: string): Promise<Ok<'confirm_fix', 200>> {
     return this.post(`${this.instancePath(project, instance)}/fix/confirm`)
   }

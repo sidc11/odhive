@@ -5,6 +5,7 @@
 //! [`state`] puts it next to its state in a database.
 
 pub mod actions;
+pub mod browse;
 pub mod deps;
 pub mod index;
 pub mod state;

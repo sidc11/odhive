@@ -1821,3 +1821,106 @@ async fn an_instance_does_not_start_while_a_job_works_on_its_database() {
         .await;
     assert!(status.is_success(), "{body}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn module_index_shows_the_state_in_each_instance_database() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_290).await;
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/shop/instances",
+            Some(json!({ "id": "test" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let manifest = |dir: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), text).expect("manifest");
+    };
+    manifest(env.source_dir().join("odoo/addons/base"), "{}");
+    manifest(
+        env.source_dir().join("addons/sale"),
+        "{'version': '1.1', 'category': 'Sales/Sales'}",
+    );
+    manifest(
+        env.project_dir("shop").join("addons/shop_custom"),
+        "{'depends': ['sale']}",
+    );
+    // `shop_main` has `sale` installed at 1.0 (the manifest says 1.1);
+    // `shop_test` doesn't exist.
+    odoo_like_db(&pg, "shop_main");
+    pg.psql(
+        "shop_main",
+        "INSERT INTO ir_module_module (name, state, latest_version) VALUES \
+             ('sale', 'installed', '19.0.1.0'), ('shop_custom', 'uninstalled', NULL)",
+    );
+
+    let (status, list) = api.get("/api/v1/projects/shop/module-index").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let dbs = list["databases"].as_array().expect("databases");
+    assert_eq!(dbs.len(), 2, "{list}");
+    assert_eq!(dbs[0]["name"], "shop_main");
+    assert_eq!(dbs[0]["instances"], json!(["main"]));
+    assert_eq!(dbs[0]["series"], "19.0");
+    assert_eq!(dbs[0]["error"], Value::Null);
+    assert_eq!(dbs[1]["name"], "shop_test");
+    assert!(dbs[1]["error"].is_string(), "{list}");
+    let row = |list: &Value, name: &str| {
+        list["modules"]
+            .as_array()
+            .expect("modules")
+            .iter()
+            .find(|m| m["technical_name"] == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("{name} not listed: {list}"))
+    };
+    let sale = row(&list, "sale");
+    assert_eq!(
+        sale["states"],
+        json!({ "shop_main": { "state": "installed", "installed_version": "19.0.1.0", "needs_update": true } })
+    );
+    assert_eq!(
+        row(&list, "shop_custom")["states"]["shop_main"]["state"],
+        "uninstalled"
+    );
+
+    let names = |list: &Value| -> Vec<String> {
+        list["modules"]
+            .as_array()
+            .expect("modules")
+            .iter()
+            .map(|m| m["technical_name"].as_str().expect("name").to_owned())
+            .collect()
+    };
+    for (query, want) in [
+        ("state=installed", vec!["base", "sale"]),
+        ("state=needs_update", vec!["sale"]),
+        ("state=not_installed", vec!["shop_custom"]),
+        ("state=installed&database=shop_main", vec!["base", "sale"]),
+    ] {
+        let (status, list) = api
+            .get(&format!("/api/v1/projects/shop/module-index?{query}"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{query}: {list}");
+        assert_eq!(names(&list), want, "{query}");
+    }
+    let (_, only) = api
+        .get("/api/v1/projects/shop/module-index?database=shop_main")
+        .await;
+    assert_eq!(only["databases"].as_array().map(Vec::len), Some(1));
+
+    // The detail carries the same states, and works with nothing running.
+    let (status, detail) = api.get("/api/v1/projects/shop/module-index/sale").await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["states"]["shop_main"]["needs_update"], true);
+    assert_eq!(detail["dependencies"]["used_by"], json!(["shop_custom"]));
+    let (_, running) = api.get("/api/v1/instances").await;
+    assert_eq!(running, json!([]));
+}
