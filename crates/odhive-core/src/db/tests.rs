@@ -2226,3 +2226,81 @@ async fn active_mail_servers_are_listed_in_odoos_order() {
             .is_err()
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn module_states_are_read_by_name() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    pg.sql("CREATE DATABASE odoo_db").await;
+    pg.sql("CREATE DATABASE fresh").await;
+    pg.sql("CREATE DATABASE no_base").await;
+    sql_in(
+        &pg,
+        "odoo_db",
+        "CREATE TABLE ir_module_module (id serial PRIMARY KEY, name varchar, \
+             state varchar, latest_version varchar); \
+         INSERT INTO ir_module_module (name, state, latest_version) VALUES \
+           ('web', 'to upgrade', '19.0.1.0'), \
+           ('base', 'installed', '19.0.1.3'), \
+           ('Zed', 'installed', '19.0.1.0'), \
+           ('sale', 'uninstalled', ''), \
+           ('shop', 'to install', NULL), \
+           ('odd', 'weird', '1.0'), \
+           (NULL, 'installed', '1.0')",
+    )
+    .await;
+    sql_in(
+        &pg,
+        "no_base",
+        "CREATE TABLE ir_module_module (name varchar, state varchar, latest_version varchar); \
+         INSERT INTO ir_module_module VALUES ('base', 'to install', NULL)",
+    )
+    .await;
+    let target = PgTarget::for_project(
+        &options(&[
+            ("db_host", pg.socket_dir.to_str().expect("utf-8")),
+            ("db_port", "5432"),
+        ]),
+        &EnvVars::default(),
+    );
+    let found = module_states(&target, "odoo_db", TIMEOUT)
+        .await
+        .expect("read");
+    assert_eq!(found.series.as_deref(), Some("19.0"));
+    let names: Vec<&str> = found.modules.iter().map(|m| m.name.as_str()).collect();
+    // Byte order, so `get` can search it.
+    assert_eq!(names, ["Zed", "base", "odd", "sale", "shop", "web"]);
+    for name in names {
+        assert_eq!(found.get(name).map(|m| m.name.as_str()), Some(name));
+    }
+    assert_eq!(
+        found.get("web"),
+        Some(&DatabaseModule {
+            name: "web".into(),
+            state: ModuleState::ToUpgrade,
+            installed_version: Some("19.0.1.0".into()),
+        })
+    );
+    assert_eq!(found.get("sale").expect("sale").installed_version, None);
+    assert_eq!(
+        found.get("shop").expect("shop").state,
+        ModuleState::ToInstall
+    );
+    assert_eq!(found.get("odd").expect("odd").state, ModuleState::Other);
+    assert!(found.get("missing").is_none());
+
+    let bare = module_states(&target, "no_base", TIMEOUT)
+        .await
+        .expect("read");
+    assert_eq!(bare.series, None);
+    assert_eq!(bare.modules.len(), 1);
+    assert_eq!(
+        module_states(&target, "fresh", TIMEOUT)
+            .await
+            .expect("no table"),
+        DatabaseModules::default()
+    );
+    assert!(module_states(&target, "missing", TIMEOUT).await.is_err());
+}

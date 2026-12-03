@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::PgTarget;
-use super::list::pg_message;
-use crate::envcheck::postgres::{self, ConnectError};
+use super::list::{connect_message, pg_message};
+use crate::envcheck::postgres;
 
 /// Most servers named.
 pub const MAX_LISTED_SERVERS: i64 = 20;
@@ -38,11 +38,7 @@ pub async fn active_mail_servers(
 ) -> Result<Vec<MailServer>, String> {
     let conn = postgres::connect(target, timeout)
         .await
-        .map_err(|e| match e {
-            ConnectError::Tls(mode) => format!("db_sslmode = {} needs TLS", mode.as_str()),
-            ConnectError::Refused { label, .. } => format!("{label}: the login was refused"),
-            ConnectError::Unreachable(tried) => tried.join("; "),
-        })?;
+        .map_err(connect_message)?;
     let client = postgres::connect_db(target, &conn.place, database, timeout).await?;
     drop(conn);
     let read = async {
