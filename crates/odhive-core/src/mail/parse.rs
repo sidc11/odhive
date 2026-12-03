@@ -16,7 +16,7 @@ pub const MAX_INDEX_ADDRESSES: usize = 20;
 pub const PREVIEW_CHARS: usize = 160;
 
 /// One mailbox: optional display name and address.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct Mailbox {
     /// Display name, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -27,7 +27,7 @@ pub struct Mailbox {
 
 /// What the index keeps of a message (read from its headers and first text
 /// part).
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct Headline {
     /// `Subject`, decoded; empty when missing.
     pub subject: String,
@@ -49,7 +49,7 @@ pub struct Headline {
 }
 
 /// One attachment, without its bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct AttachmentInfo {
     /// Position among the message's attachments (what
     /// [`attachment`] takes).
@@ -67,7 +67,7 @@ pub struct AttachmentInfo {
 }
 
 /// A whole message, decoded.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
 pub struct ParsedMail {
     /// The headline fields.
     #[serde(flatten)]

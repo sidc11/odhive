@@ -13,7 +13,9 @@
 //! [`WsLimits::max_pending_events`]; beyond that, or when the connection
 //! lags on the event bus, the queue is replaced by a
 //! [`ServerMessage::Snapshot`] of every instance. Job events work the same
-//! way, with [`ServerMessage::JobSnapshot`].
+//! way, with [`ServerMessage::JobSnapshot`]. Mail events (caught, deleted,
+//! cleared) too; in place of the ones a connection could not keep up with
+//! it gets [`ServerMessage::MailMissed`] and reloads what it shows.
 //!
 //! A client that does not take a frame within [`WsLimits::send_timeout`] is
 //! dropped (with a best-effort close frame, code 1008).
@@ -28,6 +30,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use odhive_core::events::{Delivery, LogEvent, Subscription};
 use odhive_core::logs::store::Record;
+use odhive_core::mail::catcher::MailEvent;
 use odhive_core::manager::{InstanceInfo, LogHandle, ManagerEvent};
 use odhive_core::ports::PortOwner;
 use serde::{Deserialize, Serialize};
@@ -116,6 +119,11 @@ pub enum ClientMessage {
     SubscribeJobs,
     /// Stop receiving job progress.
     UnsubscribeJobs,
+    /// Receive every project's mail events (new mail, deletes, clears).
+    /// Answered with [`ServerMessage::MailSubscribed`].
+    SubscribeMail,
+    /// Stop receiving mail events.
+    UnsubscribeMail,
 }
 
 /// A message from the server.
@@ -196,6 +204,16 @@ pub enum ServerMessage {
         /// The jobs, oldest first.
         jobs: Vec<Job>,
     },
+    /// Mail events will be sent from now on.
+    MailSubscribed,
+    /// Mail events, oldest first.
+    MailEvents {
+        /// The events.
+        events: Vec<MailEvent>,
+    },
+    /// Mail events were lost (the connection fell behind): reload the
+    /// inboxes shown.
+    MailMissed,
     /// A client message was refused; the connection stays open.
     Error(ErrorBody),
 }
@@ -334,6 +352,7 @@ struct Connection {
     unread: usize,
     events: Feed<ManagerEvent>,
     jobs: Feed<JobEvent>,
+    mail: Feed<MailEvent>,
     flush_at: Option<Instant>,
 }
 
@@ -350,6 +369,7 @@ impl Connection {
             unread: 0,
             events: Feed::off(),
             jobs: Feed::off(),
+            mail: Feed::off(),
             flush_at: None,
         }
     }
@@ -411,6 +431,11 @@ impl Connection {
                 }
                 d = self.jobs.recv() => {
                     if self.jobs.on(d, self.limits.max_pending_events) {
+                        self.schedule();
+                    }
+                }
+                d = self.mail.recv() => {
+                    if self.mail.on(d, self.limits.max_pending_events) {
                         self.schedule();
                     }
                 }
@@ -494,6 +519,14 @@ impl Connection {
                 self.jobs.stop();
                 Ok(())
             }
+            ClientMessage::SubscribeMail => {
+                self.mail.start(self.svc.mail().subscribe());
+                self.send(&ServerMessage::MailSubscribed).await
+            }
+            ClientMessage::UnsubscribeMail => {
+                self.mail.stop();
+                Ok(())
+            }
         }
     }
 
@@ -572,6 +605,13 @@ impl Connection {
             }
             Ok(events) if !events.is_empty() => {
                 self.send(&ServerMessage::JobEvents { events }).await?;
+            }
+            Ok(_) => {}
+        }
+        match self.mail.take() {
+            Err(()) => self.send(&ServerMessage::MailMissed).await?,
+            Ok(events) if !events.is_empty() => {
+                self.send(&ServerMessage::MailEvents { events }).await?;
             }
             Ok(_) => {}
         }

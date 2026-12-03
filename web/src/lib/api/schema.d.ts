@@ -707,6 +707,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/mail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the project's caught mail, newest first, optionally searched. */
+        get: operations["list_project_mail"];
+        put?: never;
+        post?: never;
+        /** Deletes every caught message of the project. */
+        delete: operations["clear_project_mail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/mail/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One caught message, decoded: headers, text and HTML bodies (as text,
+         *     never rendered here) and the list of attachments.
+         */
+        get: operations["get_project_mail"];
+        put?: never;
+        post?: never;
+        /** Deletes one caught message. */
+        delete: operations["delete_project_mail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/mail/{id}/attachments/{index}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads one attachment of a caught message, decoded. Always sent as
+         *     `application/octet-stream` for download, whatever type the message
+         *     gave it.
+         */
+        get: operations["download_project_mail_attachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/mail/{id}/raw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Downloads a caught message as it was stored (`.eml`, the envelope kept
+         *     as `Return-Path` and `Delivered-To` headers in front).
+         */
+        get: operations["download_project_mail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/modules": {
         parameters: {
             query?: never;
@@ -1212,6 +1292,25 @@ export interface components {
              */
             id: string;
         };
+        /** @description One attachment, without its bytes. */
+        AttachmentInfo: {
+            /** @description `Content-ID`, for inline images. */
+            content_id?: string | null;
+            /** @description `type/subtype`, lowercase. */
+            content_type: string;
+            /**
+             * @description Position among the message's attachments (what
+             *     [`attachment`] takes).
+             */
+            index: number;
+            /**
+             * @description File name from the message, or `attachment-<n>` when it has none.
+             *     Only ever shown or offered as a download name, never used as a path.
+             */
+            name: string;
+            /** @description Decoded size in bytes. */
+            size: number;
+        };
         /**
          * @description What happens on `ModuleNotFoundError`.
          * @enum {string}
@@ -1324,6 +1423,12 @@ export interface components {
         } | {
             /** @enum {string} */
             op: "unsubscribe_jobs";
+        } | {
+            /** @enum {string} */
+            op: "subscribe_mail";
+        } | {
+            /** @enum {string} */
+            op: "unsubscribe_mail";
         };
         /** @description Progress events emitted while cloning. */
         CloneEvent: {
@@ -1873,6 +1978,31 @@ export interface components {
              */
             timestamp?: string | null;
         };
+        /**
+         * @description What the index keeps of a message (read from its headers and first text
+         *     part).
+         */
+        Headline: {
+            /** @description Number of attachments. */
+            attachments: number;
+            /** @description `Cc`. */
+            cc: components["schemas"]["Mailbox"][];
+            /**
+             * Format: int64
+             * @description `Date` header as Unix seconds, when present and valid.
+             */
+            date?: number | null;
+            /** @description Envelope recipients (`Delivered-To`, Bcc included). */
+            envelope_to: string[];
+            /** @description `From`. */
+            from: components["schemas"]["Mailbox"][];
+            /** @description Start of the text body, whitespace collapsed. */
+            preview: string;
+            /** @description `Subject`, decoded; empty when missing. */
+            subject: string;
+            /** @description `To`. */
+            to: components["schemas"]["Mailbox"][];
+        };
         /** @description Service status. */
         Health: {
             /**
@@ -2361,12 +2491,81 @@ export interface components {
              */
             path: string;
         };
+        /** @description How many messages a clear removed. */
+        MailCleared: {
+            /** @description Messages deleted. */
+            deleted: number;
+        };
+        /** @description A change to a project's inbox. */
+        MailEvent: {
+            /** @enum {string} */
+            kind: "caught";
+            /** @description The new message. */
+            mail: components["schemas"]["StoredMail"];
+            /** @description Project. */
+            project: string;
+        } | {
+            /** @description Its id. */
+            id: string;
+            /** @enum {string} */
+            kind: "deleted";
+            /** @description Project. */
+            project: string;
+        } | {
+            /** @enum {string} */
+            kind: "cleared";
+            /** @description Project. */
+            project: string;
+        };
+        /** @description One page of a project's inbox. */
+        MailList: {
+            /** @description The catcher is on in the project's settings. */
+            catching: boolean;
+            /** @description Messages of this page, newest first. */
+            mails: components["schemas"]["StoredMail"][];
+            /** @description Messages matching the search (all of them without `q`). */
+            matched: number;
+            /**
+             * Format: int32
+             * @description Port the catcher listens on, while it runs.
+             */
+            port?: number | null;
+            /** @description Messages in the inbox. */
+            total: number;
+            /**
+             * Format: int64
+             * @description Size of the inbox in bytes.
+             */
+            total_bytes: number;
+        };
+        /** @description One message, decoded. */
+        MailMessage: components["schemas"]["ParsedMail"] & {
+            /** @description Message id. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When it was caught, Unix milliseconds.
+             */
+            received_ms: number;
+            /**
+             * Format: int64
+             * @description Size of the stored message in bytes.
+             */
+            size: number;
+        };
         /** @description An active outgoing mail server record. */
         MailServer: {
             /** @description The host it sends to. */
             host?: string | null;
             /** @description Its name in Odoo. */
             name: string;
+        };
+        /** @description One mailbox: optional display name and address. */
+        Mailbox: {
+            /** @description Address (`local@domain`); empty when the header had only a name. */
+            address: string;
+            /** @description Display name, if any. */
+            name?: string | null;
         };
         /** @description An event, with the instance it belongs to. */
         ManagerEvent: components["schemas"]["PortOwner"] & components["schemas"]["InstanceEvent"];
@@ -2717,6 +2916,24 @@ export interface components {
          * @enum {string}
          */
         PackageManager: "apt" | "pacman" | "dnf";
+        /** @description A whole message, decoded. */
+        ParsedMail: components["schemas"]["Headline"] & {
+            /** @description The attachments. */
+            attachment_list: components["schemas"]["AttachmentInfo"][];
+            /** @description Every header in order, raw values unfolded. */
+            headers: [
+                string,
+                string
+            ][];
+            /** @description HTML body as sent (never rendered here). */
+            html?: string | null;
+            /** @description `Message-ID`. */
+            message_id?: string | null;
+            /** @description `Reply-To`. */
+            reply_to: components["schemas"]["Mailbox"][];
+            /** @description Text body; made from the HTML body when the message has only HTML. */
+            text?: string | null;
+        };
         /** @description An automatic port that moved away from its starting point. */
         PortChange: {
             /**
@@ -3115,6 +3332,17 @@ export interface components {
             jobs: components["schemas"]["Job"][];
             /** @enum {string} */
             type: "job_snapshot";
+        } | {
+            /** @enum {string} */
+            type: "mail_subscribed";
+        } | {
+            /** @description The events. */
+            events: components["schemas"]["MailEvent"][];
+            /** @enum {string} */
+            type: "mail_events";
+        } | {
+            /** @enum {string} */
+            type: "mail_missed";
         } | (components["schemas"]["ErrorBody"] & {
             /** @enum {string} */
             type: "error";
@@ -3366,6 +3594,21 @@ export interface components {
             status?: components["schemas"]["Status"] | null;
             /** @description A process was running. */
             was_running: boolean;
+        };
+        /** @description One message in the index. */
+        StoredMail: components["schemas"]["Headline"] & {
+            /** @description `<unix-ms>-<seq>`, the file name without `.eml`. */
+            id: string;
+            /**
+             * Format: int64
+             * @description When it was caught, Unix milliseconds.
+             */
+            received_ms: number;
+            /**
+             * Format: int64
+             * @description File size in bytes.
+             */
+            size: number;
         };
         /**
          * @description Output stream a line came from.
@@ -5165,6 +5408,262 @@ export interface operations {
             };
             /** @description Running elsewhere, no venv, database or ports taken */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_project_mail: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Search text: messages whose subject, sender or recipients (To, Cc
+                 *     and envelope recipients, names and addresses) contain it, case
+                 *     ignored. At most 200 characters.
+                 */
+                q?: string;
+                /** @description Matching messages to skip (newest first). */
+                offset?: number;
+                /** @description Messages per page, 1–500 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailList"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    clear_project_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailCleared"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Message id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMessage"];
+                };
+            };
+            /** @description Not a message id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or message */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_project_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Message id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not a message id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or message */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_project_mail_attachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Message id */
+                id: string;
+                /** @description Position among the message's attachments */
+                index: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The attachment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description Not a message id or index */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, message or attachment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    download_project_mail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Message id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The message */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "message/rfc822": number[];
+                };
+            };
+            /** @description Not a message id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or message */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -14,6 +14,7 @@ pub mod environment;
 pub mod error;
 pub mod instances;
 mod jobs;
+pub mod mail;
 pub mod options;
 pub mod postgres_log;
 pub mod projects;
@@ -53,6 +54,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "projects", description = "Projects and their instances"),
         (name = "instances", description = "Running Odoo instances"),
         (name = "databases", description = "Odoo databases and the PostgreSQL server they live on"),
+        (name = "mail", description = "Mail caught by the projects' mail catchers"),
         (name = "jobs", description = "Background work: source clones and project setups"),
         (name = "service", description = "The OdHive service itself"),
     ),
@@ -104,6 +106,10 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(databases::restore_snapshot))
         .routes(routes!(databases::delete_snapshot))
         .routes(routes!(postgres_log::get, postgres_log::put))
+        .routes(routes!(mail::list, mail::clear))
+        .routes(routes!(mail::get, mail::delete))
+        .routes(routes!(mail::download))
+        .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
         .routes(routes!(jobs::list))
         .routes(routes!(jobs::get))

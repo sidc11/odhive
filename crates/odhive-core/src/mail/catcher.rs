@@ -7,18 +7,26 @@
 //! with its settings: started when off, restarted when the settings changed
 //! (on the same port when it is still free), stopped when the catcher was
 //! turned off.
+//!
+//! [`Catchers::open`] hands out a project's store whether its catcher runs or
+//! not (the inbox stays readable after the catcher was turned off), and every
+//! change to an inbox is published as a [`MailEvent`] on
+//! [`Catchers::subscribe`].
 
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use serde::Serialize;
 use thiserror::Error;
 use tokio::sync::Mutex;
 
-use super::listener::{ListenerOptions, MailListener};
-use super::store::{EmlStore, Retention};
+use super::listener::{ListenerOptions, MailListener, MailSink};
+use super::smtp::Envelope;
+use super::store::{EmlStore, Retention, StoredMail};
 use super::{DEFAULT_SMTP_PORT, MailSettings, mail_dir};
+use crate::events::{Subscription, Topic};
 use crate::ports::{AllocError, DEFAULT_SCAN, PortRegistry};
 
 /// Why a catcher could not be started.
@@ -57,6 +65,54 @@ pub enum CatcherError {
     },
 }
 
+/// Mail events held per subscriber.
+pub const MAIL_EVENT_CAPACITY: usize = 256;
+
+/// A change to a project's inbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MailEvent {
+    /// A message was caught (older ones may have been dropped by the
+    /// retention limits on the way).
+    Caught {
+        /// Project.
+        project: String,
+        /// The new message.
+        mail: StoredMail,
+    },
+    /// One message was deleted.
+    Deleted {
+        /// Project.
+        project: String,
+        /// Its id.
+        id: String,
+    },
+    /// Every message of the project was deleted.
+    Cleared {
+        /// Project.
+        project: String,
+    },
+}
+
+/// The listener's sink: keeps the message, then tells the subscribers.
+#[derive(Debug)]
+struct Inbox {
+    project: String,
+    store: Arc<EmlStore>,
+    events: Topic<MailEvent>,
+}
+
+impl MailSink for Inbox {
+    fn deliver(&self, message: Envelope) -> io::Result<()> {
+        let mail = self.store.write(&message)?;
+        self.events.publish(MailEvent::Caught {
+            project: self.project.clone(),
+            mail,
+        });
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 struct Running {
     settings: MailSettings,
@@ -71,6 +127,9 @@ pub struct Catchers {
     registry: PortRegistry,
     first_port: u16,
     running: Mutex<HashMap<String, Running>>,
+    /// Stores of projects whose catcher is off, opened to be read.
+    idle: Mutex<HashMap<String, (PathBuf, Arc<EmlStore>)>>,
+    events: Topic<MailEvent>,
 }
 
 impl Catchers {
@@ -88,7 +147,21 @@ impl Catchers {
             registry,
             first_port,
             running: Mutex::default(),
+            idle: Mutex::default(),
+            events: Topic::new(MAIL_EVENT_CAPACITY),
         }
+    }
+
+    /// Every inbox change from now on.
+    #[must_use]
+    pub fn subscribe(&self) -> Subscription<MailEvent> {
+        self.events.subscribe()
+    }
+
+    /// Tells the subscribers about a change made through a store handed out
+    /// by [`Catchers::open`] (delete, clear).
+    pub fn publish(&self, event: MailEvent) {
+        self.events.publish(event);
     }
 
     /// Makes `project`'s catcher match `settings` and returns its port, or
@@ -115,24 +188,38 @@ impl Catchers {
         let old_port = old.as_ref().map(|r| r.listener.port());
         if let Some(r) = old {
             r.listener.stop().await;
+            // Readable until the next open looks at it again.
+            self.idle
+                .lock()
+                .await
+                .insert(project.to_owned(), (r.dir, r.store));
         }
         if !settings.catch {
             return Ok(None);
         }
         let reservation = self.allocate(project, settings.port, old_port)?;
         let port = reservation.port();
-        let store = Arc::new(open_store(project, dir.clone(), Retention::from(settings)).await?);
-        let listener = MailListener::start(
-            reservation,
-            ListenerOptions::from_settings(settings),
-            Arc::clone(&store),
-        )
-        .await
-        .map_err(|source| CatcherError::Bind {
+        let idle = self.idle.lock().await.remove(project);
+        let store = match idle {
+            Some((d, store)) if d == dir => {
+                set_retention(project, &store, Retention::from(settings)).await?;
+                store
+            }
+            _ => Arc::new(open_store(project, dir.clone(), Retention::from(settings)).await?),
+        };
+        let sink = Arc::new(Inbox {
             project: project.to_owned(),
-            port,
-            source,
-        })?;
+            store: Arc::clone(&store),
+            events: self.events.clone(),
+        });
+        let listener =
+            MailListener::start(reservation, ListenerOptions::from_settings(settings), sink)
+                .await
+                .map_err(|source| CatcherError::Bind {
+                    project: project.to_owned(),
+                    port,
+                    source,
+                })?;
         tracing::info!(project, port, "mail catcher listening");
         running.insert(
             project.to_owned(),
@@ -190,8 +277,43 @@ impl Catchers {
             .map(|r| Arc::clone(&r.store))
     }
 
-    /// Stops `project`'s catcher (e.g. the project was deleted).
+    /// `project`'s store: the running catcher's, else one opened from
+    /// `<project_dir>/mail/` (kept for the next call) — so the inbox stays
+    /// readable with the catcher off. The retention limits of `settings`
+    /// are applied to a store that is not running.
+    ///
+    /// # Errors
+    /// The folder exists but cannot be read.
+    pub async fn open(
+        &self,
+        project: &str,
+        project_dir: &Path,
+        settings: &MailSettings,
+    ) -> Result<Arc<EmlStore>, CatcherError> {
+        let dir = mail_dir(project_dir);
+        if let Some(r) = self.running.lock().await.get(project)
+            && r.dir == dir
+        {
+            return Ok(Arc::clone(&r.store));
+        }
+        let mut idle = self.idle.lock().await;
+        let retention = Retention::from(settings);
+        if let Some((d, store)) = idle.get(project)
+            && *d == dir
+        {
+            let store = Arc::clone(store);
+            set_retention(project, &store, retention).await?;
+            return Ok(store);
+        }
+        let store = Arc::new(open_store(project, dir.clone(), retention).await?);
+        idle.insert(project.to_owned(), (dir, Arc::clone(&store)));
+        Ok(store)
+    }
+
+    /// Stops `project`'s catcher and lets go of its store (e.g. the project
+    /// was deleted).
     pub async fn stop(&self, project: &str) {
+        self.idle.lock().await.remove(project);
         let r = self.running.lock().await.remove(project);
         if let Some(r) = r {
             r.listener.stop().await;
@@ -205,6 +327,25 @@ impl Catchers {
             r.listener.stop().await;
         }
     }
+}
+
+/// Applies new limits to an open store on the blocking pool.
+async fn set_retention(
+    project: &str,
+    store: &Arc<EmlStore>,
+    retention: Retention,
+) -> Result<(), CatcherError> {
+    let s = Arc::clone(store);
+    tokio::task::spawn_blocking(move || s.set_retention(retention))
+        .await
+        .map_err(io::Error::other)
+        .and_then(|r| r)
+        .map(drop)
+        .map_err(|source| CatcherError::Store {
+            project: project.to_owned(),
+            dir: store.dir().to_owned(),
+            source,
+        })
 }
 
 /// Opens (indexes and prunes) a store on the blocking pool.

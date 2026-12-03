@@ -13,6 +13,7 @@ use odhive_core::db::{self, PgTarget};
 use odhive_core::envcheck::CheckOptions;
 use odhive_core::launch::{self, LoadedProject, Prepared, Target};
 use odhive_core::mail::catcher::Catchers;
+use odhive_core::mail::store::EmlStore;
 use odhive_core::manager::{InstanceInfo, Manager, Notice, StopOutcome};
 use odhive_core::modules::{ModuleEntry, list_modules};
 use odhive_core::pglog::{self, SearchDir};
@@ -396,6 +397,20 @@ impl Service {
             .ensure(&project.config.name, project.dir(), &project.config.mail)
             .await
             .map_err(|e| ApiError::conflict("mail_catcher_unavailable", e.to_string()))
+    }
+
+    /// The mail catchers (their inbox events).
+    pub fn mail(&self) -> &Catchers {
+        &self.inner.mail
+    }
+
+    /// `project`'s inbox, whether its catcher runs or not.
+    pub(crate) async fn mail_store(&self, project: &LoadedProject) -> ApiResult<Arc<EmlStore>> {
+        self.inner
+            .mail
+            .open(&project.config.name, project.dir(), &project.config.mail)
+            .await
+            .map_err(|e| ApiError::internal(e.to_string()))
     }
 
     /// [`launch::prepare`] with the project's mail catcher.
