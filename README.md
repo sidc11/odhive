@@ -108,6 +108,10 @@ The **Help** page inside OdHive walks through everything below.
   `127.0.0.1` that never relays, text view by default, HTML in a locked-down
   frame (no scripts, forms or outside images), attachments as downloads, a
   new-mail badge and `odhive mail list | show | clear`. On for new projects.
+- **Module browser** — every module a project can load (your folders, Odoo
+  and Enterprise) with its manifest, state in each database (installed, needs
+  update, …), dependency tree and "used by", install or update in one click,
+  and `odhive modules list | show`. Manifests are read, never run.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.

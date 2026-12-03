@@ -10,6 +10,7 @@ export const HELP_TOPIC_IDS = [
   'getting-started',
   'start-stop',
   'update-module',
+  'modules',
   'reload',
   'databases',
   'mail',
@@ -310,6 +311,68 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'When you need it',
         blocks: [
           p('Python code only needs a restart. Changed fields, views, menus, security rules and data files need an update. With **Reload Odoo for me** on, OdHive does this for you when you save — see [Reload when you save files](/help/reload).'),
+          tip('To see which modules need an update, open **Modules** on the project page and choose **Needs update** — see [Modules](/help/modules).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'modules',
+    group: 'How to',
+    title: 'Modules',
+    summary: 'See every module the project can load, its state in each database and what it depends on.',
+    keywords: ['module', 'modules', 'addon', 'addons', 'apps', 'manifest', 'depends', 'dependency', 'install', 'uninstall', 'state'],
+    sections: [
+      {
+        id: 'page',
+        heading: 'The Modules page',
+        blocks: [
+          p('Open **Modules** on the project page, or type “modules” in the [command palette](/help/shortcuts). It lists every module the project’s Odoo can load — from your module folders, Odoo and Enterprise — and how each database stands with it. Odoo doesn’t need to run: OdHive reads the manifests and the databases itself.'),
+          p('Search by technical name, name or summary, or narrow the list by **Source**, **State**, **Category** and, when the project’s Odoo servers use more than one database, **Database**. **Clear filters** shows everything again; **Reload** reads the folders and databases again, for example after an install.'),
+          tip('Pages start simple: the list shows your own modules first. Switch on **Show Odoo and Enterprise modules by default** to start with all sources. The **Source** filter changes it either way.'),
+        ],
+      },
+      {
+        id: 'states',
+        heading: 'States in each database',
+        blocks: [
+          p('Each module shows a chip per database (with the database’s name when there are several):'),
+          list(
+            '**installed** — installed and up to date.',
+            '**needs update** — installed, but its manifest has a newer version: update it to load the changes.',
+            '**not installed** — Odoo knows it but it isn’t installed.',
+            '**to install**, **to update**, **to remove** — Odoo does this at its next module update.',
+            '**not installable** — Odoo marked it as not installable.',
+            '**not listed** — the database doesn’t know it yet (added after Odoo’s last Update Apps List). Installing it lists it.',
+          ),
+          p('**manifest error**, **dependency problem** and **cycle** mark modules Odoo can’t load: a manifest it can’t read, a dependency that is missing or not installable, or modules that depend on each other in a circle. **App** marks applications.'),
+          tip('A database that can’t be read — missing, or PostgreSQL not running — shows a note instead of chips.'),
+        ],
+      },
+      {
+        id: 'detail',
+        heading: 'A module’s details',
+        blocks: [
+          p('Choose a module to see its manifest (version, category, license, whether it installs itself), its folder, and the copies Odoo doesn’t load when two folders hold a module with the same name — the folder Odoo reads first wins.'),
+          p('**Dependencies** shows the tree of what it depends on, with missing or broken modules marked, and **Used by** the modules that depend on it; choose one to open it. **Open manifest in the editor** opens `__manifest__.py` in your editor; **Copy folder path** copies the folder.'),
+          tip('OdHive reads manifests as plain text and never runs them, so a manifest with code in it is safe to list.'),
+        ],
+      },
+      {
+        id: 'install',
+        heading: 'Install, update and uninstall',
+        blocks: [
+          p('Under **In each database**, **Install** or **Update** restarts that Odoo server once with the module (the same as `odoo-bin -i` or `-u`). Press **Reload** when it is running again to see the new state.'),
+          p('OdHive doesn’t uninstall modules: Odoo has no command for it, and removing a module deletes its data. When the module is installed and Odoo runs, **Uninstall in Odoo** opens Odoo’s Apps page, where you uninstall it.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive modules list shop'),
+          command('odhive modules show shop sale'),
+          p('`list` shows your own modules; `--all` adds Odoo and Enterprise. It takes `-s` to search, `-c` for a category, `--state` (`installed`, `not-installed`, `needs-update`, `pending` or `problems`) and `-d` for one database. `show` prints the manifest, the state in each database and the dependency tree. To install, use the page; `odhive update shop sale` updates.'),
         ],
       },
     ],
