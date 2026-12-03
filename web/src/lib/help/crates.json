@@ -561,7 +561,7 @@
     "license": "Apache-2.0 OR MIT",
     "name": "pin-project-lite",
     "repository": "https://github.com/taiki-e/pin-project-lite",
-    "version": "0.2.18"
+    "version": "0.2.19"
   },
   {
     "license": "MIT OR Apache-2.0",
