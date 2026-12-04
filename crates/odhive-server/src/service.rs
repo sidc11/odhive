@@ -18,6 +18,7 @@ use odhive_core::manager::{InstanceInfo, Manager, Notice, StopOutcome};
 use odhive_core::modules::index::{IndexedModule, addons_folders};
 use odhive_core::modules::{ModuleEntry, list_modules};
 use odhive_core::pglog::{self, SearchDir};
+use odhive_core::pgsource::{self, PgSourceError};
 use odhive_core::pidfile::{self, PidRecord, RecordState, RunDir};
 use odhive_core::ports::PortOwner;
 use odhive_core::project::ProjectConfig;
@@ -425,18 +426,59 @@ impl Service {
         Ok(launch::prepare(cfg, &self.inner.paths, project, instances, mail_port).await?)
     }
 
+    /// What the project's Odoo connects to: its Odoo options, or its OdHive
+    /// PostgreSQL container ([`pgsource::target`]; the engine is only asked
+    /// for a project using one).
+    pub(crate) async fn pg_target(
+        &self,
+        cfg: &GlobalConfig,
+        config: &ProjectConfig,
+    ) -> Result<PgTarget, PgSourceError> {
+        pgsource::target(&cfg.containers, &self.inner.paths.data_dir, config).await
+    }
+
+    /// [`Service::pg_target`] for an action that needs the server: a stopped
+    /// container is started and waited for first.
+    pub(crate) async fn pg_target_ready(
+        &self,
+        cfg: &GlobalConfig,
+        config: &ProjectConfig,
+    ) -> Result<PgTarget, PgSourceError> {
+        pgsource::ready_target(
+            &cfg.containers,
+            &self.inner.paths.data_dir,
+            config,
+            pgsource::READY_TIMEOUT,
+        )
+        .await
+    }
+
     /// With the mail catcher on, looks for outgoing mail servers switched
     /// on inside `owner`'s database and reports them as
     /// [`Notice::MailServersActive`]. Runs in the background; a database
     /// that cannot be read is left alone.
-    fn check_mail_servers(&self, project: &LoadedProject, owner: PortOwner, database: String) {
+    fn check_mail_servers(
+        &self,
+        cfg: &GlobalConfig,
+        project: &LoadedProject,
+        owner: PortOwner,
+        database: String,
+    ) {
         if !project.config.mail.catch {
             return;
         }
-        let target = PgTarget::for_project(&project.config.odoo_options, &project.config.env);
+        let svc = self.clone();
+        let (cfg, config) = (cfg.clone(), project.config.clone());
         let timeout = self.inner.env.timeout;
         let manager = self.inner.manager.clone();
         tokio::spawn(async move {
+            let target = match svc.pg_target(&cfg, &config).await {
+                Ok(t) => t,
+                Err(e) => {
+                    tracing::debug!(instance = %owner, "mail servers not checked: {e}");
+                    return;
+                }
+            };
             match db::active_mail_servers(&target, &database, timeout).await {
                 Ok(servers) if !servers.is_empty() => {
                     manager.report(&owner, Notice::MailServersActive { database, servers });
@@ -717,7 +759,7 @@ impl Service {
         };
         drop(reservations);
         if let Some(database) = database {
-            self.check_mail_servers(&project, owner, database);
+            self.check_mail_servers(&cfg, &project, owner, database);
         }
         Ok(info)
     }

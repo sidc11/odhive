@@ -108,11 +108,38 @@ pub fn encode_request(
     target: &str,
     body: Option<&[u8]>,
 ) -> Result<Vec<u8>, HttpError> {
+    encode(method, target, body, "Connection: close\r\n")
+}
+
+/// Builds a request that asks the engine to hand the connection over to a
+/// raw stream (`Connection: Upgrade`, `Upgrade: tcp`), as an exec start does.
+///
+/// # Errors
+/// [`HttpError::BadPath`] when `target` fails [`valid_target`].
+pub fn encode_upgrade_request(
+    method: Method,
+    target: &str,
+    body: Option<&[u8]>,
+) -> Result<Vec<u8>, HttpError> {
+    encode(
+        method,
+        target,
+        body,
+        "Connection: Upgrade\r\nUpgrade: tcp\r\n",
+    )
+}
+
+fn encode(
+    method: Method,
+    target: &str,
+    body: Option<&[u8]>,
+    connection: &str,
+) -> Result<Vec<u8>, HttpError> {
     if !valid_target(target) {
         return Err(HttpError::BadPath);
     }
     let mut out = format!(
-        "{} {target} HTTP/1.1\r\nHost: localhost\r\nUser-Agent: odhive\r\nAccept: application/json\r\nConnection: close\r\n",
+        "{} {target} HTTP/1.1\r\nHost: localhost\r\nUser-Agent: odhive\r\nAccept: application/json\r\n{connection}",
         method.as_str()
     );
     match body {
@@ -230,7 +257,7 @@ fn dechunk(mut data: &[u8]) -> Result<Vec<u8>, HttpError> {
     }
 }
 
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+pub(crate) fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 

@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 use axum::Json;
 use axum::extract::State;
-use odhive_core::db::{self, DatabaseModules, PgTarget, is_module_name};
+use odhive_core::config::GlobalConfig;
+use odhive_core::db::{self, DatabaseModules, is_module_name};
 use odhive_core::launch::LoadedProject;
 use odhive_core::modules::browse::{
     self, FilterError, ModuleFilter, ModuleSummary, StateFilter, states_of,
@@ -116,9 +117,9 @@ pub(super) async fn list(
 ) -> ApiResult<Json<ModuleIndexList>> {
     let filter = ModuleFilter::new(q.q.as_deref(), q.source, q.category.as_deref(), q.state)
         .map_err(|e: FilterError| ApiError::bad_request("invalid_filter", e.to_string()))?;
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     let index = svc.module_scan(&name).await?;
-    let (databases, read) = read_states(&svc, &project, q.database.as_deref()).await?;
+    let (databases, read) = read_states(&svc, &cfg, &project, q.database.as_deref()).await?;
     let (rows, cycles) = tokio::task::spawn_blocking(move || {
         let graph = DependencyGraph::new(&index);
         let rows: Vec<ModuleSummary> = index
@@ -164,7 +165,7 @@ pub(super) async fn get(
             "a module name holds only letters, digits and underscores",
         ));
     }
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     let index = svc.module_scan(&name).await?;
     let pos = index
         .binary_search_by(|m| m.technical_name.as_str().cmp(&module))
@@ -179,7 +180,7 @@ pub(super) async fn get(
         (Some(d), Some(t)) => (d, t),
         _ => return Err(ApiError::internal("module missing from its own graph")),
     };
-    let (databases, read) = read_states(&svc, &project, None).await?;
+    let (databases, read) = read_states(&svc, &cfg, &project, None).await?;
     let mut index = index;
     let module = index.swap_remove(pos);
     let states = states_of(&module, &read);
@@ -210,6 +211,7 @@ fn project_databases(project: &LoadedProject) -> BTreeMap<String, Vec<String>> {
 /// its `error` and left out of the states.
 async fn read_states(
     svc: &Service,
+    cfg: &GlobalConfig,
     project: &LoadedProject,
     only: Option<&str>,
 ) -> ApiResult<(Vec<ModuleDatabase>, Vec<(String, DatabaseModules)>)> {
@@ -224,7 +226,23 @@ async fn read_states(
         wanted = BTreeMap::from([(name, instances)]);
     }
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let target = match svc.pg_target(cfg, config).await {
+        Ok(t) => t,
+        Err(e) => {
+            // The container cannot be used: every database says why.
+            let msg = e.to_string();
+            let databases = wanted
+                .into_iter()
+                .map(|(name, instances)| ModuleDatabase {
+                    name,
+                    instances,
+                    series: None,
+                    error: Some(msg.clone()),
+                })
+                .collect();
+            return Ok((databases, Vec::new()));
+        }
+    };
     let timeout = svc.env_options().timeout;
     let mut tasks = JoinSet::new();
     for (name, instances) in wanted {

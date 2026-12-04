@@ -12,6 +12,7 @@ use axum::extract::{Extension, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use odhive_core::conf::{DATA_DIR, MASK};
+use odhive_core::config::GlobalConfig;
 use odhive_core::db::archive::{self, ExtractLimits};
 use odhive_core::db::{
     self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
@@ -22,6 +23,7 @@ use odhive_core::db::{
 };
 use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
+use odhive_core::pgsource;
 use odhive_core::ports::PortOwner;
 use odhive_core::project::{BackupSettings, ProjectConfig};
 use odhive_core::setup::BACKUPS_DIR;
@@ -56,7 +58,16 @@ pub(super) async fn health(
 ) -> ApiResult<Json<DbHealth>> {
     let (cfg, project) = svc.project(&name)?;
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let target = match svc.pg_target(&cfg, config).await {
+        Ok(t) => t,
+        Err(e) => {
+            return Ok(Json(DbHealth {
+                check: pgsource::failure_check(&e),
+                server: None,
+                settings: PgTarget::nowhere().settings(),
+            }));
+        }
+    };
     let requirement = config
         .resolve_sources(&cfg)
         .ok()
@@ -89,25 +100,31 @@ pub(super) async fn list(
     State(svc): State<Service>,
     Params(name): Params<String>,
 ) -> ApiResult<Json<DatabaseList>> {
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    // A container that cannot be used is reported like an unreachable server.
+    let resolved = svc.pg_target(&cfg, config).await;
+    let target = resolved
+        .as_ref()
+        .map_or_else(|_| PgTarget::nowhere(), Clone::clone);
     let uses: Vec<(String, String)> = config
         .instances
         .iter()
         .map(|i| (i.id.clone(), i.db_name(&config.name)))
         .collect();
     let opts = svc.env_options();
-    Ok(Json(
-        db::list(
-            &target,
-            config.odoo_options.get("dbfilter"),
-            &uses,
-            opts.package_manager,
-            opts.timeout,
-        )
-        .await,
-    ))
+    let mut out = db::list(
+        &target,
+        config.odoo_options.get("dbfilter"),
+        &uses,
+        opts.package_manager,
+        opts.timeout,
+    )
+    .await;
+    if let Err(e) = &resolved {
+        out.error = Some(pgsource::failure_check(e));
+    }
+    Ok(Json(out))
 }
 
 /// What the server is doing right now on the project's databases (the ones
@@ -128,25 +145,31 @@ pub(super) async fn activity(
     State(svc): State<Service>,
     Params(name): Params<String>,
 ) -> ApiResult<Json<Activity>> {
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    // A container that cannot be used is reported like an unreachable server.
+    let resolved = svc.pg_target(&cfg, config).await;
+    let target = resolved
+        .as_ref()
+        .map_or_else(|_| PgTarget::nowhere(), Clone::clone);
     let uses: Vec<(String, String)> = config
         .instances
         .iter()
         .map(|i| (i.id.clone(), i.db_name(&config.name)))
         .collect();
     let opts = svc.env_options();
-    Ok(Json(
-        db::activity(
-            &target,
-            config.odoo_options.get("dbfilter"),
-            &uses,
-            opts.package_manager,
-            opts.timeout,
-        )
-        .await,
-    ))
+    let mut out = db::activity(
+        &target,
+        config.odoo_options.get("dbfilter"),
+        &uses,
+        opts.package_manager,
+        opts.timeout,
+    )
+    .await;
+    if let Err(e) = &resolved {
+        out.error = Some(pgsource::failure_check(e));
+    }
+    Ok(Json(out))
 }
 
 /// A database to create.
@@ -243,7 +266,7 @@ pub(super) async fn create(
             ),
         ));
     }
-    let target = PgTarget::for_project(&project.config.odoo_options, &project.config.env);
+    let target = svc.pg_target_ready(&cfg, &project.config).await?;
     let timeout = svc.env_options().timeout;
     if db::exists(&target, &new.name, timeout).await? {
         return Err(db::CreateError::Exists(new.name).into());
@@ -331,7 +354,7 @@ pub(super) async fn restore(
     }
     let config = &project.config;
     let options = &config.odoo_options;
-    let target = PgTarget::for_project(options, &config.env);
+    let target = svc.pg_target_ready(&cfg, config).await?;
     let timeout = svc.env_options().timeout;
     let tools = pg_tools(config, timeout).await?;
     if db::exists(&target, &q.name, timeout).await? {
@@ -474,7 +497,7 @@ pub(super) async fn delete(
         .into());
     }
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let target = svc.pg_target_ready(&cfg, config).await?;
     let opts = svc.env_options();
     if !lists(&svc, config, &target, &database).await? {
         return Err(DeleteError::NotFound(database).into());
@@ -493,7 +516,7 @@ pub(super) async fn delete(
         if database.len() > db::MAX_SNAPSHOT_SOURCE_LEN {
             return Err(SnapshotError::TooLong(database).into());
         }
-        Some(project_snapshots(config, dir, timeout).await?)
+        Some(project_snapshots(&svc, &cfg, true, config, dir, timeout).await?)
     } else {
         None
     };
@@ -618,7 +641,7 @@ pub(super) async fn duplicate(
         return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
     }
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let target = svc.pg_target_ready(&cfg, config).await?;
     let timeout = svc.env_options().timeout;
     if !lists(&svc, config, &target, &dup.source).await? {
         return Err(DuplicateError::NotFound(dup.source).into());
@@ -732,12 +755,20 @@ async fn restart_users(
 
 /// The project's snapshot settings: its server, client tools, folders.
 async fn project_snapshots(
+    svc: &Service,
+    cfg: &GlobalConfig,
+    ready: bool,
     config: &ProjectConfig,
     dir: &Path,
     timeout: std::time::Duration,
 ) -> ApiResult<Snapshots> {
     Ok(Snapshots {
-        target: PgTarget::for_project(&config.odoo_options, &config.env),
+        // Listing does not start a stopped container; changes do.
+        target: if ready {
+            svc.pg_target_ready(cfg, config).await?
+        } else {
+            svc.pg_target(cfg, config).await?
+        },
         tools: pg_tools(config, timeout).await?,
         cwd: dir.to_path_buf(),
         env: config.env.clone(),
@@ -808,11 +839,19 @@ pub(super) async fn snapshot(
     if database.len() > db::MAX_SNAPSHOT_SOURCE_LEN {
         return Err(SnapshotError::TooLong(database).into());
     }
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     svc.ensure_not_setting_up(&name)?;
     svc.ensure_database_idle(&name, &database)?;
     let config = &project.config;
-    let snaps = project_snapshots(config, project.dir(), svc.env_options().timeout).await?;
+    let snaps = project_snapshots(
+        &svc,
+        &cfg,
+        true,
+        config,
+        project.dir(),
+        svc.env_options().timeout,
+    )
+    .await?;
     if !lists(&svc, config, &snaps.target, &database).await? {
         return Err(SnapshotError::NotFound(database).into());
     }
@@ -864,9 +903,16 @@ pub(super) async fn list_snapshots(
     State(svc): State<Service>,
     Params(name): Params<String>,
 ) -> ApiResult<Json<Vec<db::Snapshot>>> {
-    let (_, project) = svc.project(&name)?;
-    let snaps =
-        project_snapshots(&project.config, project.dir(), svc.env_options().timeout).await?;
+    let (cfg, project) = svc.project(&name)?;
+    let snaps = project_snapshots(
+        &svc,
+        &cfg,
+        false,
+        &project.config,
+        project.dir(),
+        svc.env_options().timeout,
+    )
+    .await?;
     Ok(Json(snaps.list().await?))
 }
 
@@ -896,11 +942,19 @@ pub(super) async fn restore_snapshot(
     Body(req): Body<SnapshotRequest>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let (database, _) = db::parse_snapshot_name(&snapshot)?;
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     svc.ensure_not_setting_up(&name)?;
     svc.ensure_database_idle(&name, &database)?;
     let config = &project.config;
-    let snaps = project_snapshots(config, project.dir(), svc.env_options().timeout).await?;
+    let snaps = project_snapshots(
+        &svc,
+        &cfg,
+        true,
+        config,
+        project.dir(),
+        svc.env_options().timeout,
+    )
+    .await?;
     if !snaps
         .list()
         .await?
@@ -964,10 +1018,17 @@ pub(super) async fn delete_snapshot(
     Params((name, snapshot)): Params<(String, String)>,
 ) -> ApiResult<StatusCode> {
     let (database, _) = db::parse_snapshot_name(&snapshot)?;
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
     svc.ensure_database_idle(&name, &database)?;
-    let snaps =
-        project_snapshots(&project.config, project.dir(), svc.env_options().timeout).await?;
+    let snaps = project_snapshots(
+        &svc,
+        &cfg,
+        true,
+        &project.config,
+        project.dir(),
+        svc.env_options().timeout,
+    )
+    .await?;
     snaps.delete(&snapshot).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1112,7 +1173,7 @@ pub(super) async fn backup(
         return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
     }
     let config = &project.config;
-    let target = PgTarget::for_project(&config.odoo_options, &config.env);
+    let target = svc.pg_target_ready(&cfg, config).await?;
     let timeout = svc.env_options().timeout;
     let tools = pg_tools(config, timeout).await?;
     if !lists(&svc, config, &target, &database).await? {
