@@ -235,3 +235,60 @@ fn exec_ids_must_be_hex() {
         None
     );
 }
+
+/// Without stdin the client must not half-close the upgraded connection
+/// while the program runs: rootless Podman (4.9) forwards that EOF to conmon
+/// as "stdin closed" and, when the program has already ended, resets the
+/// connection before the output arrives.
+#[tokio::test]
+async fn without_stdin_the_connection_stays_open_until_the_output_ends() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let server = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.expect("accept");
+        let (_, create) = read_request(&mut s).await;
+        s.write_all(&json_reply("201 Created", r#"{"Id":"abc123"}"#))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+
+        let (mut s, _) = listener.accept().await.expect("accept");
+        read_request(&mut s).await;
+        s.write_all(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+            .await
+            .expect("write");
+        // Nothing (no EOF either) may come from the client while it runs.
+        let mut byte = [0u8; 1];
+        let early = tokio::time::timeout(Duration::from_millis(300), s.read(&mut byte)).await;
+        let half_closed = matches!(early, Ok(Ok(0)));
+        s.write_all(&frame(1, b"dump")).await.expect("write");
+        s.shutdown().await.ok();
+
+        let (mut s, _) = listener.accept().await.expect("accept");
+        read_request(&mut s).await;
+        s.write_all(&json_reply("200 OK", r#"{"ExitCode":0,"Running":false}"#))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+        (create, half_closed)
+    });
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        None::<&'static [u8]>,
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("run");
+    assert!(r.success());
+    assert_eq!(out, b"dump");
+    let (create, half_closed) = server.await.expect("server");
+    let v: serde_json::Value = serde_json::from_str(&create).expect("json");
+    assert_eq!(v["AttachStdin"], false);
+    assert!(!half_closed, "stdin closed although none was attached");
+}

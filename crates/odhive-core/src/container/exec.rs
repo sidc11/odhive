@@ -197,12 +197,20 @@ where
         });
     }
 
-    let feeder = stdin.map(|mut input| {
-        tokio::spawn(async move {
+    // Without stdin the write half is kept (not dropped, which would close
+    // it) until the output has ended: rootless Podman passes that EOF on to
+    // conmon and resets the connection when the program has already exited.
+    let mut unused_write_half = None;
+    let feeder = match stdin {
+        Some(mut input) => Some(tokio::spawn(async move {
             tokio::io::copy(&mut input, &mut wr).await?;
             wr.shutdown().await
-        })
-    });
+        })),
+        None => {
+            unused_write_half = Some(wr);
+            None
+        }
+    };
 
     let mut reader = std::io::Cursor::new(leftover).chain(rd);
     let mut stderr = Vec::new();
@@ -235,6 +243,7 @@ where
         // answer, not a transport error.
         let _ = f.await;
     }
+    drop(unused_write_half);
     Ok(stderr)
 }
 
