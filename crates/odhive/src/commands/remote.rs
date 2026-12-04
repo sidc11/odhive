@@ -80,7 +80,8 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Mail(_)
         | Command::Modules(_)
         | Command::Pg(_)
-        | Command::Update(_) => {
+        | Command::Update(_)
+        | Command::Install(_) => {
             unreachable!("dispatched by the commands module")
         }
     };
@@ -611,6 +612,8 @@ enum Action {
     Restart,
     /// Restart with `-u <modules>` once.
     Update(Vec<String>),
+    /// Restart with `-i <modules>` once.
+    Install(Vec<String>),
 }
 
 impl Action {
@@ -619,12 +622,14 @@ impl Action {
             Self::Start => "start",
             Self::Restart => "restart",
             Self::Update(_) => "update",
+            Self::Install(_) => "modules",
         }
     }
 
     fn body(&self) -> Option<serde_json::Value> {
         match self {
             Self::Update(modules) => Some(json!({ "modules": modules })),
+            Self::Install(modules) => Some(json!({ "install": modules })),
             _ => None,
         }
     }
@@ -652,16 +657,55 @@ pub async fn update(c: &Client, args: &crate::cli::UpdateArgs) -> anyhow::Result
     run(c, &target, args.quiet, &Action::Update(modules)).await
 }
 
+/// `odhive install`: restarts one instance with `-i <modules>` and shows
+/// its output until it ends or Ctrl+C.
+pub async fn install(c: &Client, args: &crate::cli::InstallArgs) -> anyhow::Result<ExitCode> {
+    let modules = install_modules(&args.modules)?;
+    let p = project(c, &args.target.project).await?;
+    let picked = select(&p, &args.target)?;
+    let [one] = picked.as_slice() else {
+        bail!(
+            "project {} has {} instances; name one: `odhive install {}#<instance> …`",
+            p.name,
+            picked.len(),
+            p.name
+        );
+    };
+    let target = Target {
+        project: p.name.clone(),
+        instance: Some(one.id.clone()),
+    };
+    note(format!("installing {} on {target}", modules.join(", ")));
+    run(c, &target, args.quiet, &Action::Install(modules)).await
+}
+
 /// The module list for an update (`sale stock` or `sale,stock`), checked
 /// as the API does; whether the modules exist is checked by the service.
 fn update_modules(modules: &[String]) -> anyhow::Result<Vec<String>> {
-    use odhive_core::modules::{UpdateError, update_args};
+    module_list(modules, odhive_core::modules::update_args)
+}
+
+/// The module list for an install, checked as the API does (`all` refused).
+fn install_modules(modules: &[String]) -> anyhow::Result<Vec<String>> {
+    module_list(modules, odhive_core::modules::install_args)
+}
+
+/// [`odhive_core::modules::update_args`] or `install_args`.
+type ModuleCheck = fn(
+    &[String],
+    &[odhive_core::modules::ModuleEntry],
+) -> Result<Vec<std::ffi::OsString>, odhive_core::modules::UpdateError>;
+
+/// Splits, checks with `check` (names only: whether the modules exist is
+/// checked by the service) and dedupes `modules`, order kept.
+fn module_list(modules: &[String], check: ModuleCheck) -> anyhow::Result<Vec<String>> {
+    use odhive_core::modules::UpdateError;
     let list: Vec<String> = modules
         .iter()
         .flat_map(|m| m.split(','))
         .map(str::to_owned)
         .collect();
-    match update_args(&list, &[]) {
+    match check(&list, &[]) {
         Ok(_) | Err(UpdateError::Unknown(_)) => {}
         Err(e) => bail!("{e}"),
     }
@@ -987,5 +1031,22 @@ mod tests {
             .map(|i| format!("m{i}"))
             .collect();
         assert!(update_modules(&many).is_err());
+    }
+
+    #[test]
+    fn install_modules_are_checked_like_the_api_does() {
+        let install =
+            |m: &[&str]| install_modules(&m.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+        assert_eq!(
+            install(&["sale,stock", "sale"]).expect("ok"),
+            ["sale", "stock"]
+        );
+        let err = install(&["all"]).expect_err("all is refused");
+        assert!(
+            err.to_string().contains("only works for an update"),
+            "{err}"
+        );
+        assert!(install(&[]).is_err());
+        assert!(install(&["Sale"]).is_err());
     }
 }

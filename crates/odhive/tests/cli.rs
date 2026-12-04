@@ -17,6 +17,12 @@ use std::time::{Duration, Instant};
 
 use odhive_core::project::{Instance, ProjectConfig};
 use odhive_core::python::find_executable;
+
+// The API tests' throwaway PostgreSQL server, shared rather than copied
+// (not every helper of it is used here).
+#[path = "../../odhive-server/tests/common/pg.rs"]
+#[allow(dead_code)]
+mod pg;
 use rustix::process::{Pid, Signal, kill_process};
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -1683,4 +1689,187 @@ fn pg_commands_manage_odhives_containers_through_the_service() {
     assert!(out.contains("no PostgreSQL containers"), "{out}");
 
     assert!(env.run(&["quit"]).status.success());
+}
+
+/// `odhive logs` of `target` once it contains `needle`.
+fn eventually_logs(env: &Env, target: &str, needle: &str) -> String {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let logs = env.ok(&["logs", target, "-n", "400"]);
+        if logs.contains(needle) {
+            return logs;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no {needle:?} in the log of {target}: {logs}"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Runs a command with `input` on its stdin; returns its output.
+fn with_stdin(env: &Env, args: &[&str], input: &str) -> Output {
+    use std::io::Write;
+    let mut child = env
+        .cmd(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run odhive");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input.as_bytes())
+        .expect("write stdin");
+    child.wait_with_output().expect("wait")
+}
+
+fn manifest(dir: &std::path::Path, text: &str) {
+    fs::create_dir_all(dir).expect("mkdir");
+    fs::write(dir.join("__manifest__.py"), text).expect("manifest");
+}
+
+#[test]
+fn db_create_and_install_run_against_a_real_database() {
+    let Some(pg) = pg::TempPg::start() else {
+        eprintln!("no PostgreSQL server binaries: skipped");
+        return;
+    };
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_911, 18_912, &[])]);
+    let src = env.home.join("odoo-src");
+    manifest(&src.join("odoo/addons/base"), "{}");
+    manifest(&src.join("addons/sale"), "{'depends': ['base']}");
+    manifest(&dir.join("addons/shop_extra"), "{'depends': ['sale']}");
+    // The project's Odoo and its tools use the throwaway server.
+    let socket = pg.socket_dir.to_str().expect("utf-8").to_owned();
+    let bin = pg.bin.to_str().expect("utf-8").to_owned();
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    for (k, v) in [
+        ("PGHOST", &socket),
+        ("PGPORT", &"5432".to_owned()),
+        ("FAKE_PG_BIN", &bin),
+    ] {
+        p.env.0.insert(k.into(), v.clone());
+    }
+    for (k, v) in [
+        ("db_host", &socket),
+        ("db_port", &"5432".to_owned()),
+        ("pg_path", &bin),
+    ] {
+        p.odoo_options.0.insert(k.into(), v.clone());
+    }
+    p.save(&dir).expect("save");
+    assert!(env.run(&["--port", "18910", "serve"]).status.success());
+    let exists = |db: &str| {
+        !pg.psql(
+            "postgres",
+            &format!("SELECT 1 FROM pg_database WHERE datname = '{db}'"),
+        )
+        .is_empty()
+    };
+
+    // Refused before a password is asked for or anything runs.
+    let err = env.fails(&["db", "create", "shop", "bad name"]);
+    assert!(err.contains("database name"), "{err}");
+    let err = env.fails(&["db", "create", "shop", "shop_main", "--country", "Belgium"]);
+    assert!(err.contains("two-letter country code"), "{err}");
+    let err = env.fails(&["db", "create", "shop", "shop_main", "-i", "Not-A-Module"]);
+    assert!(err.contains("Not-A-Module"), "{err}");
+    // No terminal to ask on, and never an argument.
+    let err = env.fails(&["db", "create", "shop", "shop_main"]);
+    assert!(err.contains("--password-stdin"), "{err}");
+    let out = with_stdin(
+        &env,
+        &["db", "create", "shop", "shop_main", "--password-stdin"],
+        "\n",
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("empty"),
+        "{out:?}"
+    );
+    assert!(!exists("shop_main"));
+
+    // Created through the service's job, with a module and the password
+    // from stdin.
+    let args = [
+        "db",
+        "create",
+        "shop",
+        "shop_main",
+        "-i",
+        "sale",
+        "--country",
+        "be",
+        "--password-stdin",
+    ];
+    let out = with_stdin(&env, &args, "s3cret pass\n");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        stdout.contains("created database shop_main (en_US, BE, with sale), admin login admin"),
+        "{stdout}"
+    );
+    assert_eq!(
+        pg.psql(
+            "shop_main",
+            "SELECT state FROM ir_module_module WHERE name = 'sale'"
+        ),
+        ["installed"]
+    );
+    assert_eq!(
+        pg.psql(
+            "shop_main",
+            "SELECT value FROM odhive_fake WHERE key = 'password'"
+        ),
+        ["s3cret pass"]
+    );
+    let log = fs::read_to_string(data_dir(&env).join("service.log")).expect("log");
+    assert!(!log.contains("s3cret"), "the password never reaches a log");
+    assert!(env.ok(&["db", "list", "shop"]).contains("shop_main"));
+    let out = with_stdin(&env, &args, "again\n");
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("exists"),
+        "{out:?}"
+    );
+
+    // Install: `all` and bad names are refused here, unknown modules by
+    // the service, before any restart.
+    let err = env.fails(&["install", "shop#main", "all"]);
+    assert!(err.contains("only works for an update"), "{err}");
+    let err = env.fails(&["install", "shop#main", "nope_mod"]);
+    assert!(err.contains("nope_mod"), "{err}");
+    assert!(status_line(&env, "shop#main").contains("stopped"));
+
+    // Installed by a restart with -i, output shown until Ctrl+C.
+    env.ok(&["start", "shop#main", "-q"]);
+    eventually("shop#main running", || {
+        status_line(&env, "shop#main").contains(" running ")
+    });
+    let mut run = env.start(&["install", "shop#main", "shop_extra"]);
+    run.wait_for("Installing module shop_extra");
+    run.wait_for("Registry loaded");
+    kill_process(run.pid(), Signal::INT).expect("SIGINT");
+    let (ok, all) = run.finish();
+    assert!(ok, "{all}");
+    assert!(all.contains("installing shop_extra on shop#main"), "{all}");
+    eventually("shop#main running again", || {
+        status_line(&env, "shop#main").contains(" running ")
+    });
+    // Only that restart: the next run has no -i (`logs` shows the current
+    // run).
+    let before = status_line(&env, "shop#main");
+    env.ok(&["restart", "shop#main", "-q"]);
+    eventually("a new run", || {
+        let now = status_line(&env, "shop#main");
+        now != before && now.contains(" running ")
+    });
+    let logs = eventually_logs(&env, "shop#main", "Registry loaded");
+    assert!(!logs.contains("Installing module"), "{logs}");
+    env.ok(&["stop", "shop#main"]);
 }

@@ -18,14 +18,15 @@ use serde_json::{Value, json};
 use super::remote::{follow_job, project};
 use super::{note, say, table};
 use crate::cli::{
-    DbArg, DbBackupArgs, DbCommand, DbDeleteArgs, DbDuplicateArgs, DbRestoreArgs, SnapshotArg,
-    SnapshotCommand, SnapshotCreateArgs, SnapshotDeleteArgs, SnapshotRestoreArgs,
+    DbArg, DbBackupArgs, DbCommand, DbCreateArgs, DbDeleteArgs, DbDuplicateArgs, DbRestoreArgs,
+    SnapshotArg, SnapshotCommand, SnapshotCreateArgs, SnapshotDeleteArgs, SnapshotRestoreArgs,
 };
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
 pub async fn run(c: &Client, cmd: DbCommand) -> anyhow::Result<ExitCode> {
     match cmd {
         DbCommand::List(a) => list(c, &a.project).await,
+        DbCommand::Create(a) => create(c, &a).await,
         DbCommand::Backup(a) => backup(c, &a).await,
         DbCommand::Restore(a) => restore(c, &a).await,
         DbCommand::Duplicate(a) => duplicate(c, &a).await,
@@ -222,6 +223,134 @@ async fn restore(c: &Client, a: &DbRestoreArgs) -> anyhow::Result<ExitCode> {
         ));
     }
     Ok(ExitCode::SUCCESS)
+}
+
+// ---------------------------------------------------------------- create
+
+/// The request for `a` with `password`, checked and normalized as the API
+/// does (country upper-cased, `base` and duplicate modules dropped).
+fn new_database(a: &DbCreateArgs, password: String) -> anyhow::Result<db::NewDatabase> {
+    let mut new = db::NewDatabase::new(&a.name);
+    if let Some(language) = &a.language {
+        new.language.clone_from(language);
+    }
+    new.country.clone_from(&a.country);
+    new.demo = a.demo;
+    if let Some(login) = &a.login {
+        new.login.clone_from(login);
+    }
+    new.password = password;
+    new.modules = a
+        .modules
+        .iter()
+        .map(|m| m.trim().to_owned())
+        .filter(|m| !m.is_empty())
+        .collect();
+    Ok(new.validated()?)
+}
+
+async fn create(c: &Client, a: &DbCreateArgs) -> anyhow::Result<ExitCode> {
+    check_project(&a.project)?;
+    // Everything but the password is checked before it is asked for.
+    new_database(a, "checked later".into())?;
+    let password = admin_password(a.password_stdin).await?;
+    let new = new_database(a, password)?;
+    let job = job(
+        c,
+        Method::POST,
+        &format!("{API}/projects/{}/databases", a.project),
+        &json!({
+            "name": new.name,
+            "language": new.language,
+            "country": new.country,
+            "demo": new.demo,
+            "login": new.login,
+            "password": new.password,
+            "modules": new.modules,
+        }),
+    )
+    .await?;
+    if let Some(JobResult::CreateDatabase { database }) = job.result {
+        let mut extra = Vec::new();
+        if !database.modules.is_empty() {
+            extra.push(format!("with {}", database.modules.join(", ")));
+        }
+        if database.demo {
+            extra.push("demo data".into());
+        }
+        say(format!(
+            "created database {} ({}{}{}), admin login {}",
+            database.name,
+            database.language,
+            database
+                .country
+                .map(|c| format!(", {c}"))
+                .unwrap_or_default(),
+            if extra.is_empty() {
+                String::new()
+            } else {
+                format!(", {}", extra.join(", "))
+            },
+            database.login
+        ));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The admin password: the first line of stdin with `--password-stdin`,
+/// else asked twice on the terminal without echo. Never an argument.
+async fn admin_password(from_stdin: bool) -> anyhow::Result<String> {
+    let password = if from_stdin {
+        let line = tokio::task::spawn_blocking(|| {
+            let mut line = String::new();
+            std::io::stdin().lock().read_line(&mut line).map(|_| line)
+        })
+        .await?
+        .context("could not read the password from stdin")?;
+        line.trim_end_matches(['\n', '\r']).to_owned()
+    } else {
+        if !std::io::stdin().is_terminal() {
+            bail!("no terminal to ask the admin password on; pipe it with --password-stdin");
+        }
+        let first = read_hidden("Admin password: ").await?;
+        let again = read_hidden("Admin password again: ").await?;
+        if first != again {
+            bail!("the passwords differ");
+        }
+        first
+    };
+    if password.is_empty() {
+        bail!("the admin password is empty");
+    }
+    Ok(password)
+}
+
+/// Reads a line from the terminal with echo off; Ctrl+C cancels and puts
+/// the terminal back.
+async fn read_hidden(prompt: &str) -> anyhow::Result<String> {
+    use rustix::termios::{LocalModes, OptionalActions, tcgetattr, tcsetattr};
+    let stdin = std::io::stdin();
+    let old = tcgetattr(&stdin).context("cannot read the terminal settings")?;
+    let mut quiet = old.clone();
+    quiet.local_modes.remove(LocalModes::ECHO);
+    quiet.local_modes.insert(LocalModes::ECHONL);
+    tcsetattr(&stdin, OptionalActions::Now, &quiet).context("cannot turn echo off")?;
+    eprint!("{prompt}");
+    let read = tokio::task::spawn_blocking(|| {
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line).map(|_| line)
+    });
+    let line = tokio::select! {
+        r = read => Some(r),
+        _ = tokio::signal::ctrl_c() => None,
+    };
+    let _ = tcsetattr(&stdin, OptionalActions::Now, &old);
+    let Some(line) = line else {
+        eprintln!();
+        bail!("cancelled");
+    };
+    let line = line?.context("could not read the password")?;
+    Ok(line.trim_end_matches(['\n', '\r']).to_owned())
 }
 
 // ------------------------------------------------------------- duplicate
@@ -476,6 +605,58 @@ mod tests {
         ] {
             assert!(snapshot_path(&snap("shop", s)).is_err(), "{s}");
         }
+    }
+
+    fn create_args(name: &str) -> DbCreateArgs {
+        DbCreateArgs {
+            project: "shop".into(),
+            name: name.into(),
+            modules: Vec::new(),
+            demo: false,
+            language: None,
+            country: None,
+            login: None,
+            password_stdin: true,
+        }
+    }
+
+    #[test]
+    fn a_new_database_is_checked_and_normalized_like_the_api_does() {
+        let mut a = create_args("shop_main");
+        a.modules = vec![
+            "sale".into(),
+            " stock ".into(),
+            "sale".into(),
+            "base".into(),
+            String::new(),
+        ];
+        a.country = Some("be".into());
+        a.language = Some("fr_BE".into());
+        let new = new_database(&a, "pw".into()).expect("valid");
+        assert_eq!(new.modules, ["sale", "stock"]);
+        assert_eq!(new.country.as_deref(), Some("BE"));
+        assert_eq!(new.language, "fr_BE");
+        assert_eq!(new.login, "admin");
+        assert_eq!(new.password, "pw");
+
+        for bad in ["bad name", "", "x", "../etc"] {
+            assert!(
+                new_database(&create_args(bad), "pw".into()).is_err(),
+                "{bad:?}"
+            );
+        }
+        let mut a = create_args("shop_main");
+        a.country = Some("Belgium".into());
+        assert!(new_database(&a, "pw".into()).is_err());
+        let mut a = create_args("shop_main");
+        a.language = Some("french".into());
+        assert!(new_database(&a, "pw".into()).is_err());
+        let mut a = create_args("shop_main");
+        a.login = Some(" admin".into());
+        assert!(new_database(&a, "pw".into()).is_err());
+        let mut a = create_args("shop_main");
+        a.modules = vec!["Not-A-Module".into()];
+        assert!(new_database(&a, "pw".into()).is_err());
     }
 
     #[test]

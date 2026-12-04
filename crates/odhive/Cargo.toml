@@ -25,6 +25,8 @@ odhive-core = { version = "0.1.0", path = "../odhive-core" }
 odhive-server = { version = "0.1.0", path = "../odhive-server" }
 serde = "1"
 serde_json = "1"
+# termios: the admin password prompt without echo (`odhive db create`).
+rustix = { version = "1.1.6", features = ["termios"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "signal", "time", "net", "process", "fs", "io-util", "io-std"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "handshake"] }
 tracing = "0.1.44"

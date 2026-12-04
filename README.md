@@ -186,7 +186,9 @@ service (started if it isn't running), like in the web UI:
 
 ```sh
 odhive update shop#main sale my_module        # restart once with -u
+odhive install shop#main my_module            # restart once with -i
 odhive db list shop
+odhive db create shop shop_main -i sale       # asks for the admin password
 odhive db backup shop shop_main               # into projects/shop/backups/
 odhive db restore shop dump.zip --name shop_copy
 odhive db duplicate shop shop_main shop_test --neutralize
@@ -201,7 +203,9 @@ odhive modules show shop my_module            # manifest, states, dependency tre
 odhive mail clear shop                        # asks, or --yes
 ```
 
-Progress goes to stderr; Ctrl+C cancels a database job.
+Progress goes to stderr; Ctrl+C cancels a database job. `odhive db create`
+never takes the admin password as an argument: it asks on the terminal, or
+reads the first line of stdin with `--password-stdin` (for scripts).
 
 ### PostgreSQL in a container
 
