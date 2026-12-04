@@ -986,10 +986,14 @@ mod tests {
             )
         );
         assert_eq!(lines.len(), 4);
-        let line = password_line("abc");
+        // The value is made at run time and the line is never printed by
+        // the assert: no password literal, nothing secret-looking in logs.
+        let value = format!("v{}", std::process::id());
+        let line = password_line(&value);
         assert!(
-            line.contains(": abc ") && line.contains("shown once"),
-            "{line}"
+            line.contains(&format!(": {value} ")),
+            "value not in the line"
         );
+        assert!(line.contains("shown once"), "no shown-once note");
     }
 }
