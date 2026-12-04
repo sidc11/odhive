@@ -9,6 +9,21 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **PostgreSQL in a container.** OdHive can run PostgreSQL for your projects
+  in rootless Podman (preferred) or Docker, so it doesn't have to be
+  installed. Off by default: until it is turned on under **This machine**,
+  OdHive never touches the engine's socket, and then only the local unix
+  socket. Containers come from the official `postgres` images (14–18, pinned
+  by digest), publish their port on `127.0.0.1` only, keep their data in a
+  volume of their own and get a generated password stored `0600`; OdHive
+  only acts on containers carrying its labels. Choose one in the New project
+  wizard or with `[postgres] container` in `odhive.toml`: `odoo.conf` gets
+  the connection, starting Odoo starts the container, and backups, restores,
+  copies, restore points and the PostgreSQL log work against it (tools from
+  the container when this computer's are older). A **Docker / Podman** check
+  on This machine, start / stop / remove (removing the data needs the name
+  typed), `odhive pg list | create | start | stop | remove`, the
+  `/containers` API and a Help topic.
 - **Module browser.** The project's **Modules** page lists every module its
   Odoo can load — from your module folders, Odoo and Enterprise — with search,
   source / state / category filters and a chip per database: installed,
