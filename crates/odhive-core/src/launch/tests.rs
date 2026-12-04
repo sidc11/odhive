@@ -59,6 +59,7 @@ fn fixture() -> Fixture {
         python: None,
         instance: crate::project::Instance::new(crate::project::DEFAULT_INSTANCE),
         catch_mail: false,
+        postgres_container: None,
     };
     let project = create_project(&mut cfg, &ws, &new).expect("create");
     let paths = AppPaths {

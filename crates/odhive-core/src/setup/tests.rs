@@ -50,6 +50,7 @@ fn new_project(name: &str) -> NewProject {
         python: None,
         instance: Instance::new(DEFAULT_INSTANCE),
         catch_mail: false,
+        postgres_container: None,
     }
 }
 
@@ -110,6 +111,22 @@ fn create_project_uses_the_given_first_instance() {
     let p = create_project(&mut f.cfg, &f.ws, &new).expect("create");
     let saved = ProjectConfig::load(&p.entry.path).expect("load");
     assert_eq!(saved.instances, vec![new.instance]);
+}
+
+#[test]
+fn create_project_can_use_an_odhive_container() {
+    let mut f = fixture();
+    let mut new = new_project("shop");
+    new.postgres_container = Some("pg17".into());
+    let p = create_project(&mut f.cfg, &f.ws, &new).expect("create");
+    let saved = ProjectConfig::load(&p.entry.path).expect("load");
+    assert_eq!(saved.postgres.container.as_deref(), Some("pg17"));
+
+    // A bad container name is refused and nothing is left behind.
+    let mut bad = new_project("bad");
+    bad.postgres_container = Some("Not A Name".into());
+    assert!(create_project(&mut f.cfg, &f.ws, &bad).is_err());
+    assert!(!f.ws.projects_dir().join("bad").exists());
 }
 
 #[test]

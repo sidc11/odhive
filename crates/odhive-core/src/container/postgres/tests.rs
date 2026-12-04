@@ -233,6 +233,42 @@ fn list_keeps_only_our_postgres_containers() {
 }
 
 #[test]
+fn volume_sizes_are_read_for_our_volumes_only() {
+    let body = json!({
+        "Containers": [],
+        "Volumes": [
+            { "Name": "odhive-pg-shop-data", "Labels": labels("shop", 17), "UsageData": { "Size": 41_943_040, "RefCount": 1 } },
+            { "Name": "odhive-pg-new-data", "Labels": labels("new", 16), "UsageData": { "Size": -1, "RefCount": 0 } },
+            { "Name": "odhive-pg-bare-data", "Labels": labels("bare", 16) },
+            { "Name": "odhive-pg-fake-data", "Labels": { "io.odhive.managed": "false" }, "UsageData": { "Size": 5 } },
+            { "Name": "other", "Labels": null, "UsageData": { "Size": 7 } }
+        ]
+    });
+    let sizes = parse_volume_sizes(body.to_string().as_bytes()).expect("sizes");
+    assert_eq!(
+        sizes,
+        BTreeMap::from([("odhive-pg-shop-data".to_owned(), 41_943_040)])
+    );
+    assert!(
+        parse_volume_sizes(br#"{"Volumes":null}"#)
+            .expect("empty")
+            .is_empty()
+    );
+    assert!(parse_volume_sizes(b"\"df\"").is_err());
+}
+
+#[tokio::test]
+async fn volume_sizes_ask_for_volumes_only() {
+    let (_dir, engine, server) = engine_with(vec![step(
+        "GET /v1.41/system/df?type=volume ",
+        "200 OK",
+        r#"{"Volumes":[]}"#,
+    )]);
+    assert!(volume_sizes(&engine).await.expect("sizes").is_empty());
+    server.await.expect("server");
+}
+
+#[test]
 fn inspect_refuses_containers_that_are_not_ours() {
     let ours = inspect_json("shop", "running", "127.0.0.1", 15432);
     let c = parse_inspect("odhive-pg-shop", ours.as_bytes()).expect("ours");

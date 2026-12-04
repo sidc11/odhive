@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../lib/api/client'
+import { ContainersStore } from '../lib/containers/containers.svelte'
 import { EnvironmentStore } from '../lib/environment.svelte'
-import { envReport, routedFetch } from '../test-fixtures'
+import { JobsStore } from '../lib/jobs.svelte'
+import { containersState, envReport, routedFetch } from '../test-fixtures'
 import Environment from './Environment.svelte'
 
 const BROKEN = envReport({
@@ -20,10 +22,16 @@ const BROKEN = envReport({
   uv: { status: 'info', summary: 'Not installed: venvs and requirements use Python’s venv and pip' },
 })
 
+/** A containers store answering that the feature is off. */
+function offContainers(): ContainersStore {
+  const { fetcher } = routedFetch({ 'GET /containers': [200, containersState()] })
+  return new ContainersStore(new ApiClient(fetcher), new JobsStore())
+}
+
 function renderPage(report = BROKEN) {
   const { fetcher, calls } = routedFetch({ 'GET /environment': [200, report] })
   const environment = new EnvironmentStore(new ApiClient(fetcher))
-  render(Environment, { environment })
+  render(Environment, { environment, containers: offContainers() })
   return { calls, environment }
 }
 
@@ -118,7 +126,7 @@ describe('Environment', () => {
 
   it('reports a failed check', async () => {
     const { fetcher } = routedFetch({ 'GET /environment': [500, { error: 'internal', message: 'config unreadable' }] })
-    render(Environment, { environment: new EnvironmentStore(new ApiClient(fetcher)) })
+    render(Environment, { environment: new EnvironmentStore(new ApiClient(fetcher)), containers: offContainers() })
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't run the check: config unreadable")
   })
 })

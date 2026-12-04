@@ -5,6 +5,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use odhive_core::config::ConfigError;
+use odhive_core::container::ContainerError;
 use odhive_core::db::archive::ArchiveError;
 use odhive_core::db::{
     BackupError, CreateError, DeleteError, DuplicateError, RestoreError, SnapshotError,
@@ -238,6 +239,31 @@ impl From<LaunchError> for ApiError {
             LaunchError::Conf(_) | LaunchError::PidFile(_) | LaunchError::Io { .. } => {
                 Self::internal(msg)
             }
+        }
+    }
+}
+
+impl From<ContainerError> for ApiError {
+    fn from(e: ContainerError) -> Self {
+        let msg = e.to_string();
+        match e {
+            ContainerError::Disabled => Self::conflict(
+                "containers_off",
+                "PostgreSQL in a container is turned off; turn it on under This machine",
+            ),
+            ContainerError::NoSocket { .. }
+            | ContainerError::PermissionDenied { .. }
+            | ContainerError::NotRunning { .. }
+            | ContainerError::Http(_) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "engine_unavailable", msg)
+            }
+            ContainerError::NotFound(_) => Self::not_found("unknown_container", msg),
+            ContainerError::NotOurs(_) => Self::conflict("not_ours", msg),
+            ContainerError::Invalid(_) => Self::invalid("invalid_container", msg),
+            ContainerError::Api { .. } | ContainerError::BadResponse(_) => {
+                Self::new(StatusCode::BAD_GATEWAY, "engine_error", msg)
+            }
+            ContainerError::Io { .. } => Self::internal(msg),
         }
     }
 }

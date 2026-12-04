@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { project, routedFetch } from '../../test-fixtures'
+import { containersState, pgContainer, project, routedFetch } from '../../test-fixtures'
 import type { Job, PythonList, SourceEntry } from '../api'
 import { ApiClient } from '../api/client'
 import { JobsStore } from '../jobs.svelte'
@@ -71,11 +71,42 @@ describe('field checks', () => {
     expect(isAdvancedError('invalid_name')).toBe(false)
     expect(isAdvancedError('bad_addons_path')).toBe(false)
     expect(isAdvancedError('bad_path')).toBe(true)
+    expect(isAdvancedError('unknown_container')).toBe(false)
     expect(isAdvancedError('invalid_project')).toBe(true)
   })
 })
 
 describe('ProjectWizard', () => {
+  it('offers PostgreSQL containers only while the feature is on', async () => {
+    const off = setup({ 'GET /containers': [200, containersState()] })
+    await fillIn(off.wizard)
+    await off.wizard.loadContainers()
+    expect(off.wizard.offersContainers).toBe(false)
+    expect(off.wizard.request().postgres_container).toBeNull()
+
+    const on = setup({ 'GET /containers': [200, containersState(true, [pgContainer()])] })
+    await fillIn(on.wizard)
+    await on.wizard.loadContainers()
+    expect(on.wizard.offersContainers).toBe(true)
+    expect(on.wizard.postgresChoices.map((c) => c.name)).toEqual(['pg17'])
+    on.wizard.postgresContainer = 'pg17'
+    expect(on.wizard.problem('create')).toBeNull()
+    expect(on.wizard.request().postgres_container).toBe('pg17')
+    on.wizard.postgresContainer = 'gone'
+    expect(on.wizard.problem('create')).toMatch(/Choose a PostgreSQL container/)
+  })
+
+  it('drops a chosen container that no longer exists, and survives an unreadable list', async () => {
+    const { wizard } = setup({ 'GET /containers': [200, containersState(true, [])] })
+    wizard.postgresContainer = 'pg17'
+    await wizard.loadContainers()
+    expect(wizard.postgresContainer).toBeNull()
+    const broken = setup({ 'GET /containers': [500, { error: 'internal', message: 'config unreadable' }] })
+    await broken.wizard.loadContainers()
+    expect(broken.wizard.offersContainers).toBe(false)
+    expect(broken.wizard.problem('create')).not.toMatch(/PostgreSQL/)
+  })
+
   it('only moves on from a finished step, and back only to reached ones', async () => {
     const { wizard, projects } = setup({ 'GET /sources': [200, []] })
     await projects.load()
@@ -254,6 +285,7 @@ describe('ProjectWizard', () => {
       python: '/usr/bin/python3.12',
       instance: { id: 'main', db: 'shop_db', http_port: 8070 },
       catch_mail: true,
+      postgres_container: null,
     })
     expect(calls.find((c) => c.path === '/projects/shop/setup')?.body).toEqual({ skip_requirements: true })
     // The sidebar learns about the project.

@@ -6,7 +6,7 @@ import { EnvironmentStore } from '../lib/environment.svelte'
 import { JobsStore } from '../lib/jobs.svelte'
 import { ProjectsStore } from '../lib/projects.svelte'
 import { ProjectWizard } from '../lib/wizard/wizard.svelte'
-import { advancedStore, envReport, project, routedFetch } from '../test-fixtures'
+import { advancedStore, containersState, envReport, pgContainer, project, routedFetch } from '../test-fixtures'
 import NewProject from './NewProject.svelte'
 
 const C19: SourceEntry = { id: 'odoo-19.0', edition: 'community', odoo_version: '19.0', path: '/src/odoo-19.0' }
@@ -23,9 +23,10 @@ function setupJob(state: Job['state']): Job {
   return { id: 9, kind: 'setup', project: 'shop', state, started_at: 1, steps: [], output: ['Installed 42 packages'], output_dropped: 0 } as Job
 }
 
-function renderWizard(environment = envReport()) {
+function renderWizard(environment = envReport(), containers = containersState()) {
   const advanced = advancedStore()
   const { fetcher, calls } = routedFetch({
+    'GET /containers': [200, containers],
     'GET /environment': [200, environment],
     'GET /projects': [200, []],
     'GET /sources': [200, [C19]],
@@ -44,6 +45,33 @@ const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 const stepHeading = () => screen.getByRole('heading', { level: 2 })
 
 describe('NewProject', () => {
+  it('asks where PostgreSQL runs only when containers are on', async () => {
+    const { calls } = renderWizard(envReport(), containersState(true, [pgContainer()]))
+    await screen.findByRole('radio', { name: /Odoo 19\.0/ })
+    await next()
+    await next()
+    const choice = within(await screen.findByTestId('wizard-postgres'))
+    expect(choice.getByRole('radio', { name: /On this machine/ })).toBeChecked()
+    await fireEvent.click(choice.getByRole('radio', { name: /OdHive container pg17/ }))
+    expect(choice.getByText('PostgreSQL 17 · port 15432 · started when the project needs it')).toBeInTheDocument()
+    expect(within(screen.getByTestId('wizard-summary')).getByText('OdHive container pg17')).toBeInTheDocument()
+    await fireEvent.input(screen.getByLabelText('Project name'), { target: { value: 'shop' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/projects')?.body).toMatchObject({ postgres_container: 'pg17' }),
+    )
+  })
+
+  it('leaves the PostgreSQL question out while containers are off', async () => {
+    renderWizard()
+    await screen.findByRole('radio', { name: /Odoo 19\.0/ })
+    await next()
+    await next()
+    await screen.findByLabelText('Project name')
+    expect(screen.queryByTestId('wizard-postgres')).toBeNull()
+    expect(within(screen.getByTestId('wizard-summary')).getByText('On this machine')).toBeInTheDocument()
+  })
+
   it('walks through the three steps and creates and sets up the project', async () => {
     const { calls, jobs } = renderWizard()
     expect(stepHeading()).toHaveTextContent('Step 1 of 3 · Odoo')
@@ -81,6 +109,7 @@ describe('NewProject', () => {
       python: null,
       instance: { id: 'main', db: null, http_port: null },
       catch_mail: true,
+      postgres_container: null,
     })
     expect(within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')).toHaveLength(3)
 
@@ -110,6 +139,7 @@ describe('NewProject', () => {
       python: '/usr/bin/python3.12',
       instance: { id: 'main', db: null, http_port: 8070 },
       catch_mail: false,
+      postgres_container: null,
     })
   })
 

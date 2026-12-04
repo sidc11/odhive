@@ -101,6 +101,11 @@ pub enum JobKind {
         /// Database name.
         database: String,
     },
+    /// Creates an OdHive PostgreSQL container (pulling its image first).
+    CreateContainer {
+        /// Container name.
+        name: String,
+    },
     /// Puts a database of a project back as a snapshot has it.
     RestoreSnapshot {
         /// Project name.
@@ -249,6 +254,11 @@ pub enum JobResult {
         stopped: Vec<String>,
         /// Those started again afterwards.
         restarted: Vec<String>,
+    },
+    /// The new OdHive PostgreSQL container (not started).
+    CreateContainer {
+        /// What was created.
+        container: crate::api::containers::ContainerView,
     },
     /// The database put back.
     RestoreSnapshot {

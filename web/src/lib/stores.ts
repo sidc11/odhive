@@ -2,6 +2,7 @@
 // stores.
 import { InstanceActions } from './actions.svelte'
 import { ApiClient } from './api/client'
+import { ContainersStore } from './containers/containers.svelte'
 import { EnvironmentStore } from './environment.svelte'
 import { FixRunner } from './errors/fixes.svelte'
 import { JobsStore } from './jobs.svelte'
@@ -36,6 +37,8 @@ export const fixes = new FixRunner(
 )
 export const actions = new InstanceActions(api, projects, toasts, fixes)
 export const environment = new EnvironmentStore(api)
+/** PostgreSQL in a container (off by default). */
+export const containers = new ContainersStore(api, jobs)
 export const palette = new PaletteStore()
 export const updateDialog = new UpdateDialogStore()
 export const shortcuts = new ShortcutsStore()

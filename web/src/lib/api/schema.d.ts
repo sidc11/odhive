@@ -66,6 +66,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether PostgreSQL in a container is on, the engine, and OdHive's
+         *     PostgreSQL containers with their state, version, port, data size and
+         *     the projects using them. While the feature is off the engine is not
+         *     contacted; when it cannot be reached, `problem` says why.
+         */
+        get: operations["list_containers"];
+        put?: never;
+        /**
+         * Creates OdHive PostgreSQL `name` in the background: pulls the pinned
+         *     official image when needed (this can take minutes), creates its data
+         *     volume (or reuses one kept from the same name and version) and the
+         *     container, published on `127.0.0.1` only. It is not started; projects
+         *     using it start it when they need it.
+         */
+        post: operations["create_container"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turns PostgreSQL in a container on or off (`[containers] enabled` in
+         *     `config.toml`; the engine choice and socket are kept). Answers like
+         *     `GET /containers`. Projects set to a container cannot reach it while
+         *     the feature is off.
+         */
+        put: operations["switch_containers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes OdHive PostgreSQL `name`. With `keep_data` its volume and
+         *     password stay (creating it again with the same version picks them up);
+         *     without, they go too and `confirm` must be the name. Refused while an
+         *     instance of a project using it runs. Projects set to it keep the
+         *     setting and cannot reach PostgreSQL until it is created again.
+         */
+        delete: operations["remove_container"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/{name}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts OdHive PostgreSQL `name` (already running is fine). A container
+         *     publishing a port beyond `127.0.0.1` is refused.
+         */
+        post: operations["start_container"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/{name}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stops OdHive PostgreSQL `name` (already stopped is fine). Refused while
+         *     an instance of a project using it runs.
+         */
+        post: operations["stop_container"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment": {
         parameters: {
             query?: never;
@@ -1622,6 +1736,91 @@ export interface components {
             /** @description Role connected as. */
             user: string;
         };
+        /** @description Turns PostgreSQL in a container on or off. */
+        ContainerSwitch: {
+            /** @description On: OdHive may talk to Docker / Podman. Off: it never does. */
+            enabled: boolean;
+        };
+        /** @description One OdHive PostgreSQL container. */
+        ContainerView: {
+            /**
+             * @description Every published port is on `127.0.0.1` only (OdHive refuses to start
+             *     it otherwise).
+             */
+            loopback_only: boolean;
+            /**
+             * Format: int32
+             * @description PostgreSQL major version.
+             * @example 17
+             */
+            major?: number | null;
+            /**
+             * @description OdHive name (the engine's container is `odhive-pg-<name>`).
+             * @example pg17
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Port on `127.0.0.1`.
+             * @example 15432
+             */
+            port?: number | null;
+            /** @description Projects set to use it, by name. */
+            projects: string[];
+            /** @description Whether PostgreSQL runs. */
+            running: boolean;
+            /**
+             * Format: int64
+             * @description Bytes the data volume uses, when the engine reported it.
+             */
+            size?: number | null;
+            /**
+             * @description Engine state: `created`, `running`, `exited`, …
+             * @example running
+             */
+            state: string;
+            /**
+             * @description Data volume.
+             * @example odhive-pg-pg17-data
+             */
+            volume: string;
+        };
+        /**
+         * @description PostgreSQL in a container: whether it is on, the engine and OdHive's
+         *     containers.
+         */
+        Containers: {
+            /** @description OdHive's PostgreSQL containers, by name. */
+            containers: components["schemas"]["ContainerView"][];
+            /**
+             * @description The feature is on (`[containers] enabled`). While off, nothing else
+             *     is filled and the engine is never contacted.
+             */
+            enabled: boolean;
+            engine?: components["schemas"]["EngineView"] | null;
+            problem?: components["schemas"]["ErrorBody"] | null;
+            /** @description Versions a new container can have. */
+            versions: components["schemas"]["PgVersion"][];
+        };
+        /** @description A container to create. */
+        CreateContainer: {
+            /**
+             * Format: int32
+             * @description PostgreSQL major version (see `versions`); omitted = the default.
+             * @example 17
+             */
+            major?: number | null;
+            /**
+             * @description Name (same rule as project names).
+             * @example pg17
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description Port on `127.0.0.1`; omitted = the first free one from 15432.
+             */
+            port?: number | null;
+        };
         /** @description A database to create. */
         CreateDatabase: {
             /** @description Two-letter country code of the main company (sets its currency too). */
@@ -1698,6 +1897,13 @@ export interface components {
              * @example shop
              */
             name: string;
+            /**
+             * @description OdHive PostgreSQL container the project uses (`[postgres]
+             *     container`, see `/containers`); omitted = PostgreSQL on this
+             *     machine. It must exist, so the feature must be on.
+             * @example pg17
+             */
+            postgres_container?: string | null;
             /**
              * @description Python interpreter (absolute path) for the project's venv; omitted =
              *     detected at setup.
@@ -1904,6 +2110,23 @@ export interface components {
          * @enum {string}
          */
         Edition: "community" | "enterprise";
+        /** @description The engine OdHive talks to. */
+        EngineView: {
+            /**
+             * @description `podman` or `docker`.
+             * @example podman
+             */
+            kind: string;
+            /** @description Whether it runs as this user (`null` when the socket was set by hand). */
+            rootless?: boolean | null;
+            /** @description API socket. */
+            socket: string;
+            /**
+             * @description Engine version.
+             * @example 5.3.1
+             */
+            version: string;
+        };
         /** @description One log record, possibly spanning several lines. */
         Entry: components["schemas"]["HeaderFields"] & {
             /**
@@ -2499,6 +2722,11 @@ export interface components {
             /** @description Project name. */
             project: string;
         } | {
+            /** @enum {string} */
+            kind: "create_container";
+            /** @description Container name. */
+            name: string;
+        } | {
             /** @description Database name. */
             database: string;
             /** @enum {string} */
@@ -2566,6 +2794,11 @@ export interface components {
             snapshot: components["schemas"]["Snapshot"];
             /** @description Instances stopped because they ran on the database. */
             stopped: string[];
+        } | {
+            /** @description What was created. */
+            container: components["schemas"]["ContainerView"];
+            /** @enum {string} */
+            kind: "create_container";
         } | {
             /** @description What was restored. */
             database: components["schemas"]["RestoredSnapshot"];
@@ -3288,6 +3521,17 @@ export interface components {
             /** @description Text body; made from the HTML body when the message has only HTML. */
             text?: string | null;
         };
+        /** @description A PostgreSQL version OdHive can run. */
+        PgVersion: {
+            /** @description The one offered first. */
+            default: boolean;
+            /**
+             * Format: int32
+             * @description Major version.
+             * @example 17
+             */
+            major: number;
+        };
         /** @description An automatic port that moved away from its starting point. */
         PortChange: {
             /**
@@ -3416,6 +3660,11 @@ export interface components {
             odoo_version?: string | null;
             /** @description Project folder. */
             path: string;
+            /**
+             * @description OdHive PostgreSQL container the project uses; `null` = PostgreSQL
+             *     on this machine.
+             */
+            postgres_container?: string | null;
         };
         /** @description A project's options, without secret values. */
         ProjectOptions: {
@@ -3506,6 +3755,26 @@ export interface components {
          * @enum {string}
          */
         ReloadMode: "auto" | "restart" | "off";
+        /** @description How to remove a container. */
+        RemoveContainer: {
+            /**
+             * @description The container's name, typed by the user; required when the data
+             *     goes too.
+             */
+            confirm?: string | null;
+            /**
+             * @description Keep the data volume (and password) so a container of the same name
+             *     and version picks it up again.
+             */
+            keep_data: boolean;
+        };
+        /** @description A removed container. */
+        RemovedContainer: {
+            /** @description Whether the data volume was kept. */
+            data_kept: boolean;
+            /** @description Name. */
+            name: string;
+        };
         /** @description A validated requirement, normalised to `name[extras]specifiers ; marker`. */
         Requirement: string;
         /** @description Progress of [`restore`]. */
@@ -4175,6 +4444,300 @@ export interface operations {
             };
         };
     };
+    list_containers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Containers"];
+                };
+            };
+            /** @description Config unreadable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_container: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateContainer"];
+            };
+        };
+        responses: {
+            /** @description Started; the job's result is the container */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is off, or the same container is being created */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Bad name, version or port */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    switch_containers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainerSwitch"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Containers"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_container: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Container name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveContainer"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedContainer"];
+                };
+            };
+            /** @description Not confirmed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such container */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is off, the container is in use or not OdHive's */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_container: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Container name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerView"];
+                };
+            };
+            /** @description No such container */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is off, or the container is not OdHive's */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not published on loopback only */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stop_container: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Container name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stopped */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainerView"];
+                };
+            };
+            /** @description No such container */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is off, the container is in use or not OdHive's */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     check_environment: {
         parameters: {
             query?: never;
@@ -4417,7 +4980,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unknown source */
+            /** @description Unknown source or container */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4426,7 +4989,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The name or folder is taken */
+            /** @description The name or folder is taken, or PostgreSQL in a container is off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4437,6 +5000,15 @@ export interface operations {
             };
             /** @description Invalid input */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

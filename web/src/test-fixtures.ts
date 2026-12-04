@@ -3,6 +3,8 @@ import { ADVANCED_SECTIONS, AdvancedStore, type AdvancedSection } from './lib/ad
 import type {
   Backup,
   ClientMessage,
+  Containers,
+  ContainerView,
   Database,
   DatabaseList,
   Job,
@@ -142,6 +144,33 @@ export function fakeSockets() {
       if (!socket) throw new Error('no socket created')
       return socket
     },
+  }
+}
+
+/** An OdHive PostgreSQL container; `overrides` replace fields. */
+export function pgContainer(overrides: Partial<ContainerView> = {}): ContainerView {
+  return {
+    name: 'pg17',
+    major: 17,
+    state: 'exited',
+    running: false,
+    port: 15432,
+    loopback_only: true,
+    volume: `odhive-pg-${overrides.name ?? 'pg17'}-data`,
+    size: 52428800,
+    projects: [],
+    ...overrides,
+  }
+}
+
+/** `GET /containers`: off by default; `on` lists `containers` with Podman. */
+export function containersState(on = false, containers: ContainerView[] = []): Containers {
+  return {
+    enabled: on,
+    engine: on ? { kind: 'podman', version: '5.3.1', rootless: true, socket: '/run/user/1000/podman/podman.sock' } : null,
+    problem: null,
+    versions: [14, 15, 16, 17, 18].map((major) => ({ major, default: major === 17 })),
+    containers: on ? containers : [],
   }
 }
 

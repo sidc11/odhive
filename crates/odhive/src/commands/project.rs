@@ -35,6 +35,7 @@ pub async fn add(ctx: &mut Ctx, args: ProjectAddArgs) -> anyhow::Result<ExitCode
         python: python.clone(),
         instance: Instance::new(DEFAULT_INSTANCE),
         catch_mail: false,
+        postgres_container: None,
     };
     let mut project = setup::create_project(&mut ctx.cfg, &ctx.ws, &new)?;
     ctx.save()?;

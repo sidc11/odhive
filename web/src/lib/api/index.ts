@@ -98,6 +98,12 @@ export type Backup = Schemas['Backup']
 export type BackupSettings = Schemas['BackupSettings']
 export type Snapshot = Schemas['Snapshot']
 export type JobKind = Schemas['JobKind']
+
+/** PostgreSQL servers OdHive runs in Docker / Podman. */
+export type Containers = Schemas['Containers']
+export type ContainerView = Schemas['ContainerView']
+export type PgVersion = Schemas['PgVersion']
+export type EngineView = Schemas['EngineView']
 export type JobResult = Schemas['JobResult']
 
 /** Mail caught by a project's mail catcher. */
