@@ -1050,7 +1050,14 @@ async fn a_listed_database_is_copied_with_its_filestore() {
         .and_then(|d| d.remove("dev_password"))
         .expect("dev password");
     assert_eq!(report["level"], "anonymize", "{report}");
-    assert_eq!(password.as_str().map(str::len), Some(16), "{password}");
+    // Never printed, even by a failing test (CodeQL cleartext logging).
+    let password = password.as_str().unwrap_or_default().to_owned();
+    assert_eq!(password.len(), 16, "dev password has the wrong length");
+    // Only the result carries it: no job step repeats it.
+    assert!(
+        !done["steps"].to_string().contains(&password),
+        "a job step carries the dev password"
+    );
     assert_eq!(
         pg.psql(
             "prod_test",
