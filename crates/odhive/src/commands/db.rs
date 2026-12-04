@@ -408,7 +408,7 @@ async fn snapshot_delete(c: &Client, a: &SnapshotDeleteArgs) -> anyhow::Result<E
 
 /// Asks `question` on the terminal and returns the answer; fails without a
 /// terminal to ask on (pass `--yes` there).
-async fn ask(question: &str) -> anyhow::Result<String> {
+pub(super) async fn ask(question: &str) -> anyhow::Result<String> {
     if !std::io::stdin().is_terminal() {
         bail!("no terminal to confirm on; add --yes");
     }

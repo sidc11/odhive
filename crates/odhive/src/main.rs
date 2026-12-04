@@ -263,4 +263,47 @@ mod tests {
         assert!(args.follow);
         assert_eq!(args.lines, 50);
     }
+
+    #[test]
+    fn pg_commands_parse() {
+        use crate::cli::PgCommand;
+        let parse = |args: &[&str]| {
+            let mut all = vec!["odhive", "pg"];
+            all.extend_from_slice(args);
+            match Cli::try_parse_from(all) {
+                Ok(Cli {
+                    command: Some(Command::Pg(cmd)),
+                    ..
+                }) => Ok(cmd),
+                other => Err(format!("{other:?}")),
+            }
+        };
+        assert!(matches!(parse(&["list"]), Ok(PgCommand::List)));
+        let Ok(PgCommand::Create(c)) =
+            parse(&["create", "pg16", "--version", "16", "--port", "15500"])
+        else {
+            panic!("create");
+        };
+        assert_eq!(
+            (c.name.as_str(), c.major, c.port),
+            ("pg16", Some(16), Some(15500))
+        );
+        let Ok(PgCommand::Create(c)) = parse(&["create", "pg17"]) else {
+            panic!("create");
+        };
+        assert_eq!((c.major, c.port), (None, None));
+        assert!(parse(&["create", "pg17", "--port", "0"]).is_err());
+        assert!(matches!(parse(&["start", "pg17"]), Ok(PgCommand::Start(_))));
+        assert!(matches!(parse(&["stop", "pg17"]), Ok(PgCommand::Stop(_))));
+        // The data is kept unless asked; --yes only with --delete-data.
+        let Ok(PgCommand::Remove(r)) = parse(&["remove", "pg17"]) else {
+            panic!("remove");
+        };
+        assert!(!r.delete_data && !r.yes);
+        assert!(parse(&["remove", "pg17", "--yes"]).is_err());
+        let Ok(PgCommand::Remove(r)) = parse(&["remove", "pg17", "--delete-data", "-y"]) else {
+            panic!("remove");
+        };
+        assert!(r.delete_data && r.yes);
+    }
 }

@@ -79,6 +79,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::DebugBundle(_)
         | Command::Mail(_)
         | Command::Modules(_)
+        | Command::Pg(_)
         | Command::Update(_) => {
             unreachable!("dispatched by the commands module")
         }

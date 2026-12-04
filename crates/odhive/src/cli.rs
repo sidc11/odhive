@@ -57,6 +57,10 @@ pub enum Command {
     /// database and its dependencies.
     #[command(subcommand)]
     Modules(ModulesCommand),
+    /// List, create, start, stop and remove OdHive's PostgreSQL containers
+    /// (Docker / Podman; turned on under This machine in the web UI).
+    #[command(subcommand)]
+    Pg(PgCommand),
     /// Save a project's debug bundle (settings, logs, environment; secrets
     /// masked) as a zip.
     DebugBundle(DebugBundleArgs),
@@ -531,4 +535,50 @@ pub struct ModulesShowArgs {
     pub project: String,
     /// Technical name of the module (its folder name).
     pub module: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PgCommand {
+    /// List OdHive's PostgreSQL containers with their state, version, port,
+    /// data size and the projects using them.
+    List,
+    /// Create a PostgreSQL container from the pinned official image (pulled
+    /// when needed), published on 127.0.0.1 only. It is not started.
+    Create(PgCreateArgs),
+    /// Start a container (already running is fine).
+    Start(PgNameArg),
+    /// Stop a container (refused while an instance using it runs).
+    Stop(PgNameArg),
+    /// Remove a container. Its data is kept unless `--delete-data` is given.
+    Remove(PgRemoveArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PgNameArg {
+    /// Container name, as `odhive pg list` shows it.
+    pub name: String,
+}
+
+#[derive(Debug, Args)]
+pub struct PgCreateArgs {
+    /// Name: lowercase letters, digits, '_' and '-'.
+    pub name: String,
+    /// PostgreSQL major version (default: the one `odhive pg list` marks).
+    #[arg(long = "version", value_name = "MAJOR")]
+    pub major: Option<u16>,
+    /// Port on 127.0.0.1 (default: the first free one from 15432).
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    pub port: Option<u16>,
+}
+
+#[derive(Debug, Args)]
+pub struct PgRemoveArgs {
+    #[command(flatten)]
+    pub name: PgNameArg,
+    /// Also delete its data volume and password (asks to type the name).
+    #[arg(long)]
+    pub delete_data: bool,
+    /// Delete the data without asking to type the name.
+    #[arg(short, long, requires = "delete_data")]
+    pub yes: bool,
 }

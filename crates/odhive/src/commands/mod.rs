@@ -7,6 +7,7 @@ mod db;
 pub mod logs;
 mod mail;
 mod modules;
+mod pg;
 pub mod project;
 mod remote;
 pub mod run;
@@ -64,6 +65,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::DebugBundle(args) => bundle::save(&client, &args).await,
             Command::Mail(cmd) => mail::run(&client, cmd).await,
             Command::Modules(cmd) => modules::run(&client, cmd).await,
+            Command::Pg(cmd) => pg::run(&client, cmd).await,
             Command::Update(args) => remote::update(&client, &args).await,
             _ => unreachable!("needs_service lists these"),
         };
@@ -103,6 +105,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         | Command::DebugBundle(_)
         | Command::Mail(_)
         | Command::Modules(_)
+        | Command::Pg(_)
         | Command::Update(_) => {
             unreachable!("run through the service")
         }
@@ -110,8 +113,8 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
 }
 
 /// Commands only the service does: they need its job runner, its running
-/// instances, its log buffers, its mail catchers or its module index and
-/// database reads.
+/// instances, its log buffers, its mail catchers, its module index and
+/// database reads, or its container checks (in use by a running instance).
 fn needs_service(command: &Command) -> bool {
     matches!(
         command,
@@ -119,6 +122,7 @@ fn needs_service(command: &Command) -> bool {
             | Command::DebugBundle(_)
             | Command::Mail(_)
             | Command::Modules(_)
+            | Command::Pg(_)
             | Command::Update(_)
     )
 }
