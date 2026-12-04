@@ -11,6 +11,8 @@ import type { components } from '../../src/lib/api/schema'
 import { type Job, MINUTE, odooRpc, type Project, requireRealOdoo, series, startService, until } from './harness'
 
 type ModuleList = components['schemas']['ModuleList']
+type MailList = components['schemas']['MailList']
+type MailMessage = components['schemas']['MailMessage']
 
 const PROJECT = 'acme'
 const DB = 'acme_main'
@@ -117,7 +119,13 @@ test('a client-like project: custom addons repository, Sales and Inventory, the 
     const project = await test.step('create the project with an outside addons folder', async () => {
       clientBase(repo, false)
       clientSale(repo, 'one')
-      const created = await api<Project>('POST', '/projects', { name: PROJECT, community: source.id, python, addons_paths: [repo] })
+      const created = await api<Project>('POST', '/projects', {
+        name: PROJECT,
+        community: source.id,
+        python,
+        addons_paths: [repo],
+        catch_mail: true,
+      })
       clientTools(join(created.path, 'addons'), false)
       return created
     })
@@ -200,6 +208,28 @@ test('a client-like project: custom addons repository, Sales and Inventory, the 
         (await rpc(run.port)('acme.tools', 'ascii', ['Café Zürich'])) === 'Cafe Zurich' ? true : undefined,
       )
       return run
+    })
+
+    await test.step('a password reset mail shows in the inbox, not sent anywhere', async () => {
+      const inbox = await api<MailList>('GET', `/projects/${PROJECT}/mail`)
+      expect(inbox.catching).toBe(true)
+      expect(inbox.port).toBeGreaterThan(0)
+      const call = rpc(fourth.port)
+      const email = 'reset@acme.example.com'
+      // No invitation mail on create: only the reset below is sent.
+      const user = await call('res.users', 'create', [{ name: 'Acme Reset', login: 'acme-reset', email }], {
+        context: { no_reset_password: true },
+      })
+      await call('res.users', 'action_reset_password', [[user]])
+      const caught = await until('the mail in the inbox', 2 * MINUTE, async () => {
+        const list = await api<MailList>('GET', `/projects/${PROJECT}/mail?q=${encodeURIComponent(email)}`)
+        return list.mails.find((m) => m.envelope_to.includes(email))
+      })
+      expect(caught.to.map((m) => m.address)).toContain(email)
+      expect(caught.subject).not.toBe('')
+      // Decoded by the catcher: the body holds the reset link with its token.
+      const detail = await api<MailMessage>('GET', `/projects/${PROJECT}/mail/${caught.id}`)
+      expect(`${detail.html ?? ''}\n${detail.text ?? ''}`).toMatch(/\/web\/reset_password\?[^"\s]*token=/)
     })
 
     await test.step('stop: no process left behind', async () => {
