@@ -9,6 +9,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use hyper::Method;
+use odhive_core::db::safety::{SafetyLevel, SafetyReport};
 use odhive_core::db::{self, Backup, BackupFormat, Snapshot};
 use odhive_core::names::{validate_db_name, validate_project_name};
 use odhive_core::setup::BACKUPS_DIR;
@@ -18,8 +19,9 @@ use serde_json::{Value, json};
 use super::remote::{follow_job, project};
 use super::{note, say, table};
 use crate::cli::{
-    DbArg, DbBackupArgs, DbCommand, DbCreateArgs, DbDeleteArgs, DbDuplicateArgs, DbRestoreArgs,
-    SnapshotArg, SnapshotCommand, SnapshotCreateArgs, SnapshotDeleteArgs, SnapshotRestoreArgs,
+    DbArg, DbBackupArgs, DbCommand, DbCreateArgs, DbDeleteArgs, DbDuplicateArgs, DbMakeSafeArgs,
+    DbRestoreArgs, SnapshotArg, SnapshotCommand, SnapshotCreateArgs, SnapshotDeleteArgs,
+    SnapshotRestoreArgs,
 };
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
@@ -31,6 +33,7 @@ pub async fn run(c: &Client, cmd: DbCommand) -> anyhow::Result<ExitCode> {
         DbCommand::Restore(a) => restore(c, &a).await,
         DbCommand::Duplicate(a) => duplicate(c, &a).await,
         DbCommand::Delete(a) => delete(c, &a).await,
+        DbCommand::MakeSafe(a) => make_safe(c, &a).await,
         DbCommand::Snapshot(SnapshotCommand::Create(a)) => snapshot_create(c, &a).await,
         DbCommand::Snapshot(SnapshotCommand::List(a)) => snapshot_list(c, &a.project).await,
         DbCommand::Snapshot(SnapshotCommand::Restore(a)) => snapshot_restore(c, &a).await,
@@ -189,11 +192,7 @@ async fn restore(c: &Client, a: &DbRestoreArgs) -> anyhow::Result<ExitCode> {
     if !meta.is_file() {
         bail!("{} is not a file", a.file.display());
     }
-    // Names are checked: nothing to escape in the query.
-    let path = format!(
-        "{API}/projects/{}/databases/restore?name={}&neutralize={}&copy={}",
-        a.project, a.name, !a.no_neutralize, !a.keep_uuid
-    );
+    let path = restore_path(a);
     note(format!(
         "uploading {} ({})…",
         a.file.display(),
@@ -202,6 +201,8 @@ async fn restore(c: &Client, a: &DbRestoreArgs) -> anyhow::Result<ExitCode> {
     let job: Job = c.upload(&path, file, meta.len()).await?.json()?;
     let job = follow_job(c, job).await?;
     if let Some(JobResult::RestoreDatabase { database }) = job.result {
+        let safety = database.safety.clone();
+        let password = database.dev_password.clone();
         let mut how = Vec::new();
         if database.neutralized {
             how.push("neutralized");
@@ -221,8 +222,103 @@ async fn restore(c: &Client, a: &DbRestoreArgs) -> anyhow::Result<ExitCode> {
                 format!(", {}", how.join(", "))
             }
         ));
+        print_safety(safety.as_ref(), password.as_deref());
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The upload path of a restore. Names are checked first and the level is
+/// one of OdHive's: nothing to escape in the query.
+fn restore_path(a: &DbRestoreArgs) -> String {
+    let mut path = format!(
+        "{API}/projects/{}/databases/restore?name={}&neutralize={}&copy={}",
+        a.project, a.name, !a.no_neutralize, !a.keep_uuid
+    );
+    if let Some(level) = a.safety {
+        path.push_str("&safety=");
+        path.push_str(SafetyLevel::from(level).as_str());
+    }
+    path
+}
+
+// ---------------------------------------------------------------- safety
+
+/// The lines of a client-safe report: the level, then one per step with
+/// its rows or why it was skipped.
+fn safety_lines(report: &SafetyReport) -> Vec<String> {
+    let ran = report.steps.iter().filter(|s| s.skipped.is_none()).count();
+    let mut lines = vec![format!(
+        "client-safe level {}: {ran} of {} steps ran{}",
+        report.level,
+        report.steps.len(),
+        report
+            .applied_at
+            .as_deref()
+            .map_or_else(String::new, |t| format!(", {t}"))
+    )];
+    lines.extend(report.steps.iter().map(|s| match &s.skipped {
+        Some(why) => format!("  {}: skipped, {why}", s.step.label()),
+        None => format!(
+            "  {}: {} row{}",
+            s.step.label(),
+            s.rows,
+            if s.rows == 1 { "" } else { "s" }
+        ),
+    }));
+    lines
+}
+
+/// The development password line: printed once, OdHive keeps no copy.
+fn password_line(password: &str) -> String {
+    format!(
+        "password of every active user: {password} (shown once: OdHive keeps no copy; logins are unchanged)"
+    )
+}
+
+/// Prints the report of a job and the development password, if any.
+fn print_safety(report: Option<&SafetyReport>, password: Option<&str>) {
+    if let Some(report) = report {
+        for line in safety_lines(report) {
+            say(line);
+        }
+    }
+    if let Some(password) = password {
+        say(password_line(password));
+    }
+}
+
+async fn make_safe(c: &Client, a: &DbMakeSafeArgs) -> anyhow::Result<ExitCode> {
+    let path = db_path(&a.db)?;
+    let job = job(
+        c,
+        Method::POST,
+        &format!("{path}/make-safe"),
+        &make_safe_body(a),
+    )
+    .await?;
+    if let Some(JobResult::MakeDatabaseSafe {
+        database,
+        stopped,
+        started,
+    }) = job.result
+    {
+        instances_note("stopped", &stopped);
+        instances_note("started again", &started);
+        note(format!(
+            "snapshot {} taken first: `odhive db snapshot restore {} {}` undoes it",
+            database.snapshot.name, a.db.project, database.snapshot.name
+        ));
+        say(format!("made {} client-safe", database.name));
+        print_safety(Some(&database.safety), database.dev_password.as_deref());
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn make_safe_body(a: &DbMakeSafeArgs) -> Value {
+    json!({
+        "safety": a.safety.map(SafetyLevel::from),
+        "stop_instances": a.stop.stop_instances,
+    })
 }
 
 // ---------------------------------------------------------------- create
@@ -362,11 +458,7 @@ async fn duplicate(c: &Client, a: &DbDuplicateArgs) -> anyhow::Result<ExitCode> 
         c,
         Method::POST,
         &format!("{path}/duplicate"),
-        &json!({
-            "name": a.name,
-            "neutralize": a.neutralize,
-            "stop_instances": a.stop.stop_instances,
-        }),
+        &duplicate_body(a),
     )
     .await?;
     if let Some(JobResult::DuplicateDatabase {
@@ -387,8 +479,19 @@ async fn duplicate(c: &Client, a: &DbDuplicateArgs) -> anyhow::Result<ExitCode> 
                 ""
             }
         ));
+        print_safety(database.safety.as_ref(), database.dev_password.as_deref());
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A level implies neutralizing the copy.
+fn duplicate_body(a: &DbDuplicateArgs) -> Value {
+    json!({
+        "name": a.name,
+        "neutralize": a.neutralize || a.safety.is_some(),
+        "safety": a.safety.map(SafetyLevel::from),
+        "stop_instances": a.stop.stop_instances,
+    })
 }
 
 // ---------------------------------------------------------------- delete
@@ -725,5 +828,172 @@ mod tests {
             rows[1][3],
             "broken: its database is gone, delete it; no filestore"
         );
+    }
+
+    fn parse(argv: &[&str]) -> Result<DbCommand, clap::Error> {
+        use clap::Parser;
+        let mut full = vec!["odhive", "db"];
+        full.extend_from_slice(argv);
+        match crate::cli::Cli::try_parse_from(full)?.command {
+            Some(crate::cli::Command::Db(cmd)) => Ok(cmd),
+            other => panic!("not a db command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn restore_takes_a_safety_level_and_sends_it_in_the_query() {
+        let Ok(DbCommand::Restore(a)) = parse(&["restore", "shop", "d.zip", "--name", "shop_c"])
+        else {
+            panic!("restore")
+        };
+        assert_eq!(a.safety, None);
+        assert_eq!(
+            restore_path(&a),
+            "/api/v1/projects/shop/databases/restore?name=shop_c&neutralize=true&copy=true"
+        );
+        for (arg, sent) in [
+            ("neutralize", "neutralize"),
+            ("dev-logins", "dev-logins"),
+            ("anonymize", "anonymize"),
+        ] {
+            let Ok(DbCommand::Restore(a)) = parse(&[
+                "restore", "shop", "d.zip", "--name", "shop_c", "--safety", arg,
+            ]) else {
+                panic!("{arg}")
+            };
+            assert_eq!(
+                restore_path(&a),
+                format!(
+                    "/api/v1/projects/shop/databases/restore?name=shop_c&neutralize=true&copy=true&safety={sent}"
+                )
+            );
+        }
+        // Unknown levels, SQL in the level and a level without neutralizing
+        // are refused before anything is sent.
+        for bad in [
+            &["--safety", "full"][..],
+            &["--safety", "anonymize'; DROP TABLE res_users; --"],
+            &["--safety", "DEV-LOGINS"],
+            &["--safety", "dev-logins", "--no-neutralize"],
+        ] {
+            let mut argv = vec!["restore", "shop", "d.zip", "--name", "shop_c"];
+            argv.extend_from_slice(bad);
+            assert!(parse(&argv).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn duplicate_with_a_level_neutralizes_the_copy() {
+        let body = |argv: &[&str]| {
+            let mut full = vec!["duplicate", "shop", "shop_main", "shop_copy"];
+            full.extend_from_slice(argv);
+            let Ok(DbCommand::Duplicate(a)) = parse(&full) else {
+                panic!("{argv:?}")
+            };
+            duplicate_body(&a)
+        };
+        assert_eq!(
+            body(&[]),
+            json!({ "name": "shop_copy", "neutralize": false, "safety": null, "stop_instances": false })
+        );
+        assert_eq!(body(&["--neutralize"])["neutralize"], true);
+        let b = body(&["--safety", "anonymize", "--stop-instances"]);
+        assert_eq!(b["neutralize"], true);
+        assert_eq!(b["safety"], "anonymize");
+        assert_eq!(b["stop_instances"], true);
+        assert!(parse(&["duplicate", "shop", "shop_main", "c2", "--safety", "x"]).is_err());
+    }
+
+    #[test]
+    fn make_safe_takes_a_database_and_a_level() {
+        let Ok(DbCommand::MakeSafe(a)) = parse(&["make-safe", "shop", "shop_main"]) else {
+            panic!("make-safe")
+        };
+        assert_eq!(
+            db_path(&a.db).expect("ok"),
+            "/api/v1/projects/shop/databases/shop_main"
+        );
+        assert_eq!(
+            make_safe_body(&a),
+            json!({ "safety": null, "stop_instances": false })
+        );
+        let Ok(DbCommand::MakeSafe(a)) = parse(&[
+            "make-safe",
+            "shop",
+            "shop_main",
+            "--safety",
+            "dev-logins",
+            "--stop-instances",
+        ]) else {
+            panic!("make-safe level")
+        };
+        assert_eq!(
+            make_safe_body(&a),
+            json!({ "safety": "dev-logins", "stop_instances": true })
+        );
+        assert!(parse(&["make-safe", "shop"]).is_err());
+        assert!(parse(&["make-safe", "shop", "shop_main", "--safety", "all"]).is_err());
+        // A database name with SQL in it never reaches the server.
+        let Ok(DbCommand::MakeSafe(a)) = parse(&["make-safe", "shop", "x'; DROP DATABASE y; --"])
+        else {
+            panic!("parsed")
+        };
+        assert!(db_path(&a.db).is_err());
+    }
+
+    #[test]
+    fn the_report_lists_each_step_and_the_password_line_says_shown_once() {
+        use odhive_core::db::safety::{SafetyStep, SafetyStepReport};
+        let report = SafetyReport {
+            level: SafetyLevel::DevLogins,
+            applied_at: Some("2026-12-05T10:15:00Z".into()),
+            steps: vec![
+                SafetyStepReport {
+                    step: SafetyStep::MailServers,
+                    rows: 1,
+                    skipped: None,
+                },
+                SafetyStepReport {
+                    step: SafetyStep::Passwords,
+                    rows: 12,
+                    skipped: None,
+                },
+                SafetyStepReport {
+                    step: SafetyStep::ApiKeys,
+                    rows: 0,
+                    skipped: Some("no table res_users_apikeys (module not installed)".into()),
+                },
+            ],
+        };
+        let lines = safety_lines(&report);
+        assert_eq!(
+            lines[0],
+            "client-safe level dev-logins: 2 of 3 steps ran, 2026-12-05T10:15:00Z"
+        );
+        assert_eq!(
+            lines[1],
+            format!("  {}: 1 row", SafetyStep::MailServers.label())
+        );
+        assert_eq!(
+            lines[2],
+            format!("  {}: 12 rows", SafetyStep::Passwords.label())
+        );
+        assert_eq!(
+            lines[3],
+            format!(
+                "  {}: skipped, no table res_users_apikeys (module not installed)",
+                SafetyStep::ApiKeys.label()
+            )
+        );
+        assert_eq!(lines.len(), 4);
+        // The value is made at run time and the line is never printed by
+        // the assert: no password literal, nothing secret-looking in logs.
+        let value = format!("v{}", std::process::id());
+        let line = password_line(&value);
+        assert!(
+            line.contains(&format!(": {value} ")),
+            "value not in the line"
+        );
+        assert!(line.contains("shown once"), "no shown-once note");
     }
 }

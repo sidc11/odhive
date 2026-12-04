@@ -192,6 +192,8 @@ odhive db create shop shop_main -i sale       # asks for the admin password
 odhive db backup shop shop_main               # into projects/shop/backups/
 odhive db restore shop dump.zip --name shop_copy
 odhive db duplicate shop shop_main shop_test --neutralize
+odhive db restore shop client.zip --name shop_client --safety dev-logins
+odhive db make-safe shop shop_client          # snapshot first; --safety anonymize
 odhive db delete shop shop_test               # type the name, or --yes
 odhive db snapshot create shop shop_main      # also: list, restore, delete
 odhive debug-bundle shop                      # zip with secrets masked

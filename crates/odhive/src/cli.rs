@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand};
 use odhive_core::db::BackupFormat;
+use odhive_core::db::safety::SafetyLevel;
 use odhive_core::launch::Target;
 use odhive_core::ports::DEFAULT_UI_PORT;
 use odhive_core::version::OdooVersion;
@@ -277,6 +278,10 @@ pub enum DbCommand {
     Duplicate(DbDuplicateArgs),
     /// Delete a database and its filestore.
     Delete(DbDeleteArgs),
+    /// Make a database the project already has client-safe: a snapshot
+    /// first (restore it to undo), then Odoo's neutralization and OdHive's
+    /// steps of the level.
+    MakeSafe(DbMakeSafeArgs),
     /// Take, list, restore and delete instant restore points.
     #[command(subcommand)]
     Snapshot(SnapshotCommand),
@@ -320,6 +325,30 @@ pub enum BackupFormatArg {
     Dump,
 }
 
+/// [`SafetyLevel`] on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum SafetyArg {
+    /// Odoo's neutralization plus the subscription link, database UUID,
+    /// mail servers, webhooks and `web.base.url`.
+    Neutralize,
+    /// Also one development password for every active user (printed once),
+    /// two-factor off, API keys removed.
+    DevLogins,
+    /// Also partners' emails, phones, streets and bank account numbers
+    /// replaced or cleared.
+    Anonymize,
+}
+
+impl From<SafetyArg> for SafetyLevel {
+    fn from(a: SafetyArg) -> Self {
+        match a {
+            SafetyArg::Neutralize => Self::Neutralize,
+            SafetyArg::DevLogins => Self::DevLogins,
+            SafetyArg::Anonymize => Self::Anonymize,
+        }
+    }
+}
+
 impl From<BackupFormatArg> for BackupFormat {
     fn from(f: BackupFormatArg) -> Self {
         match f {
@@ -345,6 +374,15 @@ pub struct DbRestoreArgs {
     /// Keep the database UUID (a moved database, not a copy).
     #[arg(long)]
     pub keep_uuid: bool,
+    /// How far to make the restored database client-safe. Default
+    /// `neutralize`.
+    #[arg(
+        long,
+        value_enum,
+        value_name = "LEVEL",
+        conflicts_with = "no_neutralize"
+    )]
+    pub safety: Option<SafetyArg>,
 }
 
 #[derive(Debug, Args)]
@@ -388,6 +426,21 @@ pub struct DbDuplicateArgs {
     /// Neutralize the copy (mail servers off, crons off, …).
     #[arg(long)]
     pub neutralize: bool,
+    /// Neutralize the copy and make it client-safe at this level (implies
+    /// `--neutralize`).
+    #[arg(long, value_enum, value_name = "LEVEL")]
+    pub safety: Option<SafetyArg>,
+    #[command(flatten)]
+    pub stop: StopInstancesArg,
+}
+
+#[derive(Debug, Args)]
+pub struct DbMakeSafeArgs {
+    #[command(flatten)]
+    pub db: DbArg,
+    /// How far to make it client-safe. Default `neutralize`.
+    #[arg(long, value_enum, value_name = "LEVEL")]
+    pub safety: Option<SafetyArg>,
     #[command(flatten)]
     pub stop: StopInstancesArg,
 }
