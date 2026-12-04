@@ -64,6 +64,7 @@ the Advanced sections.
 | Odoo backup (.zip, with attachments) | — | database + filestore + manifest |
 | Database only (.dump) | pg_dump archive | `pg_dump -Fc` |
 | Cut links to the outside | Neutralize | neutralize |
+| Make it client-safe: Neutralize · + dev logins · + anonymize | Safety level | `--safety neutralize\|dev-logins\|anonymize` |
 | Show database queries in the log | SQL log | log handler `odoo.sql_db:DEBUG` |
 | When you save a file: Reload Odoo for me · Only restart · Do nothing | Smart Reload: Smart · Restart only · Off | Smart Reload |
 | When a Python package is missing: Install it for me · Ask me first · Only tell me | Auto-fix: Automatic · Ask first · Off | auto-fix |

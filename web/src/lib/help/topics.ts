@@ -471,7 +471,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Copies and restored backups',
         blocks: [
           p('A restored backup has its links to the outside cut by default: outgoing mail servers and scheduled actions are switched off, so a copy of a live database can’t send mail to real customers.'),
-          p('**Make a copy** keeps the links of the database it copies. With Advanced on, both dialogs have **Cut links to the outside** to choose.'),
+          p('Both dialogs have **Make it client-safe**: Neutralize (the restore default), + dev logins (one development password for every active user, shown once) or + anonymize (partner emails, phones, street lines and bank account numbers replaced). **Make a copy** keeps the links of the database it copies unless you pick a level; a restore offers to keep them only with Advanced on, which also lists each step.'),
+          p('A database made client-safe has a **Client-safe** badge on the Databases page; click it for the report of each step, or to make it safe again at another level (a restore point is saved first).'),
         ],
       },
     ],

@@ -462,6 +462,11 @@ export class ApiClient {
     return this.post(`${this.projectPath(project)}/databases/${segment(database)}/backup`, body)
   }
 
+  /** The client-safe level and report stored in a database. Reads only. */
+  databaseSafety(project: string, database: string): Promise<Ok<'get_project_database_safety', 200>> {
+    return this.get(`${this.projectPath(project)}/databases/${segment(database)}/safety`)
+  }
+
   /** Makes a database the project has client-safe in place, a snapshot first. */
   makeDatabaseSafe(
     project: string,
