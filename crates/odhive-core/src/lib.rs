@@ -11,6 +11,7 @@ pub mod browser;
 pub mod bundle;
 pub mod conf;
 pub mod config;
+pub mod container;
 pub mod db;
 pub mod editor;
 pub mod envcheck;
