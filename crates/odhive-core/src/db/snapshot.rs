@@ -46,7 +46,9 @@ use super::PgTarget;
 use super::backup::civil_from_days;
 use super::create::TAIL_LINES;
 use super::list::pg_message;
-use super::restore::{PgTools, pg_command_in, pg_env};
+use super::pgclient::{PgClient, ToolInput, ToolOutput};
+use super::restore::{pg_command_in, pg_env};
+use crate::container::postgres::PgTool;
 use crate::envcheck::postgres::{self, Connection, Place};
 use crate::names::{self, MAX_DB_NAME_LEN, NameError};
 use crate::proc::{self, RunError};
@@ -169,6 +171,9 @@ pub enum SnapshotEvent {
 /// Errors from snapshots.
 #[derive(Debug, Error)]
 pub enum SnapshotError {
+    /// The project's OdHive PostgreSQL container's tools could not be used.
+    #[error(transparent)]
+    Container(#[from] crate::container::ContainerError),
     /// A database name is invalid.
     #[error(transparent)]
     Name(#[from] NameError),
@@ -311,8 +316,8 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 pub struct Snapshots {
     /// The project's PostgreSQL server.
     pub target: PgTarget,
-    /// `createdb` and `psql`.
-    pub tools: PgTools,
+    /// `createdb` and `psql`: this machine's or the container's.
+    pub tools: PgClient,
     /// Working folder of the tools (the project folder).
     pub cwd: PathBuf,
     /// The project's `[env]`.
@@ -355,21 +360,72 @@ impl Snapshots {
         vars: &[(&str, &str)],
         on_event: &mut impl FnMut(SnapshotEvent),
     ) -> Result<(), SnapshotError> {
-        let mut cmd = self.tool(&self.tools.psql, &conn.place);
-        cmd.args(["-X", "-q", "-v", "ON_ERROR_STOP=1"])
-            .arg(format!("--dbname={}", conn.database));
+        let mut args: Vec<String> = vec![
+            "-X".into(),
+            "-q".into(),
+            "-v".into(),
+            "ON_ERROR_STOP=1".into(),
+            format!("--dbname={}", conn.database),
+        ];
         for (k, v) in vars {
-            cmd.arg("-v").arg(format!("{k}={v}"));
+            args.push("-v".into());
+            args.push(format!("{k}={v}"));
         }
-        cmd.args(["-f", "-"]);
-        run(
-            &self.tools.psql,
+        args.extend(["-f".into(), "-".into()]);
+        self.tool_run(
+            PgTool::Psql,
+            &args,
+            conn,
             step,
-            cmd,
-            Some(script.as_bytes().to_vec()),
+            Some(script.as_bytes()),
             on_event,
         )
         .await
+    }
+
+    /// Runs `tool args…` with this machine's tools or in the container.
+    async fn tool_run(
+        &self,
+        tool: PgTool,
+        args: &[String],
+        conn: &ConnInfo,
+        step: SnapshotStep,
+        input: Option<&[u8]>,
+        on_event: &mut impl FnMut(SnapshotEvent),
+    ) -> Result<(), SnapshotError> {
+        match &self.tools {
+            PgClient::Local(tools) => {
+                let program = match tool {
+                    PgTool::Psql => &tools.psql,
+                    PgTool::Createdb => &tools.createdb,
+                    PgTool::PgDump => &tools.pg_dump,
+                    PgTool::PgRestore => &tools.pg_restore,
+                };
+                let mut cmd = self.tool(program, &conn.place);
+                cmd.args(args);
+                run(program, step, cmd, input.map(<[u8]>::to_vec), on_event).await
+            }
+            PgClient::Container(c) => {
+                let done = c
+                    .run(
+                        tool,
+                        args,
+                        input.map_or(ToolInput::None, ToolInput::Bytes),
+                        ToolOutput::Lines,
+                        &mut |line| on_event(SnapshotEvent::Output { line }),
+                    )
+                    .await?;
+                if done.success() {
+                    Ok(())
+                } else {
+                    Err(SnapshotError::Failed {
+                        step,
+                        code: done.exit_code(),
+                        tail: done.tail,
+                    })
+                }
+            }
+        }
     }
 
     /// Copies `source` to `new` with `createdb --template`, ending other
@@ -384,17 +440,18 @@ impl Snapshots {
     ) -> Result<(), SnapshotError> {
         for attempt in 1..=BUSY_TRIES {
             terminate(client, source, on_event).await;
-            let mut cmd = self.tool(&self.tools.createdb, &conn.place);
             // Both names passed the checks: neither starts with `-`.
-            cmd.arg(format!("--template={source}")).arg(new);
-            match run(
-                &self.tools.createdb,
-                SnapshotStep::Copy,
-                cmd,
-                None,
-                on_event,
-            )
-            .await
+            let args = [format!("--template={source}"), new.to_owned()];
+            match self
+                .tool_run(
+                    PgTool::Createdb,
+                    &args,
+                    conn,
+                    SnapshotStep::Copy,
+                    None,
+                    on_event,
+                )
+                .await
             {
                 Err(SnapshotError::Failed { tail, .. })
                     if attempt < BUSY_TRIES && tail.contains("being accessed by other users") =>

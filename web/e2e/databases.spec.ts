@@ -110,6 +110,7 @@ const pgActivity = {
 const pgLog = {
   source: 'file',
   unit: null,
+  container: null,
   path: '/var/log/postgresql/postgresql-16-main.log',
   configured: null,
   found: ['/var/log/postgresql/postgresql-16-main.log'],

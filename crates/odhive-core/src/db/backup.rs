@@ -36,7 +36,9 @@ use super::PgTarget;
 use super::archive::{self, DumpFormat, ExtractLimits};
 use super::create::{OdooCommand, TAIL_LINES};
 use super::list::pg_message;
-use super::restore::{PgTools, pg_command, pg_env};
+use super::pgclient::{PgClient, ToolDone, ToolInput, ToolOutput};
+use super::restore::{pg_command, pg_env};
+use crate::container::postgres::PgTool;
 use crate::envcheck::postgres;
 use crate::names::{self, NameError};
 use crate::proc::{self, RunError};
@@ -182,6 +184,19 @@ pub enum BackupError {
         #[source]
         source: std::io::Error,
     },
+    /// An Odoo zip backup needs `pg_dump` on this machine (Odoo runs it),
+    /// and the one here is missing or older than the project's OdHive
+    /// PostgreSQL.
+    #[error(
+        "an Odoo zip backup runs pg_dump on this machine, which needs PostgreSQL {major} client tools or newer: install them, or choose the dump format"
+    )]
+    ZipNeedsLocalClient {
+        /// The container's PostgreSQL major version (`?` when unknown).
+        major: String,
+    },
+    /// The project's OdHive PostgreSQL container's tools could not be used.
+    #[error(transparent)]
+    Container(#[from] crate::container::ContainerError),
     /// A step failed; nothing was kept.
     #[error("{step} failed (exit code {code:?}); nothing was kept. Last output:\n{tail}")]
     Failed {
@@ -293,6 +308,16 @@ impl BackupRequest {
         ]
     }
 
+    /// [`BackupRequest::pg_dump_args`] for `pg_dump` inside a container,
+    /// writing the archive to stdout.
+    fn container_pg_dump_args(&self) -> Vec<String> {
+        vec![
+            "--no-owner".into(),
+            "--format=custom".into(),
+            format!("--dbname={}", self.database),
+        ]
+    }
+
     /// `pg_dump` arguments for a custom-format archive into `file`, as
     /// Odoo dumps (`--no-owner`).
     fn pg_dump_args(&self, file: &Path) -> Vec<String> {
@@ -307,8 +332,8 @@ impl BackupRequest {
 
 /// Backs up `req.database` (see the module docs) from the server `target`
 /// points at, which must be the one `odoo`'s config connects to, into
-/// `backups_dir` (created `0700` when missing). `tools` gives `pg_dump` and
-/// `pg_restore`. Reports progress to `on_event`.
+/// `backups_dir` (created `0700` when missing). `client` gives `pg_dump` and
+/// `pg_restore` (see [`check_backup_client`]). Reports progress to `on_event`.
 ///
 /// When the returned future is dropped (job cancelled) the running tool is
 /// killed and the staging folder removed.
@@ -318,13 +343,14 @@ impl BackupRequest {
 pub async fn backup(
     target: &PgTarget,
     odoo: &OdooCommand,
-    tools: &PgTools,
+    client: &PgClient,
     req: &BackupRequest,
     backups_dir: &Path,
     timeout: Duration,
     mut on_event: impl FnMut(BackupEvent),
 ) -> Result<Backup, BackupError> {
     names::validate_db_name(&req.database)?;
+    check_backup_client(req.format, client)?;
     let conn = postgres::connect(target, timeout)
         .await
         .map_err(|e| BackupError::Server(postgres::failure_check(target, e, None, None).summary))?;
@@ -362,8 +388,22 @@ pub async fn backup(
     on_event(BackupEvent::Step {
         step: BackupStep::Dump,
     });
-    let (program, cmd) = match req.format {
-        BackupFormat::Zip => {
+    let (program, cmd) = match (req.format, client) {
+        (BackupFormat::Dump, PgClient::Container(c)) => {
+            // Streamed from the tool's stdout into the staging file.
+            let done = c
+                .run(
+                    PgTool::PgDump,
+                    &req.container_pg_dump_args(),
+                    ToolInput::None,
+                    ToolOutput::File(&work),
+                    &mut |line| on_event(BackupEvent::Output { line }),
+                )
+                .await?;
+            container_done(BackupStep::Dump, done)?;
+            (PathBuf::new(), None)
+        }
+        (BackupFormat::Zip, _) => {
             let tmp = staging.path().join("tmp");
             fs::DirBuilder::new()
                 .mode(0o700)
@@ -371,21 +411,23 @@ pub async fn backup(
                 .map_err(io_err("cannot create", &tmp))?;
             let mut cmd = odoo.command(&req.odoo_args(&odoo.conf, &work));
             cmd.env("TMPDIR", &tmp);
-            (odoo.python.clone(), cmd)
+            (odoo.python.clone(), Some(cmd))
         }
-        BackupFormat::Dump => {
+        (BackupFormat::Dump, PgClient::Local(tools)) => {
             let env = pg_env(target, &place);
             let mut cmd = pg_command(odoo, &tools.pg_dump, &env);
             cmd.args(req.pg_dump_args(&work));
-            (tools.pg_dump.clone(), cmd)
+            (tools.pg_dump.clone(), Some(cmd))
         }
     };
-    run(&program, BackupStep::Dump, cmd, &mut on_event).await?;
+    if let Some(cmd) = cmd {
+        run(&program, BackupStep::Dump, cmd, &mut on_event).await?;
+    }
 
     on_event(BackupEvent::Step {
         step: BackupStep::Check,
     });
-    check_file(tools, odoo, req.format, &work).await?;
+    check_file(client, odoo, req.format, &work).await?;
     let meta = fs::symlink_metadata(&work).map_err(io_err("cannot read", &work))?;
     fs::set_permissions(&work, fs::Permissions::from_mode(0o600))
         .map_err(io_err("cannot make private", &work))?;
@@ -401,6 +443,36 @@ pub async fn backup(
         modified_at: meta.modified().map_or(0, unix_ms),
         file,
     })
+}
+
+/// Refuses an Odoo zip backup when the tools run inside the project's
+/// container: Odoo runs `pg_dump` from this machine for it.
+///
+/// # Errors
+/// [`BackupError::ZipNeedsLocalClient`].
+pub fn check_backup_client(format: BackupFormat, client: &PgClient) -> Result<(), BackupError> {
+    match (format, client) {
+        (BackupFormat::Zip, PgClient::Container(c)) => Err(BackupError::ZipNeedsLocalClient {
+            major: c
+                .conn
+                .major
+                .map_or_else(|| "?".to_owned(), |m| m.to_string()),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// A tool that ran in the container, as [`run`] reports a local one.
+fn container_done(step: BackupStep, done: ToolDone) -> Result<(), BackupError> {
+    if done.success() {
+        Ok(())
+    } else {
+        Err(BackupError::Failed {
+            step,
+            code: done.exit_code(),
+            tail: done.tail,
+        })
+    }
 }
 
 /// Creates `dir` (`0700`) when missing; refuses a link or a file there.
@@ -455,7 +527,7 @@ async fn run(
 /// The new file must be what was asked for: an Odoo backup zip OdHive can
 /// read (with `dump.sql`, safe entries), or an archive `pg_restore` lists.
 async fn check_file(
-    tools: &PgTools,
+    client: &PgClient,
     odoo: &OdooCommand,
     format: BackupFormat,
     file: &Path,
@@ -489,10 +561,26 @@ async fn check_file(
         )));
     }
     if format == BackupFormat::Dump {
-        let mut cmd = pg_command(odoo, &tools.pg_restore, &[]);
-        cmd.arg("--list").arg(file);
         // The table of contents is not progress: kept only for an error.
-        run(&tools.pg_restore, BackupStep::Check, cmd, &mut |_| {}).await?;
+        match client {
+            PgClient::Local(tools) => {
+                let mut cmd = pg_command(odoo, &tools.pg_restore, &[]);
+                cmd.arg("--list").arg(file);
+                run(&tools.pg_restore, BackupStep::Check, cmd, &mut |_| {}).await?;
+            }
+            PgClient::Container(c) => {
+                let done = c
+                    .run(
+                        PgTool::PgRestore,
+                        &["--list".to_owned()],
+                        ToolInput::File(file),
+                        ToolOutput::Discard,
+                        &mut |_| {},
+                    )
+                    .await?;
+                container_done(BackupStep::Check, done)?;
+            }
+        }
     }
     Ok(())
 }
@@ -721,6 +809,48 @@ mod unit_tests {
                 "--dbname=shop"
             ]
         );
+        // Inside a container the archive goes to stdout, no path given.
+        assert_eq!(
+            req.container_pg_dump_args(),
+            ["--no-owner", "--format=custom", "--dbname=shop"]
+        );
+    }
+
+    #[test]
+    fn a_zip_backup_needs_this_machines_pg_dump() {
+        let tools = super::super::restore::PgTools {
+            createdb: "/b/createdb".into(),
+            psql: "/b/psql".into(),
+            pg_restore: "/b/pg_restore".into(),
+            pg_dump: "/b/pg_dump".into(),
+            psql_version: Some((17, 6)),
+        };
+        let local = PgClient::Local(tools);
+        assert!(check_backup_client(BackupFormat::Zip, &local).is_ok());
+        assert!(check_backup_client(BackupFormat::Dump, &local).is_ok());
+        let dir = tempfile::tempdir().expect("tmp");
+        crate::container::postgres::load_or_create_password(dir.path(), "shop").expect("pw");
+        let c = crate::container::postgres::PgContainer {
+            name: "shop".into(),
+            id: "c0ffee".into(),
+            major: Some(18),
+            state: "running".into(),
+            port: Some(15432),
+            loopback_only: true,
+            volume: "odhive-pg-shop-data".into(),
+        };
+        let conn = crate::container::postgres::connection_for(&c, dir.path()).expect("conn");
+        let inside = PgClient::Container(super::super::pgclient::ContainerTools {
+            engine: crate::container::Engine::at(
+                &dir.path().join("e.sock"),
+                std::time::Duration::from_secs(1),
+            ),
+            conn,
+            psql_version: Some((18, 1)),
+        });
+        assert!(check_backup_client(BackupFormat::Dump, &inside).is_ok());
+        let e = check_backup_client(BackupFormat::Zip, &inside).expect_err("zip");
+        assert!(e.to_string().contains("PostgreSQL 18 client tools"), "{e}");
     }
 
     #[test]

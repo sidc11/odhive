@@ -289,3 +289,154 @@ async fn no_unit_file_means_no_journal() {
     assert_eq!(body["status"], "not_found", "{body}");
     assert!(!journal.path().join("calls.txt").exists());
 }
+
+/// A fake engine answering ping, the inspect of `odhive-pg-shop` (with
+/// OdHive's labels) and its logs: `rounds[i]` for the i-th logs request.
+/// Returns the logs request lines it saw.
+async fn fake_engine(listener: tokio::net::UnixListener, rounds: Vec<&'static str>) -> Vec<String> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let labels = odhive_core::container::postgres::labels("shop", 17);
+    let mut seen = Vec::new();
+    let mut logs = rounds.into_iter();
+    loop {
+        let (mut s, _) = listener.accept().await.expect("accept");
+        let mut got = Vec::new();
+        let mut buf = vec![0u8; 4096];
+        while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = s.read(&mut buf).await.expect("read");
+            assert!(n != 0);
+            got.extend_from_slice(&buf[..n]);
+        }
+        let line = String::from_utf8_lossy(&got)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        let body: Vec<u8> = if line.starts_with("GET /v1.41/_ping ") {
+            b"OK".to_vec()
+        } else if line.starts_with("GET /v1.41/containers/odhive-pg-shop/json ") {
+            json!({
+                "Id": "c0ffee",
+                "State": { "Status": "running" },
+                "Config": { "Labels": labels },
+                "HostConfig": { "PortBindings": {} }
+            })
+            .to_string()
+            .into_bytes()
+        } else if line.starts_with("GET /v1.41/containers/c0ffee/logs?") {
+            seen.push(line.clone());
+            let text = logs.next().unwrap_or("");
+            let mut f = vec![2u8, 0, 0, 0];
+            f.extend_from_slice(&u32::try_from(text.len()).expect("len").to_be_bytes());
+            f.extend_from_slice(text.as_bytes());
+            f
+        } else {
+            panic!("unexpected request {line}");
+        };
+        let mut out = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        out.extend(body);
+        s.write_all(&out).await.expect("write");
+        s.shutdown().await.ok();
+        if logs.len() == 0 && line.contains("/logs?") {
+            return seen;
+        }
+    }
+}
+
+/// Turns containers on (engine at `socket`) and puts project `shop` on
+/// OdHive PostgreSQL `shop`.
+fn use_container(env: &Env, socket: Option<&Path>) {
+    let file = env.paths.config_file();
+    let mut cfg = odhive_core::config::GlobalConfig::load(&file)
+        .expect("load")
+        .expect("exists");
+    cfg.containers.enabled = socket.is_some();
+    cfg.containers.socket = socket.map(Path::to_path_buf);
+    cfg.save(&file).expect("save");
+    let toml = env.project_dir("shop").join("odhive.toml");
+    let mut text = fs::read_to_string(&toml).expect("read");
+    text.push_str("\n[postgres]\ncontainer = \"shop\"\n");
+    fs::write(&toml, text).expect("write");
+}
+
+#[tokio::test]
+async fn a_project_on_a_container_shows_the_containers_log() {
+    let env = Env::new();
+    let logs = tempfile::tempdir().expect("tempdir");
+    // A log file on this machine is not the project's server: not shown.
+    fs::write(
+        logs.path().join("postgresql-16-main.log"),
+        "2026-11-27 10:15:01.123 UTC [42] LOG:  this machine\n",
+    )
+    .expect("write");
+    let api = app(&env, logs.path()).await;
+    let socket = env.home.join("engine.sock");
+    let server = tokio::spawn(fake_engine(
+        tokio::net::UnixListener::bind(&socket).expect("bind"),
+        vec![
+            "2026-12-04T10:00:00.1Z 2026-12-04 10:00:00.100 UTC [1] LOG:  starting PostgreSQL 17.6\n\
+             2026-12-04T10:00:00.2Z PostgreSQL init process complete; ready for start up.\n",
+            "2026-12-04T10:00:00.2Z PostgreSQL init process complete; ready for start up.\n\
+             2026-12-04T10:00:01Z 2026-12-04 10:00:01.000 UTC [1] LOG:  database system is ready to accept connections\n",
+            // Nothing new: the last entry is complete.
+            "",
+        ],
+    ));
+    use_container(&env, Some(&socket));
+
+    let (status, body) = api.get(URL).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "ok", "{body}");
+    assert_eq!(body["source"], "container");
+    assert_eq!(body["container"], "shop");
+    assert_eq!(body["path"], Value::Null);
+    let next = body["next"].as_u64().expect("next");
+
+    // Polls closer than the minimum interval do not reach the engine.
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let (status, body) = api.get(&format!("{URL}?from=1")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(messages(&body).len(), 2, "{body}");
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    let (status, body) = api.get(&format!("{URL}?from=1")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let all = messages(&body);
+    assert_eq!(all.len(), 3, "{body}");
+    assert!(all[0].contains("starting PostgreSQL 17.6"), "{all:?}");
+    assert!(all[1].contains("init process complete"), "{all:?}");
+    assert!(all[2].contains("ready to accept connections"), "{all:?}");
+    assert!(!body.to_string().contains("this machine"));
+    assert!(body["next"].as_u64().expect("next") > next);
+
+    let seen = server.await.expect("server");
+    assert_eq!(seen.len(), 3, "{seen:?}");
+    assert!(seen[0].contains("tail=2000"), "{seen:?}");
+    assert!(!seen[0].contains("since="), "{seen:?}");
+    assert!(seen[1].contains("since=1796378400"), "{seen:?}");
+    assert!(seen[2].contains("since=1796378401"), "{seen:?}");
+    assert!(seen.iter().all(|l| !l.contains("follow")));
+}
+
+#[tokio::test]
+async fn a_container_log_with_the_feature_off_gets_a_hint() {
+    let env = Env::new();
+    let logs = tempfile::tempdir().expect("tempdir");
+    let api = app(&env, logs.path()).await;
+    use_container(&env, None);
+    let (status, body) = api.get(URL).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "unreadable", "{body}");
+    assert_eq!(body["source"], "container");
+    assert_eq!(body["container"], "shop");
+    assert!(
+        body["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("Turn on PostgreSQL in a container")),
+        "{body}"
+    );
+    assert_eq!(body["records"], json!([]));
+}

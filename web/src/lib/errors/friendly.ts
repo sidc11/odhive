@@ -116,6 +116,14 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
         [{ text: 'Install the PostgreSQL client package, then try again.' }],
         checkMachine,
       )
+    case 'zip_needs_local_client':
+      return known(
+        'postgres_tools_missing',
+        "A zip backup needs PostgreSQL's tools on this machine, as new as the container's PostgreSQL.",
+        message,
+        [{ text: 'Choose the dump format, or install that version of the PostgreSQL client package and try again.' }],
+        checkMachine,
+      )
     case 'ports_unavailable': {
       const range = PORT_RANGE.exec(message)
       const single = range !== null && range[1] === range[2]

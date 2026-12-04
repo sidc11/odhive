@@ -31,6 +31,7 @@ use crate::logs::parse::Entry;
 use crate::logs::store::{Limits, LogBuffer, Page, Record};
 use crate::logs::{Follower, read_tail};
 
+pub mod container;
 pub mod journal;
 pub mod parse;
 pub mod tz;
@@ -38,6 +39,7 @@ pub mod tz;
 #[cfg(test)]
 mod tests;
 
+pub use container::{ContainerLogTail, LogRequest};
 pub use journal::{Journal, JournalError, JournalTail};
 pub use parse::{LOGGER, PgParser};
 pub use tz::Zones;

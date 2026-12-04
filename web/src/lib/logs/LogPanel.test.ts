@@ -10,6 +10,7 @@ function pgLog(extra: Partial<PostgresLog> = {}): PostgresLog {
   return {
     source: 'file',
     unit: null,
+    container: null,
     path: '/var/log/postgresql/postgresql-18-main.log',
     configured: null,
     found: ['/var/log/postgresql/postgresql-18-main.log'],

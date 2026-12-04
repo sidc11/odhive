@@ -561,6 +561,7 @@ test('the PostgreSQL log merges into an instance log by time', async ({ page, si
   const pgLog = {
     source: 'file',
     unit: null,
+    container: null,
     path: '/var/log/postgresql/postgresql-18-main.log',
     configured: null,
     found: ['/var/log/postgresql/postgresql-18-main.log'],

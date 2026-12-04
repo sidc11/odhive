@@ -608,7 +608,7 @@ struct RestoreSetup {
     _dir: tempfile::TempDir,
     root: std::path::PathBuf,
     odoo: OdooCommand,
-    tools: PgTools,
+    tools: PgClient,
     target: PgTarget,
 }
 
@@ -630,7 +630,7 @@ impl RestoreSetup {
             _dir: dir,
             root,
             odoo,
-            tools,
+            tools: PgClient::Local(tools),
             target: pg.target(None),
         }
     }

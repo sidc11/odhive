@@ -49,7 +49,9 @@ use super::create::{
     validate_new_db_name,
 };
 use super::list::{odoo_facts, pg_message, series};
+use super::pgclient::{PgClient, ToolDone, ToolInput, ToolOutput};
 use crate::conf::OdooOptions;
+use crate::container::postgres::PgTool;
 use crate::envcheck::postgres::{self, Place};
 use crate::names;
 use crate::proc::{self, RunError};
@@ -174,7 +176,7 @@ impl PgTools {
     }
 }
 
-fn restrict_supported((major, minor): (u32, u32)) -> bool {
+pub(crate) fn restrict_supported((major, minor): (u32, u32)) -> bool {
     match major {
         18.. => true,
         17 => minor >= 6,
@@ -187,7 +189,7 @@ fn restrict_supported((major, minor): (u32, u32)) -> bool {
 }
 
 /// `psql (PostgreSQL) 17.6 (Ubuntu 17.6-1)` → `(17, 6)`; `18beta1` → `(18, 0)`.
-fn parse_psql_version(line: &str) -> Option<(u32, u32)> {
+pub(crate) fn parse_psql_version(line: &str) -> Option<(u32, u32)> {
     let word = line
         .split_whitespace()
         .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))?;
@@ -330,6 +332,9 @@ pub enum RestoreError {
     /// The PostgreSQL server cannot be used.
     #[error("PostgreSQL: {0}")]
     Server(String),
+    /// The project's OdHive PostgreSQL container's tools could not be used.
+    #[error(transparent)]
+    Container(#[from] crate::container::ContainerError),
     /// A client tool is not installed.
     #[error("{name} not found: install the PostgreSQL client tools or set pg_path")]
     MissingTool {
@@ -480,6 +485,40 @@ fn psql_args(name: &str, key: &str, script: &Path) -> Vec<OsString> {
     ]
 }
 
+/// [`psql_args`] for `psql` inside a container, reading the script from
+/// stdin.
+fn container_psql_args(name: &str, key: &str) -> Vec<String> {
+    vec![
+        "-X".into(),
+        "-q".into(),
+        "--output=/dev/null".into(),
+        format!("--dbname={name}"),
+        "-c".into(),
+        format!("\\restrict {key}"),
+        "-f".into(),
+        "-".into(),
+    ]
+}
+
+/// [`pg_restore_args`] for `pg_restore` inside a container, reading the
+/// archive from stdin.
+fn container_pg_restore_args(name: &str) -> Vec<String> {
+    vec!["--no-owner".into(), format!("--dbname={name}")]
+}
+
+/// A tool that ran in the container, as [`run_tool`] reports a local one.
+fn container_done(step: RestoreStep, done: ToolDone) -> Result<(), RestoreError> {
+    if done.success() {
+        Ok(())
+    } else {
+        Err(RestoreError::Failed {
+            step,
+            code: done.exit_code(),
+            tail: done.tail,
+        })
+    }
+}
+
 /// `pg_restore` arguments, as Odoo restores a raw dump.
 fn pg_restore_args(name: &str, dump: &Path) -> Vec<OsString> {
     vec![
@@ -513,7 +552,7 @@ impl Drop for CancelOnDrop {
 pub async fn restore(
     target: &PgTarget,
     odoo: &OdooCommand,
-    tools: &PgTools,
+    client: &PgClient,
     dump: &Path,
     req: &RestoreRequest,
     opts: &RestoreOptions,
@@ -548,10 +587,10 @@ pub async fn restore(
         step: RestoreStep::Inspect,
     });
     let format = archive::detect(dump)?;
-    if format.uses_psql() && !tools.psql_can_restrict() {
+    if format.uses_psql() && !client.psql_can_restrict() {
         return Err(RestoreError::PsqlTooOld {
-            version: tools
-                .psql_version
+            version: client
+                .psql_version()
                 .map_or_else(|| "unknown".into(), |(a, b)| format!("{a}.{b}")),
         });
     }
@@ -581,9 +620,26 @@ pub async fn restore(
     on_event(RestoreEvent::Step {
         step: RestoreStep::Create,
     });
-    let mut cmd = pg_command(odoo, &tools.createdb, &env);
-    cmd.args(createdb_args(&req.name, &opts.template));
-    run_tool(&tools.createdb, RestoreStep::Create, cmd, &mut on_event).await?;
+    let create = createdb_args(&req.name, &opts.template);
+    match client {
+        PgClient::Local(tools) => {
+            let mut cmd = pg_command(odoo, &tools.createdb, &env);
+            cmd.args(create);
+            run_tool(&tools.createdb, RestoreStep::Create, cmd, &mut on_event).await?;
+        }
+        PgClient::Container(c) => {
+            let done = c
+                .run(
+                    PgTool::Createdb,
+                    &create,
+                    ToolInput::None,
+                    ToolOutput::Lines,
+                    &mut |line| on_event(RestoreEvent::Output { line }),
+                )
+                .await?;
+            container_done(RestoreStep::Create, done)?;
+        }
+    }
 
     // From here on a failure or a drop removes the database.
     let mut guard = DropGuard(Some((odoo.clone(), req.name.clone())));
@@ -592,7 +648,7 @@ pub async fn restore(
         target,
         &place,
         odoo,
-        tools,
+        client,
         &env,
         format,
         script.unwrap_or(dump),
@@ -649,7 +705,7 @@ async fn load_and_finish(
     target: &PgTarget,
     place: &Place,
     odoo: &OdooCommand,
-    tools: &PgTools,
+    client: &PgClient,
     env: &[(&'static str, OsString)],
     format: DumpFormat,
     file: &Path,
@@ -662,17 +718,39 @@ async fn load_and_finish(
     on_event(RestoreEvent::Step {
         step: RestoreStep::Load,
     });
-    let (program, mut cmd) = if format.uses_psql() {
-        let mut cmd = pg_command(odoo, &tools.psql, env);
-        cmd.args(psql_args(&req.name, &random_key(), file));
-        (&tools.psql, cmd)
-    } else {
-        let mut cmd = pg_command(odoo, &tools.pg_restore, env);
-        cmd.args(pg_restore_args(&req.name, file));
-        (&tools.pg_restore, cmd)
-    };
-    cmd.kill_on_drop(true);
-    run_tool(program, RestoreStep::Load, cmd, on_event).await?;
+    match client {
+        PgClient::Local(tools) => {
+            let (program, mut cmd) = if format.uses_psql() {
+                let mut cmd = pg_command(odoo, &tools.psql, env);
+                cmd.args(psql_args(&req.name, &random_key(), file));
+                (&tools.psql, cmd)
+            } else {
+                let mut cmd = pg_command(odoo, &tools.pg_restore, env);
+                cmd.args(pg_restore_args(&req.name, file));
+                (&tools.pg_restore, cmd)
+            };
+            cmd.kill_on_drop(true);
+            run_tool(program, RestoreStep::Load, cmd, on_event).await?;
+        }
+        PgClient::Container(c) => {
+            // The file is streamed to the tool's stdin.
+            let (tool, args) = if format.uses_psql() {
+                (PgTool::Psql, container_psql_args(&req.name, &random_key()))
+            } else {
+                (PgTool::PgRestore, container_pg_restore_args(&req.name))
+            };
+            let done = c
+                .run(
+                    tool,
+                    &args,
+                    ToolInput::File(file),
+                    ToolOutput::Lines,
+                    &mut |line| on_event(RestoreEvent::Output { line }),
+                )
+                .await?;
+            container_done(RestoreStep::Load, done)?;
+        }
+    }
 
     on_event(RestoreEvent::Step {
         step: RestoreStep::Check,
@@ -930,6 +1008,25 @@ mod unit_tests {
         assert_eq!(
             pg_restore_args("shop", Path::new("/s/x.dump")),
             ["--no-owner", "--dbname=shop", "/s/x.dump"].map(OsString::from)
+        );
+        // Inside a container the file comes on stdin; meta-commands stay
+        // locked.
+        assert_eq!(
+            container_psql_args("shop", "k3y"),
+            [
+                "-X",
+                "-q",
+                "--output=/dev/null",
+                "--dbname=shop",
+                "-c",
+                "\\restrict k3y",
+                "-f",
+                "-"
+            ]
+        );
+        assert_eq!(
+            container_pg_restore_args("shop"),
+            ["--no-owner", "--dbname=shop"]
         );
         let target = PgTarget {
             user: Some("odoo".into()),
