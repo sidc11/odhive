@@ -2397,13 +2397,13 @@
         }
       }
     },
-    "/api/v1/projects/{name}/instances/{id}/restart": {
-      "post": {
+    "/api/v1/projects/{name}/instances/{id}/production-check": {
+      "get": {
         "tags": [
           "instances"
         ],
-        "summary": "Restarts an instance with the project's current settings (starts it if\nit is stopped). Instances run outside this service must be stopped\nfirst.",
-        "operationId": "restart_instance",
+        "summary": "What is still live in the database an instance starts on: active\noutgoing mail servers, enabled crons and payment providers, a\n`web.base.url` that is not local. Only reads; `warn` says whether a\nstart asks first.",
+        "operationId": "instance_production_check",
         "parameters": [
           {
             "name": "name",
@@ -2430,6 +2430,76 @@
             "content": {
               "application/json": {
                 "schema": {
+                  "$ref": "#/components/schemas/ProductionCheck"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The PostgreSQL server cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/instances/{id}/restart": {
+      "post": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "Restarts an instance with the project's current settings (starts it if\nit is stopped). Instances run outside this service must be stopped\nfirst.",
+        "operationId": "restart_instance",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Instance id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "anyway",
+            "in": "query",
+            "description": "Start even though the production check warns (the user chose\n**Start anyway**).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
                   "$ref": "#/components/schemas/InstanceInfo"
                 }
               }
@@ -2446,7 +2516,7 @@
             }
           },
           "409": {
-            "description": "Conflict with the current state",
+            "description": "Conflict with the current state, or `production_database` (see `start_instance`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2623,6 +2693,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "anyway",
+            "in": "query",
+            "description": "Start even though the production check warns (the user chose\n**Start anyway**).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2647,7 +2726,7 @@
             }
           },
           "409": {
-            "description": "Already running, running elsewhere, no venv, database or ports taken",
+            "description": "Already running, running elsewhere, no venv, database or ports taken, or `production_database`: the database is not neutralized and something in it is live (see `production-check`; `anyway=true` starts it all the same)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10884,6 +10963,63 @@
           "permission_denied",
           "unreadable"
         ]
+      },
+      "ProductionCheck": {
+        "type": "object",
+        "description": "What is still live in a database, as the production check sees it.",
+        "required": [
+          "database",
+          "exists",
+          "neutralized",
+          "mail_servers",
+          "crons",
+          "payment_providers",
+          "warn"
+        ],
+        "properties": {
+          "base_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`web.base.url`, when it points somewhere other than this machine."
+          },
+          "crons": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Enabled scheduled actions."
+          },
+          "database": {
+            "type": "string",
+            "description": "The database."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "It exists (Odoo creates a missing one empty; nothing to warn about)."
+          },
+          "mail_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailServer"
+            },
+            "description": "Active outgoing mail servers that send somewhere other than this\nmachine (at most [`MAX_LISTED_SERVERS`])."
+          },
+          "neutralized": {
+            "type": "boolean",
+            "description": "Odoo's `database.is_neutralized` flag is set."
+          },
+          "payment_providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Codes of enabled (not test-mode) payment providers, e.g. `stripe`\n(at most [`MAX_LISTED_PROVIDERS`])."
+          },
+          "warn": {
+            "type": "boolean",
+            "description": "Whether to warn before starting."
+          }
+        }
       },
       "Project": {
         "type": "object",

@@ -625,3 +625,112 @@ fn stored_values_odhive_cannot_use_are_left_out_with_a_note() {
     let read = stored::interpret("d", raw(None, None));
     assert_eq!((read.level, read.report, read.note), (None, None, None));
 }
+
+/// A production database as restored without neutralization: a client
+/// mail server and a local one, live and test payment providers, crons and
+/// the client's URL.
+const PRODUCTION_LIKE: &str = "
+CREATE TABLE ir_config_parameter (id serial PRIMARY KEY, key varchar NOT NULL UNIQUE,
+    value text NOT NULL);
+INSERT INTO ir_config_parameter (key, value) VALUES
+    ('web.base.url', 'https://erp.client.example'), ('database.uuid', 'prod-uuid');
+CREATE TABLE ir_mail_server (id serial PRIMARY KEY, name varchar, smtp_host varchar,
+    active bool, sequence int);
+INSERT INTO ir_mail_server (name, smtp_host, active, sequence) VALUES
+    ('client smtp', 'smtp.client.example', true, 10), ('old', 'smtp.old.example', false, 5),
+    ('catcher', '127.0.0.1', true, 1), ('neutralization - disable emails', 'invalid', true, 1);
+CREATE TABLE ir_cron (id serial PRIMARY KEY, active bool);
+INSERT INTO ir_cron (active) VALUES (true), (true), (false);
+CREATE TABLE payment_provider (id serial PRIMARY KEY, code varchar, state varchar);
+INSERT INTO payment_provider (code, state) VALUES
+    ('stripe', 'enabled'), ('adyen', 'test'), ('paypal', 'disabled'), ('stripe', 'enabled');
+";
+
+async fn snapshot(c: &tokio_postgres::Client) -> Vec<String> {
+    let mut out = Vec::new();
+    for sql in [
+        "SELECT string_agg(key || '=' || value, ',' ORDER BY key) FROM ir_config_parameter",
+        "SELECT string_agg(name || ':' || active, ',' ORDER BY id) FROM ir_mail_server",
+        "SELECT string_agg(active::text, ',' ORDER BY id) FROM ir_cron",
+        "SELECT string_agg(code || ':' || state, ',' ORDER BY id) FROM payment_provider",
+    ] {
+        out.push(one(c, sql).await.unwrap_or_default());
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_production_check_lists_what_is_live_and_changes_nothing() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let target = pg.target(None);
+    let c = fresh(&pg, "client_prod", PRODUCTION_LIKE).await;
+    let before = snapshot(&c).await;
+    let check = production_check(&target, "client_prod", TIMEOUT)
+        .await
+        .expect("check");
+    assert_eq!(
+        check,
+        ProductionCheck {
+            database: "client_prod".into(),
+            exists: true,
+            neutralized: false,
+            mail_servers: vec![crate::db::MailServer {
+                name: "client smtp".into(),
+                host: Some("smtp.client.example".into()),
+            }],
+            crons: 2,
+            payment_providers: vec!["stripe".into()],
+            base_url: Some("https://erp.client.example".into()),
+            warn: true,
+        }
+    );
+    assert_eq!(snapshot(&c).await, before, "the check only reads");
+
+    // Neutralized: still listed, no warning.
+    c.batch_execute(
+        "INSERT INTO ir_config_parameter (key, value) VALUES ('database.is_neutralized', 'True')",
+    )
+    .await
+    .expect("flag");
+    let check = production_check(&target, "client_prod", TIMEOUT)
+        .await
+        .expect("check");
+    assert!(check.neutralized && !check.warn, "{check:?}");
+
+    // A fresh development database: crons on, local URL, nothing else.
+    let d = fresh(
+        &pg,
+        "dev_fresh",
+        "CREATE TABLE ir_config_parameter (key varchar PRIMARY KEY, value text NOT NULL);
+         INSERT INTO ir_config_parameter VALUES ('web.base.url', 'http://localhost:8069');
+         CREATE TABLE ir_cron (id serial PRIMARY KEY, active bool);
+         INSERT INTO ir_cron (active) VALUES (true);",
+    )
+    .await;
+    drop(d);
+    let check = production_check(&target, "dev_fresh", TIMEOUT)
+        .await
+        .expect("check");
+    assert_eq!(
+        (check.crons, check.base_url.clone(), check.warn),
+        (1, None, false)
+    );
+
+    // Not an Odoo database, and one that doesn't exist yet.
+    drop(fresh(&pg, "plain_db", "CREATE TABLE t (id int);").await);
+    let check = production_check(&target, "plain_db", TIMEOUT)
+        .await
+        .expect("check");
+    assert!(check.exists && !check.warn, "{check:?}");
+    let check = production_check(&target, "not_made'; DROP DATABASE client_prod; --", TIMEOUT)
+        .await
+        .expect("check");
+    assert!(!check.exists && !check.warn, "{check:?}");
+    assert!(
+        one(&c, "SELECT current_database()::text").await.is_some(),
+        "a name with SQL in it is only a value"
+    );
+}

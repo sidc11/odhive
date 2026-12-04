@@ -2045,3 +2045,110 @@ async fn module_index_shows_the_state_in_each_instance_database() {
     let (_, running) = api.get("/api/v1/instances").await;
     assert_eq!(running, json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_live_database_is_not_started_without_asking() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_409).await;
+    odoo_like_db(&pg, "shop_main");
+    pg.psql(
+        "shop_main",
+        "INSERT INTO ir_config_parameter VALUES ('web.base.url', 'https://erp.client.example'); \
+         CREATE TABLE ir_mail_server (id serial PRIMARY KEY, name text, smtp_host text, \
+             active bool, sequence int); \
+         INSERT INTO ir_mail_server (name, smtp_host, active, sequence) \
+             VALUES ('client', 'smtp.client.example', true, 1)",
+    );
+    let check_path = "/api/v1/projects/shop/instances/main/production-check";
+    let (status, check) = api.get(check_path).await;
+    assert_eq!(status, StatusCode::OK, "{check}");
+    assert_eq!(
+        check,
+        json!({
+            "database": "shop_main",
+            "exists": true,
+            "neutralized": false,
+            "mail_servers": [{ "name": "client", "host": "smtp.client.example" }],
+            "crons": 0,
+            "payment_providers": [],
+            "base_url": "https://erp.client.example",
+            "warn": true,
+        })
+    );
+
+    // Start and restart ask first; nothing runs.
+    for action in ["start", "restart"] {
+        let (status, body) = api
+            .post(
+                &format!("/api/v1/projects/shop/instances/main/{action}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{action}: {body}");
+        assert_eq!(body["error"], "production_database", "{body}");
+        let message = body["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("smtp.client.example") && message.contains("erp.client.example"),
+            "{body}"
+        );
+    }
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert_eq!(list, json!([]), "nothing was started");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/start?force=1", None)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // The check changed nothing.
+    assert!(
+        pg.psql(
+            "shop_main",
+            "SELECT key FROM ir_config_parameter WHERE key LIKE 'database.%' OR key LIKE 'odhive.%'"
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        pg.psql("shop_main", "SELECT active::text FROM ir_mail_server"),
+        ["true"]
+    );
+
+    // Start anyway.
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/shop/instances/main/start?anyway=true",
+            None,
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    // A neutralized database starts without asking.
+    pg.psql(
+        "shop_main",
+        "INSERT INTO ir_config_parameter VALUES ('database.is_neutralized', 'True')",
+    );
+    let (_, check) = api.get(check_path).await;
+    assert_eq!(check["warn"], false, "{check}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    let (status, _) = api
+        .get("/api/v1/projects/shop/instances/nope/production-check")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

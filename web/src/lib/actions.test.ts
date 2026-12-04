@@ -60,6 +60,48 @@ describe('InstanceActions', () => {
     expect(toasts.items).toHaveLength(0)
   })
 
+  it('holds a start on a live database for the production check, then starts anyway', async () => {
+    const live409 = [409, { error: 'production_database', message: 'shop_main is not neutralized and still live: x' }] as const
+    const started = live('shop', 'main', { state: 'starting', pid: 7 })
+    const routes: Parameters<typeof routedFetch>[0] = {
+      [`POST ${BASE}/start`]: [live409[0], live409[1]],
+      [`GET ${BASE}/production-check`]: [
+        200,
+        { database: 'shop_main', exists: true, neutralized: false, mail_servers: [], crons: 0, payment_providers: [], base_url: 'https://erp.client.example', warn: true },
+      ],
+    }
+    const { actions, projects, toasts, calls } = setup(routes)
+    await projects.load()
+    expect(await actions.run('start', 'shop', 'main')).toBe(false)
+    expect(toasts.items).toHaveLength(0)
+    expect(actions.productionWarning).toMatchObject({ project: 'shop', instance: 'main', action: 'start', check: { base_url: 'https://erp.client.example' } })
+
+    // Cancel: nothing more is sent.
+    const sent = calls.length
+    actions.cancelProductionWarning()
+    expect(actions.productionWarning).toBeNull()
+    expect(await actions.startAnyway()).toBe(false)
+    expect(calls).toHaveLength(sent)
+
+    // Start anyway: the same start with `anyway=true`.
+    await actions.run('start', 'shop', 'main')
+    routes[`POST ${BASE}/start?anyway=true`] = [200, started]
+    expect(await actions.startAnyway()).toBe(true)
+    expect(actions.productionWarning).toBeNull()
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: `${BASE}/start?anyway=true` })
+    expect(liveOf(projects)).toEqual(started)
+  })
+
+  it('holds a restart too and keeps the warning when the check cannot be read', async () => {
+    const { actions, toasts } = setup({
+      [`POST ${BASE}/restart`]: [409, { error: 'production_database', message: 'live: smtp.client.example' }],
+      [`GET ${BASE}/production-check`]: [503, { error: 'postgres_unavailable', message: 'down' }],
+    })
+    expect(await actions.run('restart', 'shop', 'main')).toBe(false)
+    expect(actions.productionWarning).toMatchObject({ action: 'restart', check: null, message: 'live: smtp.client.example' })
+    expect(toasts.items).toHaveLength(0)
+  })
+
   it('turns failures into one error toast and reloads after a conflict', async () => {
     const { actions, toasts, calls } = setup({
       [`POST ${BASE}/start`]: [409, { error: 'running_elsewhere', message: 'shop/main runs in another OdHive' }],

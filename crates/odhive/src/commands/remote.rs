@@ -65,8 +65,24 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         Command::Source(SourceCommand::Clone { version }) => source_clone(c, *version).await?,
         Command::Source(SourceCommand::List) => source_list(c).await?,
         Command::Source(SourceCommand::Remove { id }) => source_remove(c, id).await?,
-        Command::Start(args) => run(c, &args.target.target, args.quiet, &Action::Start).await?,
-        Command::Restart(args) => run(c, &args.target.target, args.quiet, &Action::Restart).await?,
+        Command::Start(args) => {
+            run(
+                c,
+                &args.target.target,
+                args.quiet,
+                &Action::Start(args.anyway),
+            )
+            .await?
+        }
+        Command::Restart(args) => {
+            run(
+                c,
+                &args.target.target,
+                args.quiet,
+                &Action::Restart(args.anyway),
+            )
+            .await?
+        }
         Command::Stop(args) => stop(c, &args.target).await?,
         Command::Status(args) => status(c, args.target.as_ref()).await?,
         Command::Logs(args) => {
@@ -608,8 +624,10 @@ async fn stop(c: &Client, target: &Target) -> anyhow::Result<ExitCode> {
 /// they do until they end or Ctrl+C.
 /// What `run` asks of each instance.
 enum Action {
-    Start,
-    Restart,
+    /// `true`: start even though the production check warns.
+    Start(bool),
+    /// As `Start`.
+    Restart(bool),
     /// Restart with `-u <modules>` once.
     Update(Vec<String>),
     /// Restart with `-i <modules>` once.
@@ -619,10 +637,18 @@ enum Action {
 impl Action {
     fn path(&self) -> &'static str {
         match self {
-            Self::Start => "start",
-            Self::Restart => "restart",
+            Self::Start(_) => "start",
+            Self::Restart(_) => "restart",
             Self::Update(_) => "update",
             Self::Install(_) => "modules",
+        }
+    }
+
+    /// The query of the request.
+    const fn query(&self) -> &'static str {
+        match self {
+            Self::Start(true) | Self::Restart(true) => "?anyway=true",
+            _ => "",
         }
     }
 
@@ -634,6 +660,9 @@ impl Action {
         }
     }
 }
+
+/// The API's code for a start held back by the production check.
+const PRODUCTION_DATABASE: &str = "production_database";
 
 /// `odhive update`: restarts one instance with `-u <modules>` and shows its
 /// output until it ends or Ctrl+C.
@@ -737,16 +766,24 @@ async fn run(
         Some(Stream::open(c, &owners).await?)
     };
     let body = action.body();
+    let query = action.query();
     let action = action.path();
     for owner in &owners {
-        let info: InstanceInfo = c
+        let reply = c
             .call(
                 Method::POST,
-                &instance_path(owner, action),
+                &format!("{}{query}", instance_path(owner, action)),
                 body.as_ref(),
                 SLOW_TIMEOUT,
             )
-            .await?
+            .await?;
+        if reply.error_code().as_deref() == Some(PRODUCTION_DATABASE) {
+            bail!(
+                "{}",
+                super::run::production_hint(owner, action, &reply.error_text())
+            );
+        }
+        let info: InstanceInfo = reply
             .json()
             .with_context(|| format!("could not {action} {owner}"))?;
         if stream.is_none() {

@@ -771,6 +771,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances/{id}/production-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is still live in the database an instance starts on: active
+         *     outgoing mail servers, enabled crons and payment providers, a
+         *     `web.base.url` that is not local. Only reads; `warn` says whether a
+         *     start asks first.
+         */
+        get: operations["instance_production_check"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/restart": {
         parameters: {
             query?: never;
@@ -3682,6 +3704,34 @@ export interface components {
          * @enum {string}
          */
         PostgresLogStatus: "ok" | "not_found" | "permission_denied" | "unreadable";
+        /** @description What is still live in a database, as the production check sees it. */
+        ProductionCheck: {
+            /** @description `web.base.url`, when it points somewhere other than this machine. */
+            base_url?: string | null;
+            /**
+             * Format: int64
+             * @description Enabled scheduled actions.
+             */
+            crons: number;
+            /** @description The database. */
+            database: string;
+            /** @description It exists (Odoo creates a missing one empty; nothing to warn about). */
+            exists: boolean;
+            /**
+             * @description Active outgoing mail servers that send somewhere other than this
+             *     machine (at most [`MAX_LISTED_SERVERS`]).
+             */
+            mail_servers: components["schemas"]["MailServer"][];
+            /** @description Odoo's `database.is_neutralized` flag is set. */
+            neutralized: boolean;
+            /**
+             * @description Codes of enabled (not test-mode) payment providers, e.g. `stripe`
+             *     (at most [`MAX_LISTED_PROVIDERS`]).
+             */
+            payment_providers: string[];
+            /** @description Whether to warn before starting. */
+            warn: boolean;
+        };
         /** @description A registered project. */
         Project: {
             /** @description Custom addons folders, as configured. */
@@ -6280,9 +6330,58 @@ export interface operations {
             };
         };
     };
-    restart_instance: {
+    instance_production_check: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Instance id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductionCheck"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The PostgreSQL server cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restart_instance: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Start even though the production check warns (the user chose
+                 *     **Start anyway**).
+                 */
+                anyway?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Project name */
@@ -6312,7 +6411,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Conflict with the current state */
+            /** @description Conflict with the current state, or `production_database` (see `start_instance`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6424,7 +6523,13 @@ export interface operations {
     };
     start_instance: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Start even though the production check warns (the user chose
+                 *     **Start anyway**).
+                 */
+                anyway?: boolean;
+            };
             header?: never;
             path: {
                 /** @description Project name */
@@ -6454,7 +6559,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Already running, running elsewhere, no venv, database or ports taken */
+            /** @description Already running, running elsewhere, no venv, database or ports taken, or `production_database`: the database is not neutralized and something in it is live (see `production-check`; `anyway=true` starts it all the same) */
             409: {
                 headers: {
                     [name: string]: unknown;

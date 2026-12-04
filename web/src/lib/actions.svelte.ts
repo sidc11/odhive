@@ -1,10 +1,14 @@
 // Start, stop and restart from the UI. The card shows the outcome through
 // the live state; failures become toasts.
+import type { ProductionCheck } from './api'
 import { ApiRequestError, type ApiClient } from './api/client'
 import { explain, summary } from './errors/friendly'
 import type { FixRunner } from './errors/fixes.svelte'
 import { instanceKey, type ProjectsStore } from './projects.svelte'
 import type { ToastStore } from './toasts.svelte'
+
+/** The server's code for a start held back by the production check. */
+export const PRODUCTION_DATABASE = 'production_database'
 
 export type InstanceAction = 'start' | 'stop' | 'restart' | 'update'
 
@@ -15,9 +19,25 @@ const VERB: Record<InstanceAction, string> = {
   update: 'update the modules of',
 }
 
+/**
+ * A start or restart the server held back: the database is not neutralized
+ * and something in it is still live. The production check dialog shows it.
+ */
+export interface ProductionWarning {
+  project: string
+  instance: string
+  action: 'start' | 'restart'
+  /** The server's message (what is live), shown when the check can't be read. */
+  message: string
+  /** What is live, read after the refusal; `null` when it could not be read. */
+  check: ProductionCheck | null
+}
+
 export class InstanceActions {
   /** Action under way per `instanceKey`. */
   private pending = $state<Record<string, InstanceAction>>({})
+  /** The start waiting for **Start anyway** or **Cancel**. */
+  productionWarning = $state<ProductionWarning | null>(null)
   private readonly api: ApiClient
   private readonly projects: ProjectsStore
   private readonly toasts: ToastStore
@@ -38,7 +58,13 @@ export class InstanceActions {
    * Runs `action` (`update` needs `modules`); a second request for the same
    * instance meanwhile is ignored. Resolves `true` when the request succeeded.
    */
-  async run(action: InstanceAction, project: string, instance: string, modules: string[] = []): Promise<boolean> {
+  async run(
+    action: InstanceAction,
+    project: string,
+    instance: string,
+    modules: string[] = [],
+    anyway = false,
+  ): Promise<boolean> {
     const key = instanceKey(project, instance)
     if (this.pending[key]) return false
     this.pending[key] = action
@@ -60,14 +86,24 @@ export class InstanceActions {
       } else {
         const info =
           action === 'start'
-            ? await this.api.startInstance(project, instance)
+            ? await this.api.startInstance(project, instance, anyway)
             : action === 'update'
               ? await this.api.updateModules(project, instance, { modules })
-              : await this.api.restartInstance(project, instance)
+              : await this.api.restartInstance(project, instance, anyway)
         this.projects.upsert(info)
       }
       return true
     } catch (error) {
+      if (
+        error instanceof ApiRequestError &&
+        error.code === PRODUCTION_DATABASE &&
+        (action === 'start' || action === 'restart')
+      ) {
+        // Reading the check changes nothing in the database.
+        const check = await this.api.productionCheck(project, instance).catch(() => null)
+        this.productionWarning = { project, instance, action, message: error.message, check }
+        return false
+      }
       const friendly = explain(error instanceof Error ? error : String(error), { project, instance })
       this.toasts.push({
         kind: 'error',
@@ -85,5 +121,18 @@ export class InstanceActions {
       // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
       delete this.pending[key]
     }
+  }
+
+  /** **Start anyway**: the held-back start, without the check. */
+  async startAnyway(): Promise<boolean> {
+    const warning = this.productionWarning
+    if (!warning) return false
+    this.productionWarning = null
+    return this.run(warning.action, warning.project, warning.instance, [], true)
+  }
+
+  /** **Cancel**: nothing starts. */
+  cancelProductionWarning(): void {
+    this.productionWarning = null
   }
 }

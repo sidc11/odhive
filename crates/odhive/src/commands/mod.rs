@@ -94,8 +94,12 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         Command::Source(SourceCommand::Clone { version }) => source::clone(&mut ctx, version).await,
         Command::Source(SourceCommand::List) => source::list(&ctx),
         Command::Source(SourceCommand::Remove { id }) => source::remove(&mut ctx, &id),
-        Command::Start(args) => run::start(&ctx, &args.target.target, args.quiet).await,
-        Command::Restart(args) => run::restart(&ctx, &args.target.target, args.quiet).await,
+        Command::Start(args) => {
+            run::start(&ctx, &args.target.target, args.quiet, args.anyway).await
+        }
+        Command::Restart(args) => {
+            run::restart(&ctx, &args.target.target, args.quiet, args.anyway).await
+        }
         Command::Stop(args) => run::stop(&ctx, &args.target).await,
         Command::Status(args) => status::status(&ctx, args.target.as_ref()),
         Command::Logs(args) => logs::logs(&ctx, &args.target.target, args.follow, args.lines).await,

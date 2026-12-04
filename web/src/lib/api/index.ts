@@ -98,6 +98,8 @@ export type SafetyLevel = Schemas['SafetyLevel']
 export type SafetyStep = Schemas['SafetyStep']
 export type SafetyReport = Schemas['SafetyReport']
 export type DatabaseSafety = Schemas['DatabaseSafety']
+/** What is still live in a database an instance is about to start on. */
+export type ProductionCheck = Schemas['ProductionCheck']
 export type BackupFormat = Schemas['BackupFormat']
 export type Backup = Schemas['Backup']
 export type BackupSettings = Schemas['BackupSettings']
