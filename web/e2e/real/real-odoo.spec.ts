@@ -10,11 +10,15 @@ import { type Job, MINUTE, odooRpc, type Project, requireRealOdoo, series, start
 
 type DatabaseList = components['schemas']['DatabaseList']
 type Backup = components['schemas']['Backup']
+type ModuleIndexList = components['schemas']['ModuleIndexList']
+type ModuleSummary = components['schemas']['ModuleSummary']
 
 const PROJECT = 'real'
 const DB = 'real_main'
 const RESTORED = 'real_restored'
 const MODULE = 'odhive_e2e'
+/** A second test addon, installed later from the module browser (`-i`). */
+const EXTRA = 'odhive_e2e_extra'
 
 requireRealOdoo()
 
@@ -28,6 +32,16 @@ function writeModule(addons: string, value: string): void {
     `{'name': 'OdHive e2e', 'version': '1.0', 'depends': ['base'], 'data': ['data/marker.xml'], 'license': 'LGPL-3'}\n`,
   )
   writeMarker(addons, value)
+}
+
+function writeExtra(addons: string): void {
+  const dir = join(addons, EXTRA)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, '__init__.py'), '')
+  writeFileSync(
+    join(dir, '__manifest__.py'),
+    `{'name': 'OdHive e2e extra', 'version': '1.0', 'depends': ['${MODULE}'], 'category': 'Hidden', 'license': 'LGPL-3'}\n`,
+  )
 }
 
 function writeMarker(addons: string, value: string): void {
@@ -69,6 +83,7 @@ test('a real Odoo project: set up, run, Smart Reload, back up and restore, stop'
     const project = await test.step('create the project', async () => {
       const created = await api<Project>('POST', '/projects', { name: PROJECT, community: source.id, python })
       writeModule(join(created.path, 'addons'), 'one')
+      writeExtra(join(created.path, 'addons'))
       return created
     })
     const addons = join(project.path, 'addons')
@@ -105,6 +120,40 @@ test('a real Odoo project: set up, run, Smart Reload, back up and restore, stop'
       return run
     })
 
+    /** One module of the index, with its state in the project's database. */
+    async function indexed(name: string): Promise<ModuleSummary | undefined> {
+      const list = await api<ModuleIndexList>('GET', `/projects/${PROJECT}/module-index?q=${encodeURIComponent(name)}`)
+      return list.modules.find((m) => m.technical_name === name)
+    }
+
+    const third = await test.step('module index: Community and test addons with their states, -i from the browser', async () => {
+      const all = await api<ModuleIndexList>('GET', `/projects/${PROJECT}/module-index`)
+      // A Community tree has hundreds of modules; the database is read.
+      expect(all.total).toBeGreaterThan(300)
+      const db = all.databases.find((d) => d.name === DB)
+      expect(db?.series).toBe(series)
+      expect(db?.error ?? null).toBeNull()
+      const byName = new Map(all.modules.map((m) => [m.technical_name, m]))
+      expect(byName.get('base')).toMatchObject({ source: 'odoo', installable: true, problems: false })
+      expect(byName.get('base')?.states[DB]?.state).toBe('installed')
+      // The Sales app is sale_management; sale itself is not an application.
+      expect(byName.get('sale_management')).toMatchObject({ source: 'odoo', application: true })
+      expect(byName.get('sale')).toMatchObject({ source: 'odoo', application: false })
+      expect(byName.get('sale')?.states[DB]?.state).toBe('uninstalled')
+      expect(byName.get(MODULE)).toMatchObject({ source: 'custom', name: 'OdHive e2e', problems: false })
+      expect(byName.get(MODULE)?.states[DB]?.state).toBe('installed')
+      expect(byName.get(EXTRA)).toMatchObject({ source: 'custom', problems: false })
+      expect(byName.get(EXTRA)?.states[DB]?.state).toBe('uninstalled')
+
+      // Install from the module browser: a restart with -i of it.
+      await api('POST', `/projects/${PROJECT}/instances/main/modules`, { install: [EXTRA] })
+      const run = await running(PROJECT, second.pid)
+      await until(`${EXTRA} installed`, 5 * MINUTE, async () => ((await indexed(EXTRA))?.states[DB]?.state === 'installed' ? true : undefined))
+      const installed = await api<ModuleIndexList>('GET', `/projects/${PROJECT}/module-index?state=installed&source=custom`)
+      expect(installed.modules.map((m) => m.technical_name).sort()).toEqual([MODULE, EXTRA])
+      return run
+    })
+
     await test.step('back up, then restore the backup as a new database', async () => {
       const done = await job(await api<Job>('POST', `/projects/${PROJECT}/databases/${DB}/backup`, { format: 'zip' }), 15 * MINUTE)
       if (done.result?.kind !== 'backup_database') throw new Error('backup job without a file')
@@ -119,7 +168,7 @@ test('a real Odoo project: set up, run, Smart Reload, back up and restore, stop'
     })
 
     await test.step('stop: no process left behind', async () => {
-      await service.stop(project, [first.pid, second.pid])
+      await service.stop(project, [first.pid, second.pid, third.pid])
     })
   } finally {
     await service.close()
