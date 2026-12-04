@@ -1480,3 +1480,207 @@ fn modules_commands_list_and_show_the_module_index() {
 
     assert!(env.run(&["quit"]).status.success());
 }
+
+/// A fake Docker / Podman API on a unix socket holding OdHive container
+/// `pg17` (stopped, port 15432) and a foreign container; records request
+/// lines.
+struct FakeEngine {
+    lines: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl FakeEngine {
+    fn serve(listener: std::os::unix::net::UnixListener) -> Self {
+        use std::io::{Read, Write};
+        use std::sync::{Arc, Mutex};
+        let lines = Arc::new(Mutex::new(Vec::new()));
+        let seen = lines.clone();
+        thread::spawn(move || {
+            let mut running = false;
+            let mut exists = true;
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { return };
+                let mut got = Vec::new();
+                let mut buf = [0u8; 8192];
+                let head_end = loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break None;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                    if let Some(i) = got.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break Some(i + 4);
+                    }
+                };
+                let Some(head_end) = head_end else { continue };
+                let head = String::from_utf8_lossy(&got[..head_end]).to_string();
+                let len: usize = head
+                    .lines()
+                    .find_map(|l| l.strip_prefix("Content-Length: "))
+                    .map_or(0, |v| v.trim().parse().expect("length"));
+                while got.len() < head_end + len {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    got.extend_from_slice(&buf[..n]);
+                }
+                let line = head.lines().next().unwrap_or_default().to_owned();
+                seen.lock().expect("lock").push(line.clone());
+                let req = line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+                let labels = odhive_core::container::postgres::labels("pg17", 17);
+                let status = if running { "running" } else { "exited" };
+                let ok = |v: serde_json::Value| (200, v.to_string());
+                let (code, body) = match req.as_str() {
+                    "GET /v1.41/_ping" => (200, "OK".to_owned()),
+                    "GET /v1.41/version" => ok(serde_json::json!({
+                        "Version": "5.3.1", "ApiVersion": "1.41",
+                        "Components": [{ "Name": "Podman Engine" }]
+                    })),
+                    "GET /v1.41/info" => ok(serde_json::json!({
+                        "SecurityOptions": ["name=seccomp", "name=rootless"]
+                    })),
+                    "GET /v1.41/system/df?type=volume" => ok(serde_json::json!({ "Volumes": [
+                        { "Name": "odhive-pg-pg17-data", "Labels": labels,
+                          "UsageData": { "Size": 52_428_800 } }
+                    ] })),
+                    "GET /v1.41/containers/odhive-pg-pg17/json" if exists => {
+                        ok(serde_json::json!({
+                            "Id": "c0ffee",
+                            "State": { "Status": status },
+                            "Config": { "Labels": labels },
+                            "HostConfig": { "PortBindings": {
+                                "5432/tcp": [{ "HostIp": "127.0.0.1", "HostPort": "15432" }]
+                            } }
+                        }))
+                    }
+                    "POST /v1.41/containers/c0ffee/start" => {
+                        running = true;
+                        (204, String::new())
+                    }
+                    "POST /v1.41/containers/c0ffee/stop?t=30" => {
+                        running = false;
+                        (204, String::new())
+                    }
+                    "DELETE /v1.41/containers/c0ffee?force=1&v=0" => {
+                        exists = false;
+                        running = false;
+                        (204, String::new())
+                    }
+                    "GET /v1.41/volumes/odhive-pg-pg17-data" => ok(serde_json::json!({
+                        "Name": "odhive-pg-pg17-data", "Labels": labels
+                    })),
+                    "DELETE /v1.41/volumes/odhive-pg-pg17-data" => (204, String::new()),
+                    r if r.starts_with("GET /v1.41/containers/json?") => {
+                        let mut list = vec![serde_json::json!({
+                            "Id": "f0re1gn", "State": "running", "Labels": { "com.example": "x" },
+                            "Ports": [{ "IP": "0.0.0.0", "PrivatePort": 5432, "PublicPort": 5432 }]
+                        })];
+                        if exists {
+                            list.push(serde_json::json!({
+                                "Id": "c0ffee", "State": status, "Labels": labels,
+                                "Ports": [{ "IP": "127.0.0.1", "PrivatePort": 5432, "PublicPort": 15432 }]
+                            }));
+                        }
+                        ok(serde_json::Value::Array(list))
+                    }
+                    _ => (404, r#"{"message":"no such object"}"#.to_owned()),
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self { lines }
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.lines.lock().expect("lock").clone()
+    }
+}
+
+#[test]
+fn pg_commands_manage_odhives_containers_through_the_service() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let socket = env.home.join("engine.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
+    let config = env.home.join(".config/odhive/config.toml");
+    let base = fs::read_to_string(&config).expect("config");
+
+    // Off by default: said so, changes refused, the socket never touched.
+    fs::write(
+        &config,
+        format!("{base}\n[containers]\nsocket = \"{}\"\n", socket.display()),
+    )
+    .expect("write");
+    let out = env.ok(&["--port", "18965", "pg", "list"]);
+    assert!(out.contains("PostgreSQL in a container is off"), "{out}");
+    let err = env.fails(&["pg", "start", "pg17"]);
+    assert!(err.contains("turned off"), "{err}");
+    let err = env.fails(&["pg", "remove", "pg17"]);
+    assert!(err.contains("is off"), "{err}");
+    listener.set_nonblocking(true).expect("nonblocking");
+    assert!(listener.accept().is_err(), "the engine socket was used");
+    listener.set_nonblocking(false).expect("blocking");
+
+    // Names and versions are checked before anything is sent.
+    let err = env.fails(&["pg", "create", "Bad Name"]);
+    assert!(err.contains("invalid container name"), "{err}");
+    let err = env.fails(&["pg", "create", "pg9", "--version", "9"]);
+    assert!(err.contains("PostgreSQL 9 is not offered"), "{err}");
+
+    // On: only OdHive's container is listed.
+    fs::write(
+        &config,
+        format!(
+            "{base}\n[containers]\nenabled = true\nsocket = \"{}\"\n",
+            socket.display()
+        ),
+    )
+    .expect("write");
+    let engine = FakeEngine::serve(listener);
+    let out = env.run(&["pg", "list"]);
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("Podman 5.3.1"), "{stderr}");
+    assert!(stdout.starts_with("NAME"), "{stdout}");
+    assert!(
+        stdout.contains("pg17  exited  17          127.0.0.1:15432  50.0 MB  -"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("f0re1gn"), "{stdout}");
+
+    let out = env.ok(&["pg", "start", "pg17"]);
+    assert!(out.contains("pg17 running on 127.0.0.1:15432"), "{out}");
+    let out = env.ok(&["pg", "stop", "pg17"]);
+    assert!(out.contains("pg17 stopped"), "{out}");
+    let err = env.fails(&["pg", "start", "nope"]);
+    assert!(err.contains("nope"), "{err}");
+
+    // Deleting the data needs the typed name, or --yes where nobody can type.
+    let err = env.fails(&["pg", "remove", "pg17", "--delete-data"]);
+    assert!(err.contains("add --yes"), "{err}");
+    assert!(
+        engine.lines().iter().all(|l| !l.starts_with("DELETE")),
+        "{:?}",
+        engine.lines()
+    );
+    let out = env.ok(&["pg", "remove", "pg17", "--delete-data", "--yes"]);
+    assert!(out.contains("removed pg17 and its data"), "{out}");
+    let seen = engine.lines();
+    assert!(
+        seen.iter()
+            .any(|l| l.starts_with("DELETE /v1.41/volumes/odhive-pg-pg17-data ")),
+        "{seen:?}"
+    );
+    assert!(seen.iter().all(|l| !l.contains("f0re1gn")), "{seen:?}");
+    let out = env.ok(&["pg", "list"]);
+    assert!(out.contains("no PostgreSQL containers"), "{out}");
+
+    assert!(env.run(&["quit"]).status.success());
+}
