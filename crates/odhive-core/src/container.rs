@@ -220,6 +220,58 @@ pub fn parse_version(body: &[u8]) -> Result<EngineVersion, ContainerError> {
     })
 }
 
+/// What `/info` reports that OdHive uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EngineInfo {
+    /// The engine runs as the user (its `SecurityOptions` list
+    /// `name=rootless`; Docker and Podman both report it there).
+    pub rootless: bool,
+    /// Containers the engine has, all states.
+    pub containers: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct RawInfo {
+    #[serde(default)]
+    security_options: Vec<String>,
+    #[serde(default)]
+    containers: u64,
+}
+
+/// Reads an `/info` body.
+///
+/// # Errors
+/// [`ContainerError::BadResponse`] for anything but a JSON object.
+pub fn parse_info(body: &[u8]) -> Result<EngineInfo, ContainerError> {
+    let raw: RawInfo =
+        serde_json::from_slice(body).map_err(|e| ContainerError::BadResponse(e.to_string()))?;
+    let rootless = raw.security_options.iter().any(|o| {
+        o.split(',')
+            .any(|part| part.trim().eq_ignore_ascii_case("name=rootless"))
+    });
+    Ok(EngineInfo {
+        rootless,
+        containers: raw.containers,
+    })
+}
+
+/// Oldest engine API version OdHive works with ([`API_PREFIX`]).
+pub const MIN_API_VERSION: (u32, u32) = (1, 41);
+
+/// True when the engine's `api_version` (e.g. `1.47`) is at least
+/// [`MIN_API_VERSION`]; false when it cannot be read.
+#[must_use]
+pub fn api_supported(api_version: &str) -> bool {
+    let mut parts = api_version.trim().split('.');
+    let major = parts.next().and_then(|p| p.parse::<u32>().ok());
+    let minor = parts.next().and_then(|p| p.parse::<u32>().ok());
+    match (major, minor) {
+        (Some(major), Some(minor)) => (major, minor) >= MIN_API_VERSION,
+        _ => false,
+    }
+}
+
 /// A connection to a container engine that answered a ping.
 #[derive(Debug, Clone)]
 pub struct Engine {
@@ -237,12 +289,24 @@ impl Engine {
     /// # Errors
     /// Disabled, no socket, no permission, not running, or a transport error.
     pub async fn connect(settings: &ContainerSettings) -> Result<Self, ContainerError> {
+        Self::connect_with_timeout(settings, http::DEFAULT_TIMEOUT).await
+    }
+
+    /// [`Engine::connect`] with `timeout` for each call (the environment
+    /// check uses a short one).
+    ///
+    /// # Errors
+    /// See [`Engine::connect`].
+    pub async fn connect_with_timeout(
+        settings: &ContainerSettings,
+        timeout: Duration,
+    ) -> Result<Self, ContainerError> {
         if !settings.enabled {
             return Err(ContainerError::Disabled);
         }
         let rt = socket::runtime_dir();
         let cands = socket::candidates(settings.engine, settings.socket.as_deref(), Some(&rt));
-        Self::connect_to(&cands, http::DEFAULT_TIMEOUT).await
+        Self::connect_to(&cands, timeout).await
     }
 
     /// Tries `candidates` in order; the first socket that exists decides.
@@ -301,6 +365,15 @@ impl Engine {
     pub async fn version(&self) -> Result<EngineVersion, ContainerError> {
         let r = self.call(Method::Get, "/version", None).await?;
         parse_version(&r.body)
+    }
+
+    /// `GET /info`.
+    ///
+    /// # Errors
+    /// See [`Engine::ping`], or a body that is not an info object.
+    pub async fn info(&self) -> Result<EngineInfo, ContainerError> {
+        let r = self.call(Method::Get, "/info", None).await?;
+        parse_info(&r.body)
     }
 
     /// One API call; `path` is relative to [`API_PREFIX`]. A non-`2xx` status
@@ -554,6 +627,31 @@ mod tests {
         assert_eq!(d.version, "27.3.1");
         assert!(parse_version(b"{}").is_err());
         assert!(parse_version(b"not json").is_err());
+    }
+
+    #[test]
+    fn info_tells_rootless_engines() {
+        let podman = br#"{"Containers":3,"SecurityOptions":["name=seccomp,profile=default","name=rootless"]}"#;
+        let i = parse_info(podman).expect("podman");
+        assert!(i.rootless);
+        assert_eq!(i.containers, 3);
+        let docker = br#"{"Containers":0,"SecurityOptions":["name=apparmor","name=seccomp,profile=builtin","name=cgroupns"]}"#;
+        assert!(!parse_info(docker).expect("docker").rootless);
+        let combined = br#"{"SecurityOptions":["name=seccomp,profile=default,name=rootless"]}"#;
+        assert!(parse_info(combined).expect("combined").rootless);
+        assert!(!parse_info(b"{}").expect("empty").rootless);
+        assert!(parse_info(b"\"text\"").is_err());
+    }
+
+    #[test]
+    fn api_versions_below_1_41_are_refused() {
+        assert!(api_supported("1.41"));
+        assert!(api_supported("1.47"));
+        assert!(api_supported("2.0"));
+        assert!(!api_supported("1.40"));
+        assert!(!api_supported("1"));
+        assert!(!api_supported(""));
+        assert!(!api_supported("x.y"));
     }
 
     #[test]

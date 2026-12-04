@@ -53,8 +53,8 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       id: 'page-environment',
       group: 'Pages',
       title: 'This machine',
-      hint: 'PostgreSQL, Python, wkhtmltopdf, git, uv',
-      keywords: ['check', 'postgresql', 'python', 'wkhtmltopdf', 'git', 'uv'],
+      hint: 'PostgreSQL, Python, wkhtmltopdf, git, uv, Docker / Podman',
+      keywords: ['check', 'postgresql', 'python', 'wkhtmltopdf', 'git', 'uv', 'docker', 'podman', 'container'],
       run: () => navigate(routeHref({ name: 'environment' })),
     },
     {

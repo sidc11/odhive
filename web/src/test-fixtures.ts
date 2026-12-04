@@ -147,7 +147,7 @@ export function fakeSockets() {
 
 /** An environment check report; `overrides` replace checks by id. */
 export function envReport(overrides: Partial<Record<EnvCheck['id'], Partial<EnvCheck>>> = {}): EnvCheckReport {
-  const ids: EnvCheck['id'][] = ['postgresql', 'python', 'wkhtmltopdf', 'git', 'uv']
+  const ids: EnvCheck['id'][] = ['postgresql', 'python', 'wkhtmltopdf', 'git', 'uv', 'containers']
   return {
     package_manager: 'apt',
     checks: ids.map((id) => ({

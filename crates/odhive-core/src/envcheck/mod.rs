@@ -1,7 +1,8 @@
 //! Environment check: whether this machine has what Odoo development needs.
 //!
 //! Checks PostgreSQL (reachable, server version, role may create databases),
-//! Python interpreters for each Odoo series, `wkhtmltopdf`, git and uv. Each
+//! Python interpreters for each Odoo series, `wkhtmltopdf`, git, uv and —
+//! only when turned on — the Docker or Podman engine. Each
 //! check ends with a status and, when something is off, a fix: advice and
 //! install commands as **text** for the host's package manager. Like
 //! [`crate::syslib`], OdHive never runs these commands.
@@ -9,6 +10,7 @@
 //! Tools are found on `PATH` and asked for `--version` directly (no shell,
 //! no stdin, output capped, killed on timeout).
 
+mod containers;
 pub(crate) mod postgres;
 mod tools;
 
@@ -21,6 +23,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::container::ContainerSettings;
 use crate::python::{self, Compat, DiscoverOptions, Discovery, Interpreter, PySupport};
 use crate::syslib::PackageManager;
 use crate::version::{self, OdooVersion};
@@ -81,6 +84,8 @@ pub enum CheckId {
     Git,
     /// Faster venvs and installs (pip is used without it).
     Uv,
+    /// Docker or Podman for PostgreSQL in a container (off by default).
+    Containers,
 }
 
 /// How to fix a check: advice and commands for the user to run.
@@ -136,7 +141,7 @@ pub struct Report {
     /// Package manager the install commands are written for; `None` when the
     /// host's is unknown (commands are then left out).
     pub package_manager: Option<PackageManager>,
-    /// The checks: PostgreSQL, Python, wkhtmltopdf, git, uv.
+    /// The checks: PostgreSQL, Python, wkhtmltopdf, git, uv, containers.
     pub checks: Vec<Check>,
 }
 
@@ -231,6 +236,8 @@ pub struct CheckOptions {
     pub requirements: Vec<Requirement>,
     /// Package manager install commands are written for.
     pub package_manager: Option<PackageManager>,
+    /// `[containers]` from the config; while off no engine socket is touched.
+    pub containers: ContainerSettings,
     /// Time each tool probe and each PostgreSQL connection may take.
     pub timeout: Duration,
 }
@@ -249,6 +256,7 @@ impl CheckOptions {
             postgres: PgTarget::from_env(),
             requirements: Vec::new(),
             package_manager: PackageManager::host(),
+            containers: ContainerSettings::default(),
             timeout: Self::DEFAULT_TIMEOUT,
         }
     }
@@ -265,12 +273,13 @@ pub async fn run(opts: &CheckOptions) -> Report {
     };
     let pm = opts.package_manager;
     let path_var = opts.path_var.as_deref();
-    let (pg, found, wk, git, uv) = tokio::join!(
+    let (pg, found, wk, git, uv, engine) = tokio::join!(
         postgres::check(&opts.postgres, path_var, requirements, pm, opts.timeout),
         python::discover(&opts.discover),
         tools::wkhtmltopdf(path_var, pm, opts.timeout),
         tools::git(path_var, pm, opts.timeout),
         tools::uv(path_var, pm, opts.timeout),
+        containers::check(&opts.containers, pm, opts.timeout),
     );
     let has_uv = uv.status == Status::Ok;
     Report {
@@ -281,6 +290,7 @@ pub async fn run(opts: &CheckOptions) -> Report {
             wk,
             git,
             uv,
+            engine,
         ],
     }
 }

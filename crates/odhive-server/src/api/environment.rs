@@ -11,7 +11,8 @@ use crate::service::Service;
 /// Checks PostgreSQL (reachable over the default connection, server
 /// version, role may create databases), Python for each registered
 /// Community source (Odoo 19 and 20 when none is registered), wkhtmltopdf,
-/// git and uv. Each check carries a fix when something is off; install
+/// git, uv and the Docker / Podman engine (only looked for when
+/// `[containers]` is turned on). Each check carries a fix when something is off; install
 /// commands are text for the user and are never run.
 #[utoipa::path(operation_id = "check_environment", get, path = "/environment", tag = "service",
     responses(
@@ -27,6 +28,7 @@ pub(super) async fn report(svc: &Service) -> ApiResult<Report> {
     let cfg = svc.config()?;
     let mut opts = svc.env_options().clone();
     opts.discover = svc.discover_options().clone();
+    opts.containers = cfg.containers.clone();
     opts.requirements = cfg
         .sources
         .iter()
