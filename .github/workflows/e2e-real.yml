@@ -3,7 +3,10 @@ name: E2E on real Odoo
 # Nightly and on demand: the real `odhive` binary sets up, runs and stops
 # projects on a fresh shallow clone of Odoo Community 19.0 and 20.0 against
 # the runner's PostgreSQL, through the API (web/e2e/real/: a minimal project
-# and a client-like one on Sales and Inventory, sharing the clone).
+# and a client-like one on Sales and Inventory, sharing the clone). The
+# `container` job runs a project of each series on an OdHive PostgreSQL
+# container instead (rootless Podman for 19.0, Docker for 20.0), with no
+# PostgreSQL server on the runner started (web/e2e/real/container.spec.ts).
 on:
   schedule:
     - cron: '30 2 * * *'
@@ -86,6 +89,105 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-real-${{ matrix.series }}
+          path: |
+            ${{ runner.temp }}/odhive-home/service.log
+            ${{ runner.temp }}/odhive-home/**/*.log
+            !${{ runner.temp }}/odhive-home/**/.venv/**
+            !${{ runner.temp }}/odhive-home/**/sources/**
+          retention-days: 7
+
+  container:
+    name: Odoo ${{ matrix.series }} on a ${{ matrix.engine }} PostgreSQL container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - series: '19.0'
+            engine: podman
+          - series: '20.0'
+            engine: docker
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build frontend (embedded into the binary)
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build odhive
+        run: cargo build -p odhive --locked
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.12'
+      - name: Build dependencies of Odoo's requirements
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpq-dev libldap2-dev libsasl2-dev
+      # As in ci.yml's `engine` job: Podman rootless, its API on a socket in
+      # the runner's temp folder; Docker through its system socket.
+      - name: Rootless Podman API socket
+        if: matrix.engine == 'podman'
+        run: |
+          sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns
+          podman info --format '{{.Version.Version}} rootless={{.Host.Security.Rootless}}'
+          sock="$RUNNER_TEMP/podman.sock"
+          # Debug: every API call is logged (printed only when the job fails).
+          nohup podman --log-level=debug system service --time=0 "unix://$sock" > "$RUNNER_TEMP/podman-service.log" 2>&1 &
+          for _ in $(seq 1 30); do [ -S "$sock" ] && break; sleep 1; done
+          test -S "$sock"
+          echo "ODHIVE_REAL_ENGINE_SOCKET=$sock" >> "$GITHUB_ENV"
+      - name: Docker
+        if: matrix.engine == 'docker'
+        run: docker version --format '{{.Server.Version}}'
+      - name: No PostgreSQL server on the runner
+        run: |
+          sudo systemctl stop postgresql.service || true
+          if pg_isready -q; then echo "::error::a PostgreSQL server answers"; exit 1; fi
+      - name: Real Odoo end to end on a container
+        working-directory: web
+        run: pnpm e2e:real container.spec.ts
+        env:
+          ODHIVE_REAL_SERIES: ${{ matrix.series }}
+          ODHIVE_REAL_PYTHON: ${{ steps.python.outputs.python-path }}
+          ODHIVE_REAL_HOME: ${{ runner.temp }}/odhive-home
+          ODHIVE_REAL_ENGINE: ${{ matrix.engine }}
+      - name: No Odoo process left behind
+        if: always()
+        run: |
+          if pgrep -af odoo-bin; then
+            echo "::error::odoo-bin processes are still running"; exit 1
+          fi
+      - name: Nothing of OdHive's left on the engine
+        if: always()
+        run: |
+          left=$(${{ matrix.engine }} ps -a --filter label=io.odhive.managed=true --format '{{.Names}}')
+          vols=$(${{ matrix.engine }} volume ls --filter label=io.odhive.managed=true --format '{{.Name}}')
+          if [ -n "$left$vols" ]; then
+            echo "::error::left behind: $left $vols"; exit 1
+          fi
+      - name: Podman service log
+        if: failure() && matrix.engine == 'podman'
+        run: cat "$RUNNER_TEMP/podman-service.log"
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-real-container-${{ matrix.series }}-${{ matrix.engine }}
           path: |
             ${{ runner.temp }}/odhive-home/service.log
             ${{ runner.temp }}/odhive-home/**/*.log

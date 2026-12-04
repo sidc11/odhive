@@ -74,6 +74,25 @@ Without `ODHIVE_REAL_SOURCE` it shallow-clones the series through the API;
 `ODHIVE_REAL_PYTHON` picks the venv's interpreter, `ODHIVE_REAL_HOME` keeps
 the service's HOME (and its `service.log`) afterwards.
 
+`web/e2e/real/container.spec.ts` runs the same kind of project on an OdHive
+PostgreSQL container instead (no PostgreSQL server on the machine needed):
+it checks the feature is off by default, turns it on, creates a PostgreSQL 18
+container `e2e` (first pull), creates the project `boxed` on it, its database,
+starts Odoo, checks the container cannot be stopped under it, reads the
+PostgreSQL log from the container, backs up (dump format) and restores, stops,
+then removes the container with its data. It needs a Docker or rootless
+Podman engine you may use, and is skipped without `ODHIVE_REAL_ENGINE`:
+
+```sh
+ODHIVE_REAL_SERIES=19.0 ODHIVE_REAL_SOURCE=/path/to/odoo-19.0 \
+  ODHIVE_REAL_ENGINE=podman ODHIVE_REAL_ENGINE_SOCKET=$XDG_RUNTIME_DIR/podman/podman.sock \
+  pnpm e2e:real container.spec.ts
+```
+
+`ODHIVE_REAL_ENGINE_SOCKET` is written as `[containers] socket` (unset = the
+usual places). CI runs it in the `container` job of `e2e-real.yml`: Odoo 19.0
+on rootless Podman, 20.0 on Docker.
+
 API types: the web UI's TypeScript types (`web/src/lib/api/schema.d.ts`) are
 generated from the server's OpenAPI document (`web/src/lib/api/openapi.json`).
 After changing an API route or a type it returns, regenerate both and commit
