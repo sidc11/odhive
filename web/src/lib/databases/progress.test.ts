@@ -58,6 +58,22 @@ describe('databaseStages', () => {
       steps: [{ job: 'duplicate_database', event: 'step', step: 'safety' }],
     })
     expect(databaseStages(copy)[0]?.label).toBe('Make it client-safe')
+    const safe = databaseJob(6, 'make_database_safe', 'shop_main', {
+      state: 'succeeded',
+      steps: [
+        { job: 'make_database_safe', event: 'step', step: 'snapshot' },
+        { job: 'make_database_safe', event: 'output', line: 'snapshot shop_main__snap_20261205120000 taken' },
+        { job: 'make_database_safe', event: 'step', step: 'neutralize' },
+        { job: 'make_database_safe', event: 'step', step: 'safety' },
+        { job: 'make_database_safe', event: 'step', step: 'start_instances' },
+      ],
+    })
+    expect(databaseStages(safe).map((s) => [s.label, s.state])).toEqual([
+      ['Take a snapshot first', 'done'],
+      ['Neutralize', 'done'],
+      ['Make it client-safe', 'done'],
+      ['Start the instances', 'done'],
+    ])
   })
 
   it('labels snapshot steps by job kind and ignores steps of other kinds', () => {
@@ -132,6 +148,19 @@ describe('databaseOutcome', () => {
         restarted: [],
       }),
     ).toBe('Restored shop_main from shop_main__snap_20261126090500.')
+    expect(
+      ok('make_database_safe', {
+        kind: 'make_database_safe',
+        database: {
+          name: 'shop_main',
+          snapshot: snapshot('shop_main__snap_20261205120000'),
+          was_neutralized: false,
+          safety: { level: 'neutralize', steps: [] },
+        },
+        stopped: [],
+        started: ['main'],
+      }),
+    ).toBe('Made shop_main safe (neutralize). Snapshot shop_main__snap_20261205120000 can undo it. Started main.')
   })
 })
 

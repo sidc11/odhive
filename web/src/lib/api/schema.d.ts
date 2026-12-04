@@ -575,6 +575,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/databases/{database}/make-safe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts making a database the project lists client-safe in place, with
+         *     the same steps a restore or a copy gets: a snapshot is taken first (the
+         *     job stops when it can't be; restore the snapshot to undo), then
+         *     `odoo-bin neutralize`, then OdHive's steps of the `safety` level in one
+         *     transaction, the level and its report stored last. A failed step leaves
+         *     the database as that step found it and the job's error names the
+         *     snapshot. The job result has the snapshot, the report, and the
+         *     development password once for `dev-logins` and up. Instances of the
+         *     project running on the database are refused with `database_in_use`
+         *     unless `stop_instances` is set; `start_instance` (an instance on this
+         *     database) is started once it is safe. Database names longer than 42
+         *     characters cannot be snapshotted, so not made safe here. Follow the job
+         *     with `/jobs/{id}` or the WebSocket.
+         */
+        post: operations["make_project_database_safe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/databases/{database}/safety": {
         parameters: {
             query?: never;
@@ -2791,6 +2822,13 @@ export interface components {
             /** @description Project name. */
             project: string;
         } | {
+            /** @description Database name. */
+            database: string;
+            /** @enum {string} */
+            kind: "make_database_safe";
+            /** @description Project name. */
+            project: string;
+        } | {
             /** @enum {string} */
             kind: "create_container";
             /** @description Container name. */
@@ -2864,6 +2902,15 @@ export interface components {
             /** @description Instances stopped because they ran on the database. */
             stopped: string[];
         } | {
+            /** @description What was done, with the snapshot taken first. */
+            database: components["schemas"]["MadeSafe"];
+            /** @enum {string} */
+            kind: "make_database_safe";
+            /** @description Those started again afterwards, and the one asked to start. */
+            started: string[];
+            /** @description Instances stopped because they ran on the database. */
+            stopped: string[];
+        } | {
             /** @description What was created. */
             container: components["schemas"]["ContainerView"];
             /** @enum {string} */
@@ -2911,6 +2958,9 @@ export interface components {
         }) | (components["schemas"]["SnapshotEvent"] & {
             /** @enum {string} */
             job: "restore_snapshot";
+        }) | (components["schemas"]["MakeSafeEvent"] & {
+            /** @enum {string} */
+            job: "make_database_safe";
         });
         /**
          * @description Severity of a record, in increasing order.
@@ -2965,6 +3015,22 @@ export interface components {
              * @example /login?t=0123…
              */
             path: string;
+        };
+        /** @description What [`make_safe`] did. */
+        MadeSafe: {
+            /**
+             * @description The password every active user now has (dev logins and up). Shown
+             *     once; OdHive keeps no copy.
+             */
+            dev_password?: string | null;
+            /** @description The database. */
+            name: string;
+            /** @description What OdHive's steps changed (also stored in the database). */
+            safety: components["schemas"]["SafetyReport"];
+            /** @description The snapshot taken first: restore it to undo. */
+            snapshot: components["schemas"]["Snapshot"];
+            /** @description Whether Odoo's neutralized flag was already set before the job. */
+            was_neutralized: boolean;
         };
         /** @description How many messages a clear removed. */
         MailCleared: {
@@ -3074,6 +3140,38 @@ export interface components {
             /** @description Display name, if any. */
             name?: string | null;
         };
+        /** @description Makes a database the project already has client-safe. */
+        MakeDatabaseSafe: {
+            safety?: components["schemas"]["SafetyLevel"] | null;
+            /**
+             * @description An instance of the project that runs this database, to start once
+             *     the database is safe (the production check's **Make safe now**).
+             */
+            start_instance?: string | null;
+            /**
+             * @description Stop the project's instances running on the database first (and
+             *     start those run by OdHive again afterwards). Without it, running
+             *     instances refuse with `database_in_use`.
+             */
+            stop_instances?: boolean;
+        };
+        /** @description Progress of [`make_safe`]. */
+        MakeSafeEvent: {
+            /** @enum {string} */
+            event: "step";
+            /** @description The step. */
+            step: components["schemas"]["MakeSafeStep"];
+        } | {
+            /** @enum {string} */
+            event: "output";
+            /** @description The line. */
+            line: string;
+        };
+        /**
+         * @description A step of [`make_safe`].
+         * @enum {string}
+         */
+        MakeSafeStep: "stop_instances" | "snapshot" | "neutralize" | "safety" | "start_instances";
         /** @description An event, with the instance it belongs to. */
         ManagerEvent: components["schemas"]["PortOwner"] & components["schemas"]["InstanceEvent"];
         /**
@@ -5819,6 +5917,71 @@ export interface operations {
                 };
             };
             /** @description Instances run on the source, the copy or its filestore exists, a job works on either database, the project has no venv or is being set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    make_project_database_safe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Database to make safe */
+                database: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeDatabaseSafe"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid or too long name, unknown level, or an instance that does not run this database */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, instance, or the project does not list this database */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Instances run on the database, a job works on it, the project has no venv or is being set up, or the PostgreSQL client tools are missing */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -11,6 +11,7 @@ export type DatabaseJobKind =
   | 'backup_database'
   | 'snapshot_database'
   | 'restore_snapshot'
+  | 'make_database_safe'
 
 export const DATABASE_JOB_KINDS: readonly DatabaseJobKind[] = [
   'create_database',
@@ -20,6 +21,7 @@ export const DATABASE_JOB_KINDS: readonly DatabaseJobKind[] = [
   'backup_database',
   'snapshot_database',
   'restore_snapshot',
+  'make_database_safe',
 ]
 
 /** A job of one of the database kinds. */
@@ -95,6 +97,13 @@ const LABELS: Record<DatabaseJobKind, Record<string, string>> = {
     cleanup: 'Remove the unfinished copy',
     restart_instances: 'Start the instances again',
   },
+  make_database_safe: {
+    stop_instances: 'Stop the Odoo servers using it',
+    snapshot: 'Take a snapshot first',
+    neutralize: 'Neutralize',
+    safety: 'Make it client-safe',
+    start_instances: 'Start the instances',
+  },
 }
 
 export const TITLES: Record<DatabaseJobKind, string> = {
@@ -105,6 +114,7 @@ export const TITLES: Record<DatabaseJobKind, string> = {
   backup_database: 'Back up database',
   snapshot_database: 'Take snapshot',
   restore_snapshot: 'Restore snapshot',
+  make_database_safe: 'Make database safe',
 }
 
 function label(kind: DatabaseJobKind, step: string): string {
@@ -184,6 +194,11 @@ export function databaseOutcome(job: DatabaseJob): string {
       return `Took snapshot ${result.snapshot.name}.`
     case 'restore_snapshot':
       return `Restored ${result.database.database} from ${result.database.snapshot}.`
+    case 'make_database_safe': {
+      const db = result.database
+      const started = result.started.length > 0 ? ` Started ${result.started.join(', ')}.` : ''
+      return `Made ${db.name} safe (${db.safety.level}). Snapshot ${db.snapshot.name} can undo it.${started}`
+    }
     default:
       return 'Done.'
   }

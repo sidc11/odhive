@@ -2152,3 +2152,149 @@ async fn a_live_database_is_not_started_without_asking() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+async fn make_safe_db(api: &common::Api, db: &str, body: Value) -> (StatusCode, Value) {
+    api.post(
+        &format!("/api/v1/projects/shop/databases/{db}/make-safe"),
+        Some(body),
+    )
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn make_safe_now_snapshots_neutralizes_and_starts_the_instance() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_489).await;
+    odoo_like_db(&pg, "shop_main");
+    pg.psql(
+        "shop_main",
+        "INSERT INTO ir_config_parameter VALUES ('web.base.url', 'https://erp.client.example'); \
+         CREATE TABLE ir_mail_server (id serial PRIMARY KEY, name text, smtp_host text, \
+             active bool, sequence int); \
+         INSERT INTO ir_mail_server (name, smtp_host, active, sequence) \
+             VALUES ('client', 'smtp.client.example', true, 1)",
+    );
+
+    // Refused before anything runs.
+    for name in ["x%3BDROP%20DATABASE%20postgres", "x'y", "-x"] {
+        let (status, body) = make_safe_db(&api, name, json!({})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}: {body}");
+        assert_eq!(body["error"], "invalid_name", "{body}");
+    }
+    let (status, body) = make_safe_db(&api, &"d".repeat(43), json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "name_too_long", "{body}");
+    for bad in [
+        json!({ "safety": "off" }),
+        json!({ "safety": "neutralize'; DROP TABLE res_users; --" }),
+        json!({ "x": 1 }),
+    ] {
+        let (status, body) = make_safe_db(&api, "shop_main", bad.clone()).await;
+        assert!(status.is_client_error(), "{bad}: {status} {body}");
+    }
+    let (status, body) = make_safe_db(&api, "shop_main", json!({ "start_instance": "nope" })).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "instance_not_found", "{body}");
+    for db in ["postgres", "missing"] {
+        let (status, body) = make_safe_db(&api, db, json!({})).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{db}: {body}");
+        assert_eq!(body["error"], "database_not_found", "{body}");
+    }
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
+    assert_eq!(
+        pg.psql("shop_main", "SELECT active::text FROM ir_mail_server"),
+        ["true"]
+    );
+
+    // A running instance refuses unless asked to stop it.
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/shop/instances/main/start?anyway=true",
+            None,
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = make_safe_db(&api, "shop_main", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "database_in_use", "{body}");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    // The production check's "Make safe now": the held start goes ahead
+    // once the database is safe.
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "production_database", "{body}");
+    let (status, job) = make_safe_db(&api, "shop_main", json!({ "start_instance": "main" })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "make_database_safe");
+    assert_eq!(job["database"], "shop_main");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(
+        step_names(&done),
+        ["snapshot", "neutralize", "safety", "start_instances"]
+    );
+    let result = &done["result"];
+    assert_eq!(result["stopped"], json!([]), "{done}");
+    assert_eq!(result["started"], json!(["main"]), "{done}");
+    assert_eq!(result["database"]["was_neutralized"], false);
+    assert_eq!(result["database"]["safety"]["level"], "neutralize");
+    assert!(result["database"].get("dev_password").is_none(), "{done}");
+    let snap = result["database"]["snapshot"]["name"]
+        .as_str()
+        .expect("snapshot")
+        .to_owned();
+    assert!(snap.starts_with("shop_main__snap_"), "{snap}");
+    let (_, list) = api.get("/api/v1/projects/shop/snapshots").await;
+    assert_eq!(list[0]["name"], snap.as_str(), "{list}");
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert_eq!(
+        list.as_array().map(Vec::len),
+        Some(1),
+        "main started: {list}"
+    );
+
+    // Safe now: no warning, the report is stored, nothing deleted.
+    let (_, check) = api
+        .get("/api/v1/projects/shop/instances/main/production-check")
+        .await;
+    assert_eq!(check["warn"], false, "{check}");
+    assert_eq!(check["neutralized"], true, "{check}");
+    let (_, safety) = api
+        .get("/api/v1/projects/shop/databases/shop_main/safety")
+        .await;
+    assert_eq!(safety["level"], "neutralize", "{safety}");
+    assert_eq!(safety["report"], result["database"]["safety"], "{safety}");
+    assert_eq!(
+        pg.psql("shop_main", "SELECT active::text FROM ir_mail_server"),
+        ["false"]
+    );
+    assert_eq!(
+        pg.psql(
+            "shop_main",
+            "SELECT value FROM ir_config_parameter WHERE key = 'web.base.url'"
+        ),
+        ["http://localhost:18489"]
+    );
+    assert_eq!(
+        pg.psql("shop_main", "SELECT count(*) FROM res_partner"),
+        ["2"]
+    );
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert!(status.is_success(), "{body}");
+}

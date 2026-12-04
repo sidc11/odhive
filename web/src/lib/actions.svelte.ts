@@ -131,6 +131,44 @@ export class InstanceActions {
     return this.run(warning.action, warning.project, warning.instance, [], true)
   }
 
+  /**
+   * **Make safe now**: a job snapshots the database, neutralizes it, runs
+   * OdHive's steps (level `neutralize`) and then starts the held instance.
+   * Its progress and outcome come as job toasts. Resolves `true` when the
+   * job started.
+   */
+  async makeSafeNow(): Promise<boolean> {
+    const warning = this.productionWarning
+    const database = warning?.check?.exists ? warning.check.database : null
+    if (!warning || !database) return false
+    this.productionWarning = null
+    const key = instanceKey(warning.project, warning.instance)
+    this.toasts.dismissKey(`action:${key}`)
+    try {
+      await this.api.makeDatabaseSafe(warning.project, database, { start_instance: warning.instance })
+      this.toasts.push({
+        kind: 'info',
+        title: `Making ${database} safe`,
+        body: `A snapshot is taken first; ${key} starts when it is done.`,
+        key: `action:${key}`,
+      })
+      return true
+    } catch (error) {
+      const friendly = explain(error instanceof Error ? error : String(error), {
+        project: warning.project,
+        instance: warning.instance,
+      })
+      this.toasts.push({
+        kind: 'error',
+        title: `Could not make ${database} safe`,
+        body: summary(friendly),
+        details: friendly.details ?? undefined,
+        key: `action:${key}`,
+      })
+      return false
+    }
+  }
+
   /** **Cancel**: nothing starts. */
   cancelProductionWarning(): void {
     this.productionWarning = null

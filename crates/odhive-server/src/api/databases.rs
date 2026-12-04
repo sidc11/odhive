@@ -19,9 +19,9 @@ use odhive_core::db::safety::{self, DatabaseSafety, SafetyLevel};
 use odhive_core::db::{
     self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
     DEFAULT_LOGIN, DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError,
-    DuplicateEvent, DuplicateRequest, DuplicateStep, NewDatabase, OdooCommand, PgClient, PgTarget,
-    PgTools, RestoreError, RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent,
-    SnapshotStep, Snapshots,
+    DuplicateEvent, DuplicateRequest, DuplicateStep, MakeSafeError, MakeSafeEvent, MakeSafeRequest,
+    MakeSafeStep, NewDatabase, OdooCommand, PgClient, PgTarget, PgTools, RestoreError,
+    RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent, SnapshotStep, Snapshots,
 };
 use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
@@ -835,6 +835,152 @@ async fn restart_users(
         }
     }
     restarted
+}
+
+/// Makes a database the project already has client-safe.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MakeDatabaseSafe {
+    /// How far: `neutralize` (default), `dev-logins` or `anonymize` (see
+    /// the restore endpoint).
+    #[serde(default)]
+    pub safety: Option<SafetyLevel>,
+    /// Stop the project's instances running on the database first (and
+    /// start those run by OdHive again afterwards). Without it, running
+    /// instances refuse with `database_in_use`.
+    #[serde(default)]
+    pub stop_instances: bool,
+    /// An instance of the project that runs this database, to start once
+    /// the database is safe (the production check's **Make safe now**).
+    #[serde(default)]
+    pub start_instance: Option<String>,
+}
+
+/// Starts making a database the project lists client-safe in place, with
+/// the same steps a restore or a copy gets: a snapshot is taken first (the
+/// job stops when it can't be; restore the snapshot to undo), then
+/// `odoo-bin neutralize`, then OdHive's steps of the `safety` level in one
+/// transaction, the level and its report stored last. A failed step leaves
+/// the database as that step found it and the job's error names the
+/// snapshot. The job result has the snapshot, the report, and the
+/// development password once for `dev-logins` and up. Instances of the
+/// project running on the database are refused with `database_in_use`
+/// unless `stop_instances` is set; `start_instance` (an instance on this
+/// database) is started once it is safe. Database names longer than 42
+/// characters cannot be snapshotted, so not made safe here. Follow the job
+/// with `/jobs/{id}` or the WebSocket.
+#[utoipa::path(operation_id = "make_project_database_safe", post, path = "/projects/{name}/databases/{database}/make-safe", tag = "databases",
+    request_body = MakeDatabaseSafe,
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("database" = String, Path, description = "Database to make safe"),
+    ),
+    responses(
+        (status = ACCEPTED, description = "Started", body = Job),
+        (status = BAD_REQUEST, description = "Invalid or too long name, unknown level, or an instance that does not run this database", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project, instance, or the project does not list this database", body = ErrorBody),
+        (status = CONFLICT, description = "Instances run on the database, a job works on it, the project has no venv or is being set up, or the PostgreSQL client tools are missing", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "PostgreSQL cannot be used", body = ErrorBody),
+    ))]
+pub(super) async fn make_safe(
+    State(svc): State<Service>,
+    Params((name, database)): Params<(String, String)>,
+    Body(req): Body<MakeDatabaseSafe>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    odhive_core::names::validate_db_name(&database).map_err(MakeSafeError::from)?;
+    if database.len() > db::MAX_SNAPSHOT_SOURCE_LEN {
+        return Err(MakeSafeError::Snapshot(SnapshotError::TooLong(database)).into());
+    }
+    let (cfg, project) = svc.project(&name)?;
+    let config = &project.config;
+    if let Some(id) = &req.start_instance {
+        let Some(inst) = config.instances.iter().find(|i| &i.id == id) else {
+            return Err(ApiError::not_found(
+                "instance_not_found",
+                format!("project {name} has no instance {id:?}"),
+            ));
+        };
+        if inst.db_name(&config.name) != database {
+            return Err(ApiError::bad_request(
+                "invalid_request",
+                format!("instance {id} does not run database {database:?}"),
+            ));
+        }
+    }
+    svc.ensure_not_setting_up(&name)?;
+    svc.ensure_database_idle(&name, &database)?;
+    let (community, _) = config.resolve_sources(&cfg)?;
+    let dir = project.dir();
+    let python = venv_python(&dir.join(VENV_DIR));
+    if !python.is_file() {
+        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
+    }
+    let timeout = svc.env_options().timeout;
+    let snaps = project_snapshots(&svc, &cfg, true, config, dir, timeout).await?;
+    if !lists(&svc, config, &snaps.target, &database).await? {
+        return Err(MakeSafeError::NotFound(database).into());
+    }
+    let users = svc.instances_on(config, &database)?;
+    if !users.is_empty() && !req.stop_instances {
+        return Err(MakeSafeError::InUse {
+            name: database,
+            instances: users.into_iter().map(|u| u.instance).collect(),
+        }
+        .into());
+    }
+    let prepared = svc.prepare(&cfg, &project, &[]).await?;
+    let odoo = OdooCommand {
+        python,
+        odoo_bin: community.path.join("odoo-bin"),
+        conf: prepared.conf,
+        cwd: dir.to_path_buf(),
+        env: config.env.clone(),
+    };
+    let safe = MakeSafeRequest {
+        http_port: instance_port(config, &database),
+        database: database.clone(),
+        safety: req.safety.unwrap_or_default(),
+    };
+    let kind = JobKind::MakeDatabaseSafe {
+        project: name.clone(),
+        database,
+    };
+    let start_instance = req.start_instance;
+    let job_svc = svc.clone();
+    let job = svc.jobs().spawn(kind, move |report| {
+        Box::pin(async move {
+            let svc = job_svc;
+            let step = |e: MakeSafeEvent| report.step(JobStep::MakeDatabaseSafe(e));
+            let line = |line: String| step(MakeSafeEvent::Output { line });
+            if !users.is_empty() {
+                step(MakeSafeEvent::Step {
+                    step: MakeSafeStep::StopInstances,
+                });
+            }
+            let (stopped, mut to_start) = stop_users(&svc, &name, &users, &line).await?;
+            let made = db::make_safe(&snaps, &odoo, &safe, &step).await;
+            // The held instance starts only on a database made safe; the
+            // stopped ones start again either way.
+            if made.is_ok()
+                && let Some(id) = start_instance
+                && !to_start.contains(&id)
+            {
+                to_start.push(id);
+            }
+            if !to_start.is_empty() {
+                step(MakeSafeEvent::Step {
+                    step: MakeSafeStep::StartInstances,
+                });
+            }
+            let started = restart_users(&svc, report.id(), &name, to_start, &line).await;
+            Ok(JobResult::MakeDatabaseSafe {
+                database: made?,
+                stopped,
+                started,
+            })
+        })
+    })?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
 /// The project's snapshot settings: its server, client tools, folders.

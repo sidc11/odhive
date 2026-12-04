@@ -462,6 +462,15 @@ export class ApiClient {
     return this.post(`${this.projectPath(project)}/databases/${segment(database)}/backup`, body)
   }
 
+  /** Makes a database the project has client-safe in place, a snapshot first. */
+  makeDatabaseSafe(
+    project: string,
+    database: string,
+    body: Body<'make_project_database_safe'>,
+  ): Promise<Ok<'make_project_database_safe', 202>> {
+    return this.post(`${this.projectPath(project)}/databases/${segment(database)}/make-safe`, body)
+  }
+
   snapshotDatabase(
     project: string,
     database: string,

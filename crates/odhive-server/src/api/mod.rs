@@ -100,6 +100,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(databases::delete))
         .routes(routes!(databases::duplicate))
         .routes(routes!(databases::safety))
+        .routes(routes!(databases::make_safe))
         .routes(routes!(databases::backup))
         .routes(routes!(databases::list_backups))
         .routes(routes!(

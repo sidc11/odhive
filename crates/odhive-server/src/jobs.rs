@@ -17,8 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use odhive_core::config::SourceEntry;
 use odhive_core::db::{
     Backup, BackupEvent, CreateEvent, CreatedDatabase, DeleteEvent, DeletedDatabase,
-    DuplicateEvent, DuplicatedDatabase, RestoreEvent, RestoredDatabase, RestoredSnapshot, Snapshot,
-    SnapshotEvent,
+    DuplicateEvent, DuplicatedDatabase, MadeSafe, MakeSafeEvent, RestoreEvent, RestoredDatabase,
+    RestoredSnapshot, Snapshot, SnapshotEvent,
 };
 use odhive_core::events::{Subscription, Topic};
 use odhive_core::requirements::InstallEvent;
@@ -101,6 +101,14 @@ pub enum JobKind {
         /// Database name.
         database: String,
     },
+    /// Makes a database of a project client-safe in place (snapshot
+    /// first).
+    MakeDatabaseSafe {
+        /// Project name.
+        project: String,
+        /// Database name.
+        database: String,
+    },
     /// Creates an OdHive PostgreSQL container (pulling its image first).
     CreateContainer {
         /// Container name.
@@ -135,6 +143,7 @@ impl JobKind {
             | Self::DeleteDatabase { project, database }
             | Self::BackupDatabase { project, database }
             | Self::SnapshotDatabase { project, database }
+            | Self::MakeDatabaseSafe { project, database }
             | Self::RestoreSnapshot {
                 project, database, ..
             }
@@ -194,6 +203,8 @@ pub enum JobStep {
     SnapshotDatabase(SnapshotEvent),
     /// Progress of a snapshot restore.
     RestoreSnapshot(SnapshotEvent),
+    /// Progress of making a database safe.
+    MakeDatabaseSafe(MakeSafeEvent),
 }
 
 /// What a successful job produced.
@@ -254,6 +265,15 @@ pub enum JobResult {
         stopped: Vec<String>,
         /// Those started again afterwards.
         restarted: Vec<String>,
+    },
+    /// The database, made safe.
+    MakeDatabaseSafe {
+        /// What was done, with the snapshot taken first.
+        database: MadeSafe,
+        /// Instances stopped because they ran on the database.
+        stopped: Vec<String>,
+        /// Those started again afterwards, and the one asked to start.
+        started: Vec<String>,
     },
     /// The new OdHive PostgreSQL container (not started).
     CreateContainer {
@@ -605,7 +625,8 @@ fn output_line(step: &JobStep) -> Option<&str> {
         | JobStep::DuplicateDatabase(DuplicateEvent::Output { line })
         | JobStep::BackupDatabase(BackupEvent::Output { line })
         | JobStep::SnapshotDatabase(SnapshotEvent::Output { line })
-        | JobStep::RestoreSnapshot(SnapshotEvent::Output { line }) => Some(line),
+        | JobStep::RestoreSnapshot(SnapshotEvent::Output { line })
+        | JobStep::MakeDatabaseSafe(MakeSafeEvent::Output { line }) => Some(line),
         _ => None,
     }
 }
@@ -679,6 +700,13 @@ mod tests {
         };
         assert!(snap.touches("shop", "shop_main"));
         assert!(!snap.touches("other", "shop_main"));
+        let safe = JobKind::MakeDatabaseSafe {
+            project: "shop".into(),
+            database: "shop_main".into(),
+        };
+        assert_eq!(safe.database(), Some(("shop", "shop_main")));
+        assert!(safe.touches("shop", "shop_main"));
+        assert!(!safe.touches("shop", "shop_copy"));
         let clone = JobKind::Clone {
             version: "19.0".into(),
         };

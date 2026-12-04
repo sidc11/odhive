@@ -51,6 +51,8 @@ export function jobName(job: Job): string {
       return `Snapshot of ${job.database}`
     case 'restore_snapshot':
       return `Snapshot restore of ${job.database}`
+    case 'make_database_safe':
+      return `Making database ${job.database} safe`
     case 'create_container':
       return `Creation of PostgreSQL container ${job.name}`
   }
