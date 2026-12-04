@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use odhive_core::autofix::Candidate;
+use odhive_core::db::safety::{self, ProductionCheck};
 use odhive_core::launch::Target;
 use odhive_core::logs::store::Record;
 use odhive_core::manager::{InstanceInfo, StopOutcome};
@@ -127,16 +129,19 @@ pub(super) async fn usage(State(svc): State<Service>) -> ApiResult<Json<Vec<Inst
     params(
         ("name" = String, Path, description = "Project name"),
         ("id" = String, Path, description = "Instance id"),
+        StartQuery,
     ),
     responses(
         (status = OK, description = "Success", body = InstanceInfo),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "Already running, running elsewhere, no venv, database or ports taken", body = ErrorBody),
+        (status = CONFLICT, description = "Already running, running elsewhere, no venv, database or ports taken, or `production_database`: the database is not neutralized and something in it is live (see `production-check`; `anyway=true` starts it all the same)", body = ErrorBody),
     ))]
 pub(super) async fn start(
     State(svc): State<Service>,
     Params((name, id)): Params<(String, String)>,
+    QueryArgs(q): QueryArgs<StartQuery>,
 ) -> ApiResult<Json<InstanceInfo>> {
+    production_guard(&svc, &name, &id, q.anyway).await?;
     Ok(Json(svc.start(&name, &id, false, Vec::new()).await?))
 }
 
@@ -193,17 +198,106 @@ pub(super) async fn stop(
     params(
         ("name" = String, Path, description = "Project name"),
         ("id" = String, Path, description = "Instance id"),
+        StartQuery,
     ),
     responses(
         (status = OK, description = "Success", body = InstanceInfo),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "Conflict with the current state", body = ErrorBody),
+        (status = CONFLICT, description = "Conflict with the current state, or `production_database` (see `start_instance`)", body = ErrorBody),
     ))]
 pub(super) async fn restart(
     State(svc): State<Service>,
     Params((name, id)): Params<(String, String)>,
+    QueryArgs(q): QueryArgs<StartQuery>,
 ) -> ApiResult<Json<InstanceInfo>> {
+    production_guard(&svc, &name, &id, q.anyway).await?;
     Ok(Json(svc.start(&name, &id, true, Vec::new()).await?))
+}
+
+/// How to start.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct StartQuery {
+    /// Start even though the production check warns (the user chose
+    /// **Start anyway**).
+    #[serde(default)]
+    pub anyway: bool,
+}
+
+/// The production check of the database instance `id` would start on.
+async fn check_instance_database(
+    svc: &Service,
+    name: &str,
+    id: &str,
+) -> ApiResult<ProductionCheck> {
+    let (cfg, project) = svc.project(name)?;
+    let selected = project.select(&Target {
+        project: name.to_owned(),
+        instance: Some(id.to_owned()),
+    })?;
+    let Some(instance) = selected.first() else {
+        return Err(ApiError::internal(format!("no instance {name}#{id}")));
+    };
+    let database = instance.db_name(name);
+    let target = svc.pg_target_ready(&cfg, &project.config).await?;
+    safety::production_check(&target, &database, svc.env_options().timeout)
+        .await
+        .map_err(|e| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", e))
+}
+
+/// Refuses with `409 production_database` when the instance's database is
+/// not neutralized and something in it is live, unless `anyway`. A check
+/// that cannot read the database does not stop the start: Odoo then meets
+/// the same problem and reports it.
+async fn production_guard(svc: &Service, name: &str, id: &str, anyway: bool) -> ApiResult<()> {
+    if anyway {
+        return Ok(());
+    }
+    // Unknown projects and instances keep their own errors.
+    instance(svc, name, id)?;
+    match check_instance_database(svc, name, id).await {
+        Ok(check) if check.warn => Err(ApiError::conflict(
+            "production_database",
+            format!(
+                "{} is not neutralized and still live: {}",
+                check.database,
+                check.lines().join("; ")
+            ),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) => {
+            tracing::warn!(
+                project = name,
+                instance = id,
+                "production check skipped: {}",
+                e.message
+            );
+            Ok(())
+        }
+    }
+}
+
+/// What is still live in the database an instance starts on: active
+/// outgoing mail servers, enabled crons and payment providers, a
+/// `web.base.url` that is not local. Only reads; `warn` says whether a
+/// start asks first.
+#[utoipa::path(operation_id = "instance_production_check", get, path = "/projects/{name}/instances/{id}/production-check", tag = "instances",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Instance id"),
+    ),
+    responses(
+        (status = OK, description = "Success", body = ProductionCheck),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "The PostgreSQL server cannot be used", body = ErrorBody),
+    ))]
+pub(super) async fn production_check(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+) -> ApiResult<Json<ProductionCheck>> {
+    instance(&svc, &name, &id)?;
+    Ok(Json(check_instance_database(&svc, &name, &id).await?))
 }
 
 /// Modules to update.

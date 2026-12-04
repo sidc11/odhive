@@ -14,11 +14,13 @@
 use std::fmt;
 use std::str::FromStr;
 
+mod live;
 mod steps;
 mod stored;
 #[cfg(test)]
 mod tests;
 
+pub use live::{MAX_LISTED_PROVIDERS, ProductionCheck, is_local_host, production_check};
 pub use steps::{
     DEV_PASSWORD_LEN, DevLogin, NEUTRALIZE_MAIL_HOST, PLACEHOLDER_BASE_URL, SAFETY_LEVEL_KEY,
     SAFETY_REPORT_KEY, SafetyError, SafetyPlan, SafetyReport, SafetyStep, SafetyStepReport, apply,

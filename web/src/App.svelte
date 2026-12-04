@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import CommandPalette from './lib/palette/CommandPalette.svelte'
+  import ProductionCheckDialog from './lib/databases/ProductionCheckDialog.svelte'
   import { router } from './lib/router.svelte'
   import SettingsDrawer from './lib/settings/SettingsDrawer.svelte'
   import AppShell from './lib/shell/AppShell.svelte'
@@ -107,6 +108,15 @@
 {#if updateDialog.target}
   {#key updateDialog.target}
     <UpdateModuleDialog server={updateDialog.target} onclose={() => updateDialog.hide()} {api} {projects} {actions} />
+  {/key}
+{/if}
+{#if actions.productionWarning}
+  {#key actions.productionWarning}
+    <ProductionCheckDialog
+      warning={actions.productionWarning}
+      onanyway={() => void actions.startAnyway()}
+      oncancel={() => actions.cancelProductionWarning()}
+    />
   {/key}
 {/if}
 <Toaster {toasts} />

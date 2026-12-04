@@ -130,6 +130,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(instances::start))
         .routes(routes!(instances::stop))
         .routes(routes!(instances::restart))
+        .routes(routes!(instances::production_check))
         .routes(routes!(instances::update))
         .routes(routes!(instances::install))
         .routes(routes!(instances::apply_modules))

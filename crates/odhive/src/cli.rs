@@ -209,6 +209,10 @@ pub struct RunArgs {
     /// Do not print instance output (it is still written to the log file).
     #[arg(short, long)]
     pub quiet: bool,
+    /// Start even on a database that is not neutralized and still has live
+    /// mail servers, payment providers or a production URL.
+    #[arg(long)]
+    pub anyway: bool,
 }
 
 #[derive(Debug, Args)]

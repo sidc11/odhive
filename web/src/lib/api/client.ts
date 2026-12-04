@@ -312,16 +312,23 @@ export class ApiClient {
     return this.get('/instances/usage')
   }
 
-  startInstance(project: string, instance: string): Promise<Ok<'start_instance', 200>> {
-    return this.post(`${this.instancePath(project, instance)}/start`)
+  /** `anyway`: start even though the production check warns. */
+  startInstance(project: string, instance: string, anyway = false): Promise<Ok<'start_instance', 200>> {
+    return this.call('POST', `${this.instancePath(project, instance)}/start`, { query: anyway ? { anyway: true } : {} })
+  }
+
+  /** What is still live in the database the instance starts on (only reads). */
+  productionCheck(project: string, instance: string): Promise<Ok<'instance_production_check', 200>> {
+    return this.get(`${this.instancePath(project, instance)}/production-check`)
   }
 
   stopInstance(project: string, instance: string): Promise<Ok<'stop_instance', 200>> {
     return this.post(`${this.instancePath(project, instance)}/stop`)
   }
 
-  restartInstance(project: string, instance: string): Promise<Ok<'restart_instance', 200>> {
-    return this.post(`${this.instancePath(project, instance)}/restart`)
+  /** `anyway`: as for [`startInstance`]. */
+  restartInstance(project: string, instance: string, anyway = false): Promise<Ok<'restart_instance', 200>> {
+    return this.call('POST', `${this.instancePath(project, instance)}/restart`, { query: anyway ? { anyway: true } : {} })
   }
 
   /** Restarts (or starts) the instance with `-u <modules>` for that run. */

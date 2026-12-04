@@ -115,6 +115,19 @@ mod tests {
             "shop#test".parse::<Target>().expect("t")
         );
         assert!(args.quiet);
+        assert!(!args.anyway, "the production check is on by default");
+        for (cmd, anyway) in [("start", true), ("restart", true), ("start", false)] {
+            let mut argv = vec!["odhive", cmd, "shop"];
+            if anyway {
+                argv.push("--anyway");
+            }
+            let cli = Cli::try_parse_from(argv).expect("parse");
+            let Some(Command::Start(args) | Command::Restart(args)) = cli.command else {
+                panic!("{:?}", cli.command);
+            };
+            assert_eq!(args.anyway, anyway, "{cmd}");
+        }
+        assert!(Cli::try_parse_from(["odhive", "stop", "shop", "--anyway"]).is_err());
         for bad in ["Shop", "shop#", "shop#a#b", "../etc"] {
             assert!(
                 Cli::try_parse_from(["odhive", "stop", bad]).is_err(),

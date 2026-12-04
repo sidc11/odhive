@@ -48,7 +48,68 @@ const CHECK_EVERY: Duration = Duration::from_millis(250);
 /// How long the look at a database's own mail servers may take.
 const MAIL_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 
-pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<ExitCode> {
+/// What to say when the production check holds back `action` of `owner`.
+pub(super) fn production_hint(owner: &PortOwner, action: &str, message: &str) -> String {
+    format!(
+        "{owner} was not started: {message}.\n\
+         Restore or duplicate it with a safety level, or `odhive {action} {owner} --anyway` \
+         starts it as it is"
+    )
+}
+
+/// Refuses when a plan's database is not neutralized and still live (the
+/// production check, 17.4). A database the check can't read is left to
+/// Odoo, which then reports the same problem.
+async fn production_check(
+    ctx: &Ctx,
+    project: &launch::LoadedProject,
+    plans: &[odhive_core::manager::InstancePlan],
+    action: &str,
+) -> anyhow::Result<()> {
+    let Ok(target) =
+        pgsource::target(&ctx.cfg.containers, &ctx.paths.data_dir, &project.config).await
+    else {
+        return Ok(());
+    };
+    for plan in plans {
+        let Some(db) = plan.spec.db.as_deref() else {
+            continue;
+        };
+        match odhive_core::db::safety::production_check(&target, db, MAIL_CHECK_TIMEOUT).await {
+            Ok(check) if check.warn => bail!(
+                "{}",
+                production_hint(
+                    &plan.owner,
+                    action,
+                    &format!(
+                        "{db} is not neutralized and still live: {}",
+                        check.lines().join("; ")
+                    )
+                )
+            ),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(database = db, "production check skipped: {e}"),
+        }
+    }
+    Ok(())
+}
+
+pub async fn start(
+    ctx: &Ctx,
+    target: &Target,
+    quiet: bool,
+    anyway: bool,
+) -> anyhow::Result<ExitCode> {
+    start_as(ctx, target, quiet, anyway, "start").await
+}
+
+async fn start_as(
+    ctx: &Ctx,
+    target: &Target,
+    quiet: bool,
+    anyway: bool,
+    action: &str,
+) -> anyhow::Result<ExitCode> {
     // Installed before anything is spawned: a Ctrl+C during startup is then
     // handled by the loop below instead of killing OdHive and orphaning Odoo.
     let mut signals = Signals::new()?;
@@ -136,6 +197,9 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
         {
             bail!("database {db:?} is already used by {by}");
         }
+    }
+    if !anyway {
+        production_check(ctx, &project, &prepared.plans, action).await?;
     }
 
     // The database the mail check reads: the project's container, if any,
@@ -285,9 +349,14 @@ fn check_mail_servers(manager: &Manager, target: PgTarget, owner: PortOwner, db:
     });
 }
 
-pub async fn restart(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<ExitCode> {
+pub async fn restart(
+    ctx: &Ctx,
+    target: &Target,
+    quiet: bool,
+    anyway: bool,
+) -> anyhow::Result<ExitCode> {
     stop_running(ctx, target).await?;
-    start(ctx, target, quiet).await
+    start_as(ctx, target, quiet, anyway, "restart").await
 }
 
 pub async fn stop(ctx: &Ctx, target: &Target) -> anyhow::Result<ExitCode> {
@@ -673,5 +742,25 @@ fn describe(exit: &ExitInfo) -> String {
         (Some(code), _) => format!("exit code {code}"),
         (None, Some(sig)) => format!("killed by signal {sig}"),
         (None, None) => "unknown exit".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_production_hint_names_the_way_out() {
+        let hint = production_hint(
+            &PortOwner::new("shop", "main"),
+            "restart",
+            "shop_main is not neutralized and still live: web.base.url is https://erp.example",
+        );
+        assert!(hint.starts_with("shop#main was not started: shop_main is not neutralized"));
+        assert!(
+            hint.contains("`odhive restart shop#main --anyway`"),
+            "{hint}"
+        );
+        assert!(hint.contains("safety level"), "{hint}");
     }
 }
