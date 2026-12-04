@@ -136,7 +136,9 @@ test('a real Odoo project: set up, run, Smart Reload, back up and restore, stop'
       const byName = new Map(all.modules.map((m) => [m.technical_name, m]))
       expect(byName.get('base')).toMatchObject({ source: 'odoo', installable: true, problems: false })
       expect(byName.get('base')?.states[DB]?.state).toBe('installed')
-      expect(byName.get('sale')).toMatchObject({ source: 'odoo', application: true })
+      // The Sales app is sale_management; sale itself is not an application.
+      expect(byName.get('sale_management')).toMatchObject({ source: 'odoo', application: true })
+      expect(byName.get('sale')).toMatchObject({ source: 'odoo', application: false })
       expect(byName.get('sale')?.states[DB]?.state).toBe('uninstalled')
       expect(byName.get(MODULE)).toMatchObject({ source: 'custom', name: 'OdHive e2e', problems: false })
       expect(byName.get(MODULE)?.states[DB]?.state).toBe('installed')
