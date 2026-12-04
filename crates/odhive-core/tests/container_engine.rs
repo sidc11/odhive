@@ -534,7 +534,8 @@ async fn large_dump_streams_through_exec_into_a_file_and_back() {
     clean(&engine, data, name).await;
     let spec = CreateSpec {
         name: name.to_owned(),
-        major: postgres::DEFAULT_MAJOR,
+        // The newest major, as the real-Odoo run on a container uses.
+        major: 18,
         port: Some(25_437),
     };
     postgres::create(&engine, data, &spec)
