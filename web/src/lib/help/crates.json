@@ -813,7 +813,7 @@
     "license": "MIT",
     "name": "sysinfo",
     "repository": "https://github.com/GuillaumeGomez/sysinfo",
-    "version": "0.40.4"
+    "version": "0.40.5"
   },
   {
     "license": "MIT OR Apache-2.0",
@@ -1089,7 +1089,7 @@
     "license": "MIT",
     "name": "zip",
     "repository": "https://github.com/zip-rs/zip2",
-    "version": "9.8.2"
+    "version": "9.9.0"
   },
   {
     "license": "Zlib",
