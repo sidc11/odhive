@@ -14,6 +14,15 @@
 use std::fmt;
 use std::str::FromStr;
 
+mod steps;
+#[cfg(test)]
+mod tests;
+
+pub use steps::{
+    DEV_PASSWORD_LEN, DevLogin, NEUTRALIZE_MAIL_HOST, PLACEHOLDER_BASE_URL, SAFETY_LEVEL_KEY,
+    SafetyError, SafetyPlan, SafetyReport, SafetyStep, SafetyStepReport, apply, random_uuid,
+};
+
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha512;
@@ -131,7 +140,7 @@ pub fn hash_dev_password(password: &str) -> Result<String, String> {
     hash_with_random_salt(password, DEV_PASSWORD_ROUNDS)
 }
 
-fn hash_with_random_salt(password: &str, rounds: u32) -> Result<String, String> {
+pub(crate) fn hash_with_random_salt(password: &str, rounds: u32) -> Result<String, String> {
     let mut salt = [0u8; SALT_LEN];
     getrandom::fill(&mut salt).map_err(|e| format!("system random source: {e}"))?;
     Ok(odoo_password_hash(password, &salt, rounds))
@@ -178,7 +187,7 @@ fn ab64(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+mod hash_tests {
     use super::*;
 
     #[test]

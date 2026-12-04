@@ -699,7 +699,15 @@ async fn a_backup_zip_is_restored_neutralized_with_its_filestore() {
     backup_zip(&pg, "prod", "19.0", &zip, &s.root);
 
     let (r, events) = s
-        .restore(&zip, &RestoreRequest::new("prod_copy"), "19.0")
+        .restore(
+            &zip,
+            &RestoreRequest {
+                safety: safety::SafetyLevel::DevLogins,
+                http_port: Some(8123),
+                ..RestoreRequest::new("prod_copy")
+            },
+            "19.0",
+        )
         .await;
     if !s.tools.psql_can_restrict() {
         assert!(matches!(r, Err(RestoreError::PsqlTooOld { .. })), "{r:?}");
@@ -727,8 +735,33 @@ async fn a_backup_zip_is_restored_neutralized_with_its_filestore() {
             RestoreStep::Check,
             RestoreStep::Neutralize,
             RestoreStep::Filestore,
-            RestoreStep::Finalize
+            RestoreStep::Finalize,
+            RestoreStep::Safety
         ]
+    );
+    // OdHive's steps ran last, after finalizing; the password is returned
+    // once and never in debug output of the plan.
+    let report = done.safety.as_ref().expect("safety report");
+    assert_eq!(report.level, safety::SafetyLevel::DevLogins);
+    assert_eq!(
+        report.steps.len(),
+        safety::SafetyStep::for_level(safety::SafetyLevel::DevLogins).count()
+    );
+    assert_eq!(
+        done.dev_password.as_deref().map(str::len),
+        Some(safety::DEV_PASSWORD_LEN)
+    );
+    assert_eq!(
+        param(&pg, "prod_copy", "web.base.url").await,
+        ["http://localhost:8123"]
+    );
+    assert_eq!(
+        param(&pg, "prod_copy", "web.base.url.freeze").await,
+        ["True"]
+    );
+    assert_eq!(
+        param(&pg, "prod_copy", safety::SAFETY_LEVEL_KEY).await,
+        ["dev-logins"]
     );
     assert_eq!(
         query_db(&pg, "prod_copy", "SELECT name FROM res_partner ORDER BY id").await,
@@ -787,9 +820,9 @@ async fn custom_and_tar_archives_and_sql_scripts_are_restored() {
         pg_dump(&pg, "prod", format, &dump);
         let name = format!("from_{format}");
         let req = RestoreRequest {
-            name: name.clone(),
             neutralize: false,
             copy: false,
+            ..RestoreRequest::new(name.clone())
         };
         let (r, _) = s.restore(&dump, &req, "19.0").await;
         if want == archive::DumpFormat::Sql && !s.tools.psql_can_restrict() {
@@ -1090,6 +1123,8 @@ fn dup(source: &str, name: &str, neutralize: bool) -> DuplicateRequest {
         source: source.into(),
         name: name.into(),
         neutralize,
+        safety: safety::SafetyLevel::Neutralize,
+        http_port: None,
     }
 }
 
@@ -1129,7 +1164,32 @@ async fn a_database_is_duplicated_with_its_filestore() {
             source: "orig".into(),
             neutralized: true,
             filestore_copied: true,
+            safety: done.safety.clone(),
+            dev_password: None,
         }
+    );
+    // OdHive's steps ran on the copy: base URL and level written, the
+    // tables the fake lacks skipped.
+    let report = done.safety.as_ref().expect("safety report");
+    assert_eq!(report.level, safety::SafetyLevel::Neutralize);
+    assert_eq!(
+        report.step(safety::SafetyStep::BaseUrl).map(|s| s.rows),
+        Some(2)
+    );
+    assert!(
+        report
+            .step(safety::SafetyStep::MailServers)
+            .and_then(|s| s.skipped.as_deref())
+            .is_some_and(|w| w.contains("ir_mail_server"))
+    );
+    assert_eq!(
+        param(&pg, "orig_copy", safety::SAFETY_LEVEL_KEY).await,
+        ["neutralize"]
+    );
+    assert!(
+        param(&pg, "orig", safety::SAFETY_LEVEL_KEY)
+            .await
+            .is_empty()
     );
     assert_eq!(
         events
@@ -1139,7 +1199,11 @@ async fn a_database_is_duplicated_with_its_filestore() {
                 DuplicateEvent::Output { .. } => None,
             })
             .collect::<Vec<_>>(),
-        [DuplicateStep::Copy, DuplicateStep::Check]
+        [
+            DuplicateStep::Copy,
+            DuplicateStep::Check,
+            DuplicateStep::Safety
+        ]
     );
     assert!(events.iter().any(
         |e| matches!(e, DuplicateEvent::Output { line } if line.contains("Duplicate database"))

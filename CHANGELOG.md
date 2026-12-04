@@ -9,6 +9,18 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Client-safe restores and copies (API).** After Odoo's neutralization,
+  a restored or copied database now also loses its subscription code, gets a
+  new database UUID, has its remaining outgoing and incoming mail servers and
+  webhook automation rules switched off, and points `web.base.url` at
+  `localhost`. Two higher levels can be asked for with `safety`:
+  `dev-logins` (one development password for every active user, shown once
+  in the job result; two-factor off; API keys removed) and `anonymize`
+  (partner emails, phones, street lines and bank account numbers replaced or
+  cleared; names kept). All steps run in one transaction: if one fails,
+  nothing is changed and the new database is removed. The job result lists
+  each step with the rows it changed or why it was skipped.
+
 - **Create databases and install modules from the terminal.** `odhive db
   create <project> <name>` makes an Odoo database like the web UI does
   (`-i` modules, `--demo`, `--language`, `--country`, `--login`); the admin

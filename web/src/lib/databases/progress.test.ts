@@ -49,6 +49,17 @@ describe('databaseStages', () => {
     expect(databaseStages(sql)[0]?.detail).toBe('SQL script')
   })
 
+  it('labels the client-safe step of a restore and a copy', () => {
+    const restore = databaseJob(4, 'restore_database', 'shop_copy', {
+      steps: [{ job: 'restore_database', event: 'step', step: 'safety' }],
+    })
+    expect(databaseStages(restore)).toEqual([{ id: 'safety', label: 'Make it client-safe', state: 'active' }])
+    const copy = databaseJob(5, 'duplicate_database', 'shop_test', {
+      steps: [{ job: 'duplicate_database', event: 'step', step: 'safety' }],
+    })
+    expect(databaseStages(copy)[0]?.label).toBe('Make it client-safe')
+  })
+
   it('labels snapshot steps by job kind and ignores steps of other kinds', () => {
     const job = databaseJob(3, 'restore_snapshot', 'shop_main', {
       steps: [

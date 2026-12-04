@@ -60,6 +60,7 @@ const LABELS: Record<DatabaseJobKind, Record<string, string>> = {
     neutralize: 'Neutralize',
     filestore: 'Put the filestore in place',
     finalize: 'Finish',
+    safety: 'Make it client-safe',
     cleanup: 'Remove the unfinished database',
   },
   delete_database: {
@@ -71,6 +72,7 @@ const LABELS: Record<DatabaseJobKind, Record<string, string>> = {
     stop_instances: 'Stop the Odoo servers using it',
     copy: 'Copy the database and its filestore',
     check: 'Check the copy',
+    safety: 'Make it client-safe',
     cleanup: 'Remove the unfinished copy',
     restart_instances: 'Start the instances again',
   },

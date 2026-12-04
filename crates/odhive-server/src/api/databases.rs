@@ -15,6 +15,7 @@ use odhive_core::conf::{DATA_DIR, MASK};
 use odhive_core::config::GlobalConfig;
 use odhive_core::container::postgres::PgConnection;
 use odhive_core::db::archive::{self, ExtractLimits};
+use odhive_core::db::safety::SafetyLevel;
 use odhive_core::db::{
     self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
     DEFAULT_LOGIN, DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError,
@@ -310,6 +311,36 @@ pub struct RestoreQuery {
     /// Restore as a copy, with a new database UUID (default `true`); `false`
     /// keeps the UUID, for a database that was moved.
     pub copy: Option<bool>,
+    /// How far OdHive makes the neutralized database safe after Odoo's
+    /// neutralization: `neutralize` (default; subscription link, UUID,
+    /// mail and webhook switches, `web.base.url`), `dev-logins` (also one
+    /// development password for every active user, two-factor off, API keys
+    /// removed) or `anonymize` (also partner emails, phones, streets and
+    /// bank account numbers). Refused with `neutralize=false`.
+    #[param(value_type = Option<SafetyLevel>)]
+    pub safety: Option<SafetyLevel>,
+}
+
+/// `400 safety_needs_neutralize` when a level is asked for without
+/// neutralizing.
+fn check_safety(neutralize: bool, safety: Option<SafetyLevel>) -> ApiResult<SafetyLevel> {
+    match safety {
+        Some(_) if !neutralize => Err(ApiError::bad_request(
+            "safety_needs_neutralize",
+            "a safety level needs the database to be neutralized",
+        )),
+        level => Ok(level.unwrap_or_default()),
+    }
+}
+
+/// The fixed HTTP port of the project's instance that runs `database`, for
+/// its `web.base.url`.
+fn instance_port(config: &ProjectConfig, database: &str) -> Option<u16> {
+    config
+        .instances
+        .iter()
+        .filter(|i| i.db_name(&config.name) == database)
+        .find_map(|i| i.http_port)
 }
 
 /// Restores a database dump sent as the request body
@@ -321,7 +352,10 @@ pub struct RestoreQuery {
 /// folder, no links, no zip bombs), creates the database, loads it with
 /// `psql` (meta-commands locked) or `pg_restore`, checks that it is Odoo of
 /// the project's series, neutralizes it unless `neutralize=false`, moves the
-/// filestore to `data/filestore/<name>`, and loads it once in Odoo. A
+/// filestore to `data/filestore/<name>`, loads it once in Odoo, and then
+/// runs OdHive's client-safe steps of the `safety` level in one
+/// transaction (the job result reports each step's row count, and the
+/// development password once for `dev-logins` and up). A
 /// failed or cancelled restore removes the database again. A dump is SQL run
 /// as the project's role: restore only dumps you trust.
 #[utoipa::path(operation_id = "restore_project_database", post, path = "/projects/{name}/databases/restore", tag = "databases",
@@ -345,6 +379,8 @@ pub(super) async fn restore(
 ) -> ApiResult<(StatusCode, Json<Job>)> {
     let limits = limits.map(|Extension(l)| l).unwrap_or_default();
     db::validate_new_db_name(&q.name)?;
+    let neutralize = q.neutralize.unwrap_or(true);
+    let safety = check_safety(neutralize, q.safety)?;
     let (cfg, project) = svc.project(&name)?;
     svc.ensure_not_setting_up(&name)?;
     let (community, _) = project.config.resolve_sources(&cfg)?;
@@ -415,8 +451,10 @@ pub(super) async fn restore(
     };
     let req = RestoreRequest {
         name: q.name.clone(),
-        neutralize: q.neutralize.unwrap_or(true),
+        neutralize,
         copy: q.copy.unwrap_or(true),
+        safety,
+        http_port: instance_port(config, &q.name),
     };
     let kind = JobKind::RestoreDatabase {
         project: name,
@@ -590,6 +628,11 @@ pub struct DuplicateDatabase {
     /// …). Default `false`.
     #[serde(default)]
     pub neutralize: bool,
+    /// How far OdHive makes a neutralized copy safe (see the restore
+    /// endpoint): `neutralize` (default), `dev-logins` or `anonymize`.
+    /// Refused without `neutralize`.
+    #[serde(default)]
+    pub safety: Option<SafetyLevel>,
     /// Stop the project's instances running on the source first (and start
     /// those run by OdHive again afterwards). Without it, running instances
     /// refuse the copy with `database_in_use`.
@@ -625,13 +668,17 @@ pub(super) async fn duplicate(
     Params((name, database)): Params<(String, String)>,
     Body(req): Body<DuplicateDatabase>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    let dup = DuplicateRequest {
+    let safety = check_safety(req.neutralize, req.safety)?;
+    let mut dup = DuplicateRequest {
         source: database,
         name: req.name,
         neutralize: req.neutralize,
+        safety,
+        http_port: None,
     };
     dup.check()?;
     let (cfg, project) = svc.project(&name)?;
+    dup.http_port = instance_port(&project.config, &dup.name);
     svc.ensure_not_setting_up(&name)?;
     svc.ensure_database_idle(&name, &dup.source)?;
     svc.ensure_database_idle(&name, &dup.name)?;

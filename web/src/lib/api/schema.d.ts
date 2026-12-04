@@ -480,7 +480,10 @@ export interface paths {
          *     folder, no links, no zip bombs), creates the database, loads it with
          *     `psql` (meta-commands locked) or `pg_restore`, checks that it is Odoo of
          *     the project's series, neutralizes it unless `neutralize=false`, moves the
-         *     filestore to `data/filestore/<name>`, and loads it once in Odoo. A
+         *     filestore to `data/filestore/<name>`, loads it once in Odoo, and then
+         *     runs OdHive's client-safe steps of the `safety` level in one
+         *     transaction (the job result reports each step's row count, and the
+         *     development password once for `dev-logins` and up). A
          *     failed or cancelled restore removes the database again. A dump is SQL run
          *     as the project's role: restore only dumps you trust.
          */
@@ -2070,6 +2073,7 @@ export interface components {
              *     …). Default `false`.
              */
             neutralize?: boolean;
+            safety?: components["schemas"]["SafetyLevel"] | null;
             /**
              * @description Stop the project's instances running on the source first (and start
              *     those run by OdHive again afterwards). Without it, running instances
@@ -2093,15 +2097,21 @@ export interface components {
          * @description A step of [`duplicate`].
          * @enum {string}
          */
-        DuplicateStep: "stop_instances" | "copy" | "check" | "cleanup" | "restart_instances";
+        DuplicateStep: "stop_instances" | "copy" | "check" | "safety" | "cleanup" | "restart_instances";
         /** @description What [`duplicate`] made. */
         DuplicatedDatabase: {
+            /**
+             * @description The password every active user of the copy now has (dev logins and
+             *     up). Shown once; OdHive keeps no copy.
+             */
+            dev_password?: string | null;
             /** @description Whether the source had a filestore, now copied. */
             filestore_copied: boolean;
             /** @description Name of the copy. */
             name: string;
             /** @description Whether the copy was neutralized. */
             neutralized: boolean;
+            safety?: components["schemas"]["SafetyReport"] | null;
             /** @description The database it was copied from. */
             source: string;
         };
@@ -3808,9 +3818,14 @@ export interface components {
          * @description A step of [`restore`].
          * @enum {string}
          */
-        RestoreStep: "inspect" | "create" | "load" | "check" | "neutralize" | "filestore" | "finalize" | "cleanup";
+        RestoreStep: "inspect" | "create" | "load" | "check" | "neutralize" | "filestore" | "finalize" | "safety" | "cleanup";
         /** @description What [`restore`] made. */
         RestoredDatabase: {
+            /**
+             * @description The password every active user now has (dev logins and up). Shown
+             *     once; OdHive keeps no copy.
+             */
+            dev_password?: string | null;
             /**
              * Format: int64
              * @description Filestore files restored.
@@ -3826,6 +3841,7 @@ export interface components {
             new_uuid: boolean;
             /** @description `base` module version, e.g. `19.0.1.3`. */
             odoo_version?: string | null;
+            safety?: components["schemas"]["SafetyReport"] | null;
             /** @description Name of the database the backup was made from (zip manifest). */
             source_name?: string | null;
         };
@@ -3850,6 +3866,39 @@ export interface components {
         RevealedSecret: {
             key: string;
             value: string;
+        };
+        /**
+         * @description How far a database is made safe, lowest first. Each level includes the
+         *     ones before it.
+         * @enum {string}
+         */
+        SafetyLevel: "neutralize" | "dev-logins" | "anonymize";
+        /** @description What [`apply`] changed. */
+        SafetyReport: {
+            /** @description The level applied. */
+            level: components["schemas"]["SafetyLevel"];
+            /** @description Each step of the level, in order. */
+            steps: components["schemas"]["SafetyStepReport"][];
+        };
+        /**
+         * @description One of OdHive's steps.
+         * @enum {string}
+         */
+        SafetyStep: "subscription_code" | "database_uuid" | "mail_servers" | "fetchmail" | "webhook_automations" | "base_url" | "passwords" | "two_factor" | "two_factor_policy" | "trusted_devices" | "api_keys" | "partner_emails" | "partner_normalized_emails" | "partner_phones" | "partner_sanitized_phones" | "partner_mobiles" | "partner_streets" | "bank_accounts";
+        /** @description One line of the report. */
+        SafetyStepReport: {
+            /**
+             * Format: int64
+             * @description Rows it changed (0 when skipped).
+             */
+            rows: number;
+            /**
+             * @description Why it did not run, e.g. the module that adds its table is not
+             *     installed.
+             */
+            skipped?: string | null;
+            /** @description The step. */
+            step: components["schemas"]["SafetyStep"];
         };
         /** @description The `odoo.conf` options of an Odoo source. */
         SchemaInfo: {
@@ -5413,6 +5462,15 @@ export interface operations {
                  *     keeps the UUID, for a database that was moved.
                  */
                 copy?: boolean;
+                /**
+                 * @description How far OdHive makes the neutralized database safe after Odoo's
+                 *     neutralization: `neutralize` (default; subscription link, UUID,
+                 *     mail and webhook switches, `web.base.url`), `dev-logins` (also one
+                 *     development password for every active user, two-factor off, API keys
+                 *     removed) or `anonymize` (also partner emails, phones, streets and
+                 *     bank account numbers). Refused with `neutralize=false`.
+                 */
+                safety?: components["schemas"]["SafetyLevel"];
             };
             header?: never;
             path: {
