@@ -94,6 +94,9 @@ pub enum LaunchError {
     /// PID files could not be read.
     #[error(transparent)]
     PidFile(#[from] PidFileError),
+    /// The project's OdHive PostgreSQL container could not be used.
+    #[error(transparent)]
+    Postgres(#[from] crate::pgsource::PgSourceError),
     /// A project folder could not be created.
     #[error("{path}: {source}")]
     Io {
@@ -295,11 +298,23 @@ pub async fn prepare(
     )
     .await?;
 
+    // An OdHive PostgreSQL container is started and must accept logins
+    // before Odoo starts; its connection goes into odoo.conf only.
+    let pg = crate::pgsource::ensure_ready(
+        &cfg.containers,
+        &paths.data_dir,
+        &project.config,
+        crate::pgsource::READY_TIMEOUT,
+    )
+    .await?;
     let StartConf {
         ctx,
-        config,
+        mut config,
         skipped_addons,
     } = start_conf(&project.config, dir, community, enterprise, mail_port);
+    if let Some(pg) = &pg {
+        pg.apply(&mut config.odoo_options);
+    }
     // Smart Reload watches the custom folders Odoo loads modules from.
     let watched: Vec<PathBuf> = project
         .config

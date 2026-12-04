@@ -10,6 +10,7 @@
 //! OdHive only acts on containers carrying its labels ([`LABEL_MANAGED`]);
 //! [`ensure_ours`] is checked before any change to a container.
 
+pub mod exec;
 pub mod http;
 pub mod postgres;
 pub mod socket;

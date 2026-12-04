@@ -585,3 +585,83 @@ async fn remove_never_deletes_a_foreign_volume() {
     ));
     assert_eq!(server.await.expect("server").len(), 3);
 }
+
+fn container(port: Option<u16>, loopback_only: bool) -> PgContainer {
+    PgContainer {
+        name: "shop".into(),
+        id: "c0ffee".into(),
+        major: Some(17),
+        state: "running".into(),
+        port,
+        loopback_only,
+        volume: volume_name("shop"),
+    }
+}
+
+#[test]
+fn connection_uses_loopback_the_port_and_the_stored_password() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let missing = connection_for(&container(Some(15432), true), dir.path()).expect_err("no pw");
+    assert!(missing.to_string().contains("password"), "{missing}");
+
+    let pw = load_or_create_password(dir.path(), "shop").expect("pw");
+    let conn = connection_for(&container(Some(15432), true), dir.path()).expect("conn");
+    assert_eq!(conn.port, 15432);
+    assert_eq!(conn.user, PG_USER);
+    assert_eq!(conn.password, pw);
+    assert!(!format!("{conn:?}").contains(pw.expose()));
+
+    let mut opts = crate::conf::OdooOptions::default();
+    opts.0.insert("db_host".into(), "elsewhere".into());
+    opts.0.insert("log_level".into(), "info".into());
+    conn.apply(&mut opts);
+    assert_eq!(opts.get("db_host"), Some(HOST));
+    assert_eq!(opts.get("db_port"), Some("15432"));
+    assert_eq!(opts.get("db_user"), Some("odoo"));
+    assert_eq!(opts.get("db_password"), Some(pw.expose()));
+    assert_eq!(opts.get("log_level"), Some("info"));
+
+    for (port, lo) in [(None, true), (Some(15432), false)] {
+        let e = connection_for(&container(port, lo), dir.path()).expect_err("refused");
+        assert!(matches!(e, ContainerError::Invalid(_)), "{e:?}");
+    }
+}
+
+#[test]
+fn tools_run_as_postgres_over_the_container_socket() {
+    let spec = tool_spec(PgTool::PgDump, &["--format=custom".into(), "shop".into()]);
+    assert_eq!(spec.argv, ["pg_dump", "--format=custom", "shop"]);
+    assert_eq!(spec.user.as_deref(), Some("postgres"));
+    assert!(spec.env.contains(&"PGUSER=odoo".to_owned()));
+    assert!(!spec.env.iter().any(|e| e.starts_with("PGPASSWORD")));
+    assert_eq!(PgTool::Psql.program(), "psql");
+    assert_eq!(PgTool::PgRestore.program(), "pg_restore");
+    assert_eq!(PgTool::Createdb.program(), "createdb");
+}
+
+#[tokio::test]
+async fn tools_are_refused_on_a_replaced_container() {
+    let (_dir, engine, server) = engine_with(vec![step(
+        "GET /v1.41/containers/odhive-pg-shop/json",
+        "200 OK",
+        &inspect_json("shop", "running", "127.0.0.1", 15432),
+    )]);
+    let data = tempfile::tempdir().expect("tmp");
+    load_or_create_password(data.path(), "shop").expect("pw");
+    let mut conn = connection_for(&container(Some(15432), true), data.path()).expect("conn");
+    conn.id = "deadbeef".into();
+    let mut out = Vec::new();
+    let err = run_tool(
+        &engine,
+        &conn,
+        PgTool::Psql,
+        &[],
+        None::<std::io::Cursor<Vec<u8>>>,
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect_err("replaced");
+    assert!(err.to_string().contains("replaced"), "{err}");
+    assert_eq!(server.await.expect("server").len(), 1);
+}

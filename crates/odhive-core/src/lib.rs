@@ -26,6 +26,7 @@ pub mod modules;
 pub mod names;
 pub mod paths;
 pub mod pglog;
+pub mod pgsource;
 pub mod pidfile;
 pub mod platform;
 pub mod ports;

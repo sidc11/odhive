@@ -785,5 +785,171 @@ pub async fn remove(
     forget_password(data_dir, name)
 }
 
+/// Host Odoo and OdHive connect to: the container's port is published there
+/// only.
+pub const HOST: &str = "127.0.0.1";
+
+/// How to reach OdHive PostgreSQL `name` from this machine. The password is
+/// masked in `Debug`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PgConnection {
+    /// OdHive name.
+    pub name: String,
+    /// Engine id (for [`run_tool`]).
+    pub id: String,
+    /// PostgreSQL major version.
+    pub major: Option<u16>,
+    /// Host port on [`HOST`].
+    pub port: u16,
+    /// Role ([`PG_USER`]).
+    pub user: String,
+    /// Its password.
+    pub password: Password,
+}
+
+impl PgConnection {
+    /// `db_host`, `db_port`, `db_user` and `db_password` as Odoo options
+    /// (they replace whatever `options` had).
+    pub fn apply(&self, options: &mut crate::conf::OdooOptions) {
+        for (k, v) in [
+            ("db_host", HOST.to_owned()),
+            ("db_port", self.port.to_string()),
+            ("db_user", self.user.clone()),
+            ("db_password", self.password.expose().to_owned()),
+        ] {
+            options.0.insert(k.to_owned(), v);
+        }
+    }
+}
+
+/// The connection for container `c` with its stored password. Refuses a
+/// container that publishes no port or a port beyond `127.0.0.1`.
+///
+/// # Errors
+/// [`ContainerError::Invalid`] or a password file error.
+pub fn connection_for(c: &PgContainer, data_dir: &Path) -> Result<PgConnection, ContainerError> {
+    if !c.loopback_only {
+        return Err(ContainerError::Invalid(format!(
+            "{} publishes a port beyond 127.0.0.1; remove it and create it again",
+            container_name(&c.name)
+        )));
+    }
+    let Some(port) = c.port else {
+        return Err(ContainerError::Invalid(format!(
+            "{} publishes no port; remove it and create it again",
+            container_name(&c.name)
+        )));
+    };
+    let Some(password) = read_password(data_dir, &c.name)? else {
+        return Err(ContainerError::Invalid(format!(
+            "the password of OdHive PostgreSQL {} is missing ({}); remove the container and create it again",
+            c.name,
+            password_path(data_dir, &c.name).display()
+        )));
+    };
+    Ok(PgConnection {
+        name: c.name.clone(),
+        id: c.id.clone(),
+        major: c.major,
+        port,
+        user: PG_USER.to_owned(),
+        password,
+    })
+}
+
+/// [`get`], then [`connection_for`].
+///
+/// # Errors
+/// See both.
+pub async fn connection(
+    engine: &Engine,
+    data_dir: &Path,
+    name: &str,
+) -> Result<PgConnection, ContainerError> {
+    let c = get(engine, name).await?;
+    connection_for(&c, data_dir)
+}
+
+/// PostgreSQL client programs OdHive may run inside its containers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgTool {
+    /// `pg_dump`
+    PgDump,
+    /// `pg_restore`
+    PgRestore,
+    /// `psql`
+    Psql,
+    /// `createdb`
+    Createdb,
+}
+
+impl PgTool {
+    /// Program name.
+    #[must_use]
+    pub fn program(self) -> &'static str {
+        match self {
+            Self::PgDump => "pg_dump",
+            Self::PgRestore => "pg_restore",
+            Self::Psql => "psql",
+            Self::Createdb => "createdb",
+        }
+    }
+}
+
+/// The exec for `tool args…` inside an OdHive PostgreSQL container: run as
+/// the image's `postgres` user, connecting over the container's own Unix
+/// socket as [`PG_USER`] (the image trusts local socket logins, so the
+/// password never goes on a command line).
+#[must_use]
+pub fn tool_spec(tool: PgTool, args: &[String]) -> super::exec::ExecSpec {
+    let mut argv = vec![tool.program().to_owned()];
+    argv.extend(args.iter().cloned());
+    super::exec::ExecSpec {
+        argv,
+        env: vec![
+            format!("PGUSER={PG_USER}"),
+            "PGHOST=/var/run/postgresql".to_owned(),
+        ],
+        user: Some("postgres".to_owned()),
+    }
+}
+
+/// Runs `tool args…` in OdHive PostgreSQL `conn` (see [`tool_spec`]), with
+/// `stdin` fed to it and its output written to `stdout`.
+///
+/// # Errors
+/// Engine errors, a container that is no longer OdHive's, or a timeout.
+pub async fn run_tool<R, W>(
+    engine: &Engine,
+    conn: &PgConnection,
+    tool: PgTool,
+    args: &[String],
+    stdin: Option<R>,
+    stdout: &mut W,
+    timeout: Duration,
+) -> Result<super::exec::ExecOutput, ContainerError>
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+    W: tokio::io::AsyncWrite + Unpin,
+{
+    // Read again: the id must still be OdHive's container of that name.
+    let c = get(engine, &conn.name).await?;
+    if c.id != conn.id {
+        return Err(ContainerError::Invalid(format!(
+            "OdHive PostgreSQL {} was replaced; try again",
+            conn.name
+        )));
+    }
+    super::exec::run(
+        engine,
+        &c.id,
+        &tool_spec(tool, args),
+        stdin,
+        stdout,
+        timeout,
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests;
