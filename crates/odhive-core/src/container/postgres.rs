@@ -555,8 +555,9 @@ pub async fn ensure_image(engine: &Engine, image: &PgImage) -> Result<(), Contai
 }
 
 /// Creates the data volume of `name`, or reuses it when it is OdHive's and
-/// holds the same major version (data kept by an earlier remove).
-async fn ensure_volume(engine: &Engine, name: &str, major: u16) -> Result<(), ContainerError> {
+/// holds the same major version (data kept by an earlier remove); `true`
+/// when it was created now.
+async fn ensure_volume(engine: &Engine, name: &str, major: u16) -> Result<bool, ContainerError> {
     let vname = volume_name(name);
     match engine
         .call(Method::Get, &format!("/volumes/{vname}"), None)
@@ -574,14 +575,14 @@ async fn ensure_volume(engine: &Engine, name: &str, major: u16) -> Result<(), Co
                     kept.map_or_else(|| "unknown".to_owned(), |m| m.to_string())
                 )));
             }
-            Ok(())
+            Ok(false)
         }
         Err(ContainerError::Api { status: 404, .. }) => {
             let body = json!({ "Name": vname, "Labels": labels(name, major) });
             engine
                 .call(Method::Post, "/volumes/create", Some(&body))
                 .await
-                .map(drop)
+                .map(|_| true)
         }
         Err(e) => Err(e),
     }
@@ -726,27 +727,67 @@ async fn create_with(
             spec.name
         )));
     }
+    let cname = container_name(&spec.name);
+    // Not in OdHive's list but the engine knows the name: someone else's.
+    // Refused before anything (image, volume, password) is made.
+    match engine
+        .call(Method::Get, &format!("/containers/{cname}/json"), None)
+        .await
+    {
+        Ok(_) => return Err(foreign_name(&cname)),
+        Err(ContainerError::Api { status: 404, .. }) => {}
+        Err(e) => return Err(e),
+    }
     let taken: Vec<u16> = existing.iter().filter_map(|c| c.port).collect();
     let port = pick_port(spec.port, &taken, is_free)?;
     ensure_image(engine, image).await?;
-    ensure_volume(engine, &spec.name, image.major).await?;
+    let made_volume = ensure_volume(engine, &spec.name, image.major).await?;
     let password = load_or_create_password(data_dir, &spec.name)?;
-    let cname = container_name(&spec.name);
     let body = create_body(&spec.name, image, &password, port);
-    engine
+    let created = engine
         .call(
             Method::Post,
             &format!("/containers/create?name={cname}"),
             Some(&body),
         )
-        .await
-        .map_err(|e| match e {
-            ContainerError::Api { status: 409, .. } => ContainerError::Invalid(format!(
-                "a container named {cname} already exists and is not managed by OdHive"
-            )),
-            other => other,
-        })?;
+        .await;
+    if let Err(e) = created {
+        if made_volume {
+            // Best effort: the error below is the one worth reporting.
+            let _ = engine
+                .call(
+                    Method::Delete,
+                    &format!("/volumes/{}", volume_name(&spec.name)),
+                    None,
+                )
+                .await;
+        }
+        return Err(if is_name_conflict(&e) {
+            foreign_name(&cname)
+        } else {
+            e
+        });
+    }
     get(engine, &spec.name).await
+}
+
+fn foreign_name(cname: &str) -> ContainerError {
+    ContainerError::Invalid(format!(
+        "a container named {cname} already exists and is not managed by OdHive"
+    ))
+}
+
+/// Docker answers a taken container name with `409`; Podman's compatible
+/// API with `500` and "already in use".
+fn is_name_conflict(e: &ContainerError) -> bool {
+    match e {
+        ContainerError::Api { status: 409, .. } => true,
+        ContainerError::Api {
+            status: 500,
+            message,
+        } => message.contains("already in use"),
+        _ => false,
+    }
 }
 
 /// Starts OdHive PostgreSQL `name` (already running is fine). Refuses a

@@ -308,6 +308,11 @@ async fn create_pulls_makes_the_volume_and_the_container() {
     let script = vec![
         step(LIST_PREFIX, "200 OK", "[]"),
         step(
+            "GET /v1.41/containers/odhive-pg-shop/json ",
+            "404 Not Found",
+            r#"{"message":"no such container"}"#,
+        ),
+        step(
             &format!("GET /v1.41/images/{}/json ", image.reference()),
             "404 Not Found",
             r#"{"message":"no such image"}"#,
@@ -350,10 +355,10 @@ async fn create_pulls_makes_the_volume_and_the_container() {
     assert_eq!(c.name, "shop");
     assert_eq!(c.state, "created");
     let seen = server.await.expect("server");
-    assert_eq!(seen.len(), 7, "{seen:?}");
-    let vol: Value = serde_json::from_str(&seen[4].body).expect("volume body");
+    assert_eq!(seen.len(), 8, "{seen:?}");
+    let vol: Value = serde_json::from_str(&seen[5].body).expect("volume body");
     assert_eq!(vol["Labels"]["io.odhive.managed"], "true");
-    let body: Value = serde_json::from_str(&seen[5].body).expect("create body");
+    let body: Value = serde_json::from_str(&seen[6].body).expect("create body");
     assert_eq!(
         body["HostConfig"]["PortBindings"]["5432/tcp"][0]["HostIp"],
         "127.0.0.1"
@@ -361,7 +366,7 @@ async fn create_pulls_makes_the_volume_and_the_container() {
     let pw = read_password(dir.path(), "shop")
         .expect("read")
         .expect("stored");
-    assert!(seen[5].body.contains(pw.expose()));
+    assert!(seen[6].body.contains(pw.expose()));
 }
 
 #[tokio::test]
@@ -402,6 +407,11 @@ async fn create_reuses_kept_data_of_the_same_version_only() {
     let kept16 = json!({ "Name": "odhive-pg-shop-data", "Labels": labels("shop", 16) }).to_string();
     let script = vec![
         step(LIST_PREFIX, "200 OK", "[]"),
+        step(
+            "GET /v1.41/containers/odhive-pg-shop/json ",
+            "404 Not Found",
+            r#"{"message":"no such container"}"#,
+        ),
         present,
         step("GET /v1.41/volumes/odhive-pg-shop-data ", "200 OK", &kept16),
     ];
@@ -420,6 +430,11 @@ async fn create_reuses_kept_data_of_the_same_version_only() {
     let foreign = json!({ "Name": "odhive-pg-shop-data", "Labels": {} }).to_string();
     let script = vec![
         step(LIST_PREFIX, "200 OK", "[]"),
+        step(
+            "GET /v1.41/containers/odhive-pg-shop/json ",
+            "404 Not Found",
+            r#"{"message":"no such container"}"#,
+        ),
         (
             format!("GET /v1.41/images/{}/json ", image.reference()),
             reply("200 OK", "{}"),
@@ -453,6 +468,101 @@ async fn create_refuses_a_name_already_taken() {
         .expect_err("taken");
     assert!(err.to_string().contains("already exists"), "{err}");
     server.await.expect("server");
+}
+
+#[tokio::test]
+async fn create_refuses_a_foreign_container_of_that_name_before_making_anything() {
+    let foreign =
+        json!({ "Id": "f00", "Name": "/odhive-pg-shop", "Config": { "Labels": {} } }).to_string();
+    let script = vec![
+        step(LIST_PREFIX, "200 OK", "[]"),
+        step(
+            "GET /v1.41/containers/odhive-pg-shop/json ",
+            "200 OK",
+            &foreign,
+        ),
+    ];
+    let (dir, engine, server) = engine_with(script);
+    let spec = CreateSpec {
+        name: "shop".into(),
+        major: 17,
+        port: None,
+    };
+    let err = create_with(&engine, dir.path(), &spec, |_| true)
+        .await
+        .expect_err("foreign");
+    assert!(err.to_string().contains("not managed by OdHive"), "{err}");
+    assert_eq!(server.await.expect("server").len(), 2);
+    assert!(read_password(dir.path(), "shop").expect("read").is_none());
+}
+
+#[tokio::test]
+async fn create_removes_a_new_volume_when_podman_reports_the_name_in_use() {
+    let image = image(17).expect("17");
+    let script = vec![
+        step(LIST_PREFIX, "200 OK", "[]"),
+        step(
+            "GET /v1.41/containers/odhive-pg-shop/json ",
+            "404 Not Found",
+            r#"{"message":"no such container"}"#,
+        ),
+        (
+            format!("GET /v1.41/images/{}/json ", image.reference()),
+            reply("200 OK", "{}"),
+        ),
+        step(
+            "GET /v1.41/volumes/odhive-pg-shop-data ",
+            "404 Not Found",
+            r#"{"message":"no such volume"}"#,
+        ),
+        step(
+            "POST /v1.41/volumes/create ",
+            "201 Created",
+            r#"{"Name":"odhive-pg-shop-data"}"#,
+        ),
+        step(
+            "POST /v1.41/containers/create?name=odhive-pg-shop ",
+            "500 Internal Server Error",
+            r#"{"message":"container create: the container name \"odhive-pg-shop\" is already in use by 94aa"}"#,
+        ),
+        step(
+            "DELETE /v1.41/volumes/odhive-pg-shop-data ",
+            "204 No Content",
+            "",
+        ),
+    ];
+    let (dir, engine, server) = engine_with(script);
+    let spec = CreateSpec {
+        name: "shop".into(),
+        major: 17,
+        port: None,
+    };
+    let err = create_with(&engine, dir.path(), &spec, |_| true)
+        .await
+        .expect_err("in use");
+    assert!(
+        matches!(&err, ContainerError::Invalid(m) if m.contains("not managed by OdHive")),
+        "{err}"
+    );
+    let seen = server.await.expect("server");
+    assert_eq!(seen.len(), 7, "{seen:?}");
+    assert!(
+        seen[6]
+            .line
+            .starts_with("DELETE /v1.41/volumes/odhive-pg-shop-data ")
+    );
+}
+
+#[test]
+fn name_conflicts_of_docker_and_podman_are_recognised() {
+    let api = |status, message: &str| ContainerError::Api {
+        status,
+        message: message.to_owned(),
+    };
+    assert!(is_name_conflict(&api(409, "Conflict")));
+    assert!(is_name_conflict(&api(500, "name is already in use by abc")));
+    assert!(!is_name_conflict(&api(500, "no space left on device")));
+    assert!(!is_name_conflict(&ContainerError::Invalid("x".into())));
 }
 
 #[tokio::test]

@@ -104,6 +104,60 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: cargo package -p odhive-server --locked --allow-dirty --list | grep -q '^web-dist/index.html$'
 
+  # PostgreSQL containers (M16) against a real engine: create, start, wait,
+  # exec, logs, stop, remove, the loopback-only port and the label checks
+  # (crates/odhive-core/tests/container_engine.rs; skipped elsewhere). Docker
+  # through its system socket (the runner user is in the docker group);
+  # Podman rootless, its API served on a socket in the runner's temp folder.
+  engine:
+    name: Engine (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
+        with:
+          tool: cargo-nextest
+      - name: Rootless Podman API socket
+        if: matrix.engine == 'podman'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns
+          podman info --format '{{.Version.Version}} rootless={{.Host.Security.Rootless}}'
+          sock="$RUNNER_TEMP/podman.sock"
+          nohup podman system service --time=0 "unix://$sock" > "$RUNNER_TEMP/podman-service.log" 2>&1 &
+          for _ in $(seq 1 30); do [ -S "$sock" ] && break; sleep 1; done
+          test -S "$sock"
+          echo "ODHIVE_TEST_ENGINE_SOCKET=$sock" >> "$GITHUB_ENV"
+      - name: Docker
+        if: matrix.engine == 'docker'
+        run: docker version --format '{{.Server.Version}}'
+      - name: Container integration tests
+        run: cargo nextest run -p odhive-core --test container_engine --locked --no-fail-fast
+        env:
+          ODHIVE_TEST_ENGINE: ${{ matrix.engine }}
+      - name: Nothing of OdHive's left behind
+        if: always()
+        run: |
+          left=$(${{ matrix.engine }} ps -a --filter label=io.odhive.managed=true --format '{{.Names}}')
+          vols=$(${{ matrix.engine }} volume ls --filter label=io.odhive.managed=true --format '{{.Name}}')
+          if [ -n "$left$vols" ]; then
+            echo "::error::left behind: $left $vols"; exit 1
+          fi
+      - name: Podman service log
+        if: failure() && matrix.engine == 'podman'
+        run: cat "$RUNNER_TEMP/podman-service.log"
+
   desktop:
     name: Desktop app (${{ matrix.os }})
     strategy:
