@@ -235,3 +235,147 @@ fn exec_ids_must_be_hex() {
         None
     );
 }
+
+/// Without stdin the client must not half-close the upgraded connection
+/// while the program runs: rootless Podman (4.9) forwards that EOF to conmon
+/// as "stdin closed" and, when the program has already ended, resets the
+/// connection before the output arrives.
+#[tokio::test]
+async fn without_stdin_the_connection_stays_open_until_the_output_ends() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let server = tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.expect("accept");
+        let (_, create) = read_request(&mut s).await;
+        s.write_all(&json_reply("201 Created", r#"{"Id":"abc123"}"#))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+
+        let (mut s, _) = listener.accept().await.expect("accept");
+        read_request(&mut s).await;
+        s.write_all(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+            .await
+            .expect("write");
+        // Nothing (no EOF either) may come from the client while it runs.
+        let mut byte = [0u8; 1];
+        let early = tokio::time::timeout(Duration::from_millis(300), s.read(&mut byte)).await;
+        let half_closed = matches!(early, Ok(Ok(0)));
+        s.write_all(&frame(1, b"dump")).await.expect("write");
+        s.shutdown().await.ok();
+
+        let (mut s, _) = listener.accept().await.expect("accept");
+        read_request(&mut s).await;
+        s.write_all(&json_reply("200 OK", r#"{"ExitCode":0,"Running":false}"#))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+        (create, half_closed)
+    });
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        None::<&'static [u8]>,
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("run");
+    assert!(r.success());
+    assert_eq!(out, b"dump");
+    let (create, half_closed) = server.await.expect("server");
+    let v: serde_json::Value = serde_json::from_str(&create).expect("json");
+    assert_eq!(v["AttachStdin"], false);
+    assert!(!half_closed, "stdin closed although none was attached");
+}
+
+/// A fake start that reads only the first bytes of stdin, sends `frames`
+/// and closes with the rest of our input unread (a reset on our side, as
+/// rootless Podman does when the program exits early), then answers the
+/// inspect with exit code 0.
+async fn early_exit(listener: UnixListener, frames: Vec<u8>) {
+    let (mut s, _) = listener.accept().await.expect("accept");
+    read_request(&mut s).await;
+    s.write_all(&json_reply("201 Created", r#"{"Id":"abc123"}"#))
+        .await
+        .expect("write");
+    s.shutdown().await.ok();
+
+    let (mut s, _) = listener.accept().await.expect("accept");
+    read_request(&mut s).await;
+    s.write_all(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+        .await
+        .expect("write");
+    let mut first = [0u8; 16];
+    s.read_exact(&mut first).await.expect("stdin");
+    s.write_all(&frames).await.expect("write");
+    // Let our input pile up unread, then close: the client sees a reset.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    drop(s);
+
+    if let Ok(Ok((mut s, _))) =
+        tokio::time::timeout(Duration::from_secs(2), listener.accept()).await
+    {
+        read_request(&mut s).await;
+        s.write_all(&json_reply("200 OK", r#"{"ExitCode":0,"Running":false}"#))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+    }
+}
+
+#[tokio::test]
+async fn a_program_that_exits_before_reading_all_its_stdin_still_succeeds() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let mut frames = frame(1, b"toc line 1\n");
+    frames.extend(frame(1, b"toc line 2\n"));
+    let server = tokio::spawn(early_exit(listener, frames));
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    // Far more than the socket buffers hold: most of it is never read.
+    let input = std::io::Cursor::new(vec![b'x'; 8 << 20]);
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        Some(input),
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("an early exit is not a transport error");
+    assert!(r.success());
+    assert_eq!(out, b"toc line 1\ntoc line 2\n");
+    server.await.expect("server");
+}
+
+#[tokio::test]
+async fn a_reset_inside_a_frame_is_still_an_error() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let mut frames = frame(1, b"complete\n");
+    // A frame announcing 100 bytes, cut after 3.
+    frames.extend_from_slice(&[1, 0, 0, 0, 0, 0, 0, 100, b'a', b'b', b'c']);
+    let server = tokio::spawn(early_exit(listener, frames));
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    let input = std::io::Cursor::new(vec![b'x'; 8 << 20]);
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        Some(input),
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await;
+    assert!(r.is_err(), "a cut frame must fail: {r:?}");
+    server.await.expect("server");
+}
