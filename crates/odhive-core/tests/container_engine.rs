@@ -19,7 +19,7 @@ use odhive_core::container::postgres::{self, CreateSpec, PgTool};
 use odhive_core::container::{
     ContainerError, ContainerSettings, Engine, EngineChoice, EngineKind, LABEL_MANAGED,
 };
-use odhive_core::db::exists;
+use odhive_core::db::{ContainerTools, ToolInput, ToolOutput, exists};
 use odhive_core::pgsource;
 use odhive_core::project::ProjectConfig;
 use serde_json::json;
@@ -519,4 +519,108 @@ async fn refuses_to_start_a_container_published_beyond_loopback() {
             .is_err()
     );
     force_remove(&engine, &cname).await;
+}
+
+/// A dump of a real-sized database (tens of MB) streamed through exec into a
+/// file, as a dump-format backup does, and back in on stdin as a restore does.
+#[tokio::test]
+async fn large_dump_streams_through_exec_into_a_file_and_back() {
+    let Some((engine, settings)) = engine().await else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("tempdir");
+    let data = dir.path();
+    let name = "ci-big";
+    clean(&engine, data, name).await;
+    let spec = CreateSpec {
+        name: name.to_owned(),
+        major: postgres::DEFAULT_MAJOR,
+        port: Some(25_437),
+    };
+    postgres::create(&engine, data, &spec)
+        .await
+        .expect("create");
+    let conn = pgsource::ensure_ready(&settings, data, &project(name), pgsource::READY_TIMEOUT)
+        .await
+        .expect("ready")
+        .expect("a container connection");
+
+    psql(&engine, &conn, "CREATE DATABASE big").await;
+    let mut out = Vec::new();
+    let done = postgres::run_tool(
+        &engine,
+        &conn,
+        PgTool::Psql,
+        &[
+            "--dbname=big".to_owned(),
+            "-v".to_owned(),
+            "ON_ERROR_STOP=1".to_owned(),
+            "-c".to_owned(),
+            "CREATE TABLE t AS SELECT g, md5(g::text) || md5((g * 7)::text) AS v \
+             FROM generate_series(1, 600000) g"
+                .to_owned(),
+        ],
+        None::<&'static [u8]>,
+        &mut out,
+        Duration::from_secs(120),
+    )
+    .await
+    .expect("fill");
+    assert!(done.success(), "fill: {}", done.stderr);
+
+    let tools = ContainerTools::new(engine.clone(), conn.clone()).await;
+    assert!(tools.psql_version.is_some(), "psql --version through exec");
+    let file = data.join("big.dump");
+    let done = tools
+        .run(
+            PgTool::PgDump,
+            &[
+                "--format=custom".to_owned(),
+                "--compress=0".to_owned(),
+                "--dbname=big".to_owned(),
+            ],
+            ToolInput::None,
+            ToolOutput::File(&file),
+            &mut |_| {},
+        )
+        .await
+        .expect("pg_dump into a file");
+    assert_eq!(done.code, Some(0), "pg_dump: {}", done.tail);
+    let size = std::fs::metadata(&file).expect("dump").len();
+    assert!(size > 30 << 20, "dump only {size} bytes");
+
+    psql(&engine, &conn, "CREATE DATABASE big_copy").await;
+    let done = tools
+        .run(
+            PgTool::PgRestore,
+            &["--no-owner".to_owned(), "--dbname=big_copy".to_owned()],
+            ToolInput::File(&file),
+            ToolOutput::Lines,
+            &mut |_| {},
+        )
+        .await
+        .expect("pg_restore from a file");
+    assert_eq!(done.code, Some(0), "pg_restore: {}", done.tail);
+    let mut out = Vec::new();
+    let done = postgres::run_tool(
+        &engine,
+        &conn,
+        PgTool::Psql,
+        &[
+            "--dbname=big_copy".to_owned(),
+            "-tAc".to_owned(),
+            "SELECT count(*) FROM t".to_owned(),
+        ],
+        None::<&'static [u8]>,
+        &mut out,
+        Duration::from_secs(60),
+    )
+    .await
+    .expect("count");
+    assert!(done.success(), "count: {}", done.stderr);
+    assert_eq!(String::from_utf8_lossy(&out).trim(), "600000");
+
+    postgres::remove(&engine, data, name, false)
+        .await
+        .expect("remove with data");
 }
