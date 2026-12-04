@@ -93,6 +93,30 @@ describe('HelpPage', () => {
     }
   })
 
+  it('explains PostgreSQL in a container: turning it on, projects, removal and the terminal', () => {
+    render(HelpPage, { topic: 'postgres-container' })
+    expect(screen.getByRole('heading', { level: 1, name: 'PostgreSQL in a container' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    expect(within(contents).getByRole('link', { name: 'Turn it on' })).toHaveAttribute('href', '#turn-on')
+    expect(within(contents).getByRole('link', { name: 'Stop and remove' })).toHaveAttribute('href', '#remove')
+    for (const label of ['Turn on', 'Create', 'Remove…', 'Keep the data', 'Where should PostgreSQL run?']) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length).toBeGreaterThan(0)
+    }
+    expect(screen.getByText('systemctl --user enable --now podman.socket', { selector: 'code' })).toBeInTheDocument()
+    for (const command of ['list', 'create pg17 --version 17', 'stop pg17', 'remove pg17']) {
+      expect(screen.getByText(`odhive pg ${command}`, { selector: 'code' })).toBeInTheDocument()
+    }
+    const turnOn = screen.getByRole('region', { name: 'Turn it on' })
+    expect(within(turnOn).getAllByRole('link', { name: 'This machine' })[0]).toHaveAttribute('href', '/environment')
+  })
+
+  it('troubleshooting explains an unreachable engine and links the container topic', () => {
+    render(HelpPage, { topic: 'troubleshooting' })
+    const entry = screen.getByRole('region', { name: "OdHive can't reach Docker or Podman" })
+    expect(within(entry).getByRole('link', { name: 'PostgreSQL in a container' })).toHaveAttribute('href', '/help/postgres-container')
+    expect(within(entry).getByText('No Docker or Podman socket found', { selector: 'strong' })).toBeInTheDocument()
+  })
+
   it('lists the known problems with a table of contents', () => {
     render(HelpPage, { topic: 'troubleshooting' })
     const contents = screen.getByRole('navigation', { name: 'On this page' })

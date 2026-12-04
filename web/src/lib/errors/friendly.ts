@@ -47,6 +47,7 @@ export type Problem =
   | 'database_busy'
   | 'source_missing'
   | 'git_missing'
+  | 'engine_unavailable'
 
 /** What the refused request was about, for fixes that need it. */
 export interface Context {
@@ -216,7 +217,8 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
         checkMachine,
       )
     case 'engine_unavailable':
-      return plain(
+      return known(
+        'engine_unavailable',
         "OdHive can't reach Docker or Podman.",
         message,
         [{ text: 'The Docker / Podman check on This machine says what is wrong and how to fix it.' }],

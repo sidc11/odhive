@@ -131,6 +131,7 @@ describe('explain', () => {
     ['database_job_running', 'database_busy'],
     ['source_missing', 'source_missing'],
     ['git_missing', 'git_missing'],
+    ['engine_unavailable', 'engine_unavailable'],
   ])('%s is known', (code, problem) => {
     expect(explain(api(code, 'x')).problem).toBe(problem)
   })
@@ -140,7 +141,10 @@ describe('explain', () => {
     expect(off.problem).toBeNull()
     expect(off.sentence).toBe('PostgreSQL in a container is turned off.')
     expect(off.fix).toMatchObject({ kind: 'link', href: '/environment' })
-    expect(explain(api('engine_unavailable', 'no socket')).sentence).toBe("OdHive can't reach Docker or Podman.")
+    const engine = explain(api('engine_unavailable', 'no socket'))
+    expect(engine.sentence).toBe("OdHive can't reach Docker or Podman.")
+    expect(engine.problem).toBe('engine_unavailable')
+    expect(helpHref('engine_unavailable')).toBe('/help/troubleshooting#engine_unavailable')
     expect(explain(api('container_in_use', 'stop shop/main first')).steps[0]?.text).toMatch(/Stop the Odoo servers/)
     expect(explain(api('not_ours', 'x')).sentence).toMatch(/not made by OdHive/)
   })

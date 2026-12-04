@@ -61,6 +61,16 @@ PostgreSQL (running, with a role for your user that may create databases),
 machine** page checks each of them and shows the command that fixes what is
 missing.
 
+PostgreSQL doesn't have to be installed: OdHive can run it for you in a
+container instead (off by default — see [PostgreSQL in a container](#postgresql-in-a-container)).
+That needs [Podman](https://podman.io/) — rootless, preferred — or Docker,
+with its API socket on this computer. For rootless Podman:
+
+```sh
+sudo apt install podman            # Fedora: sudo dnf install podman · Arch: sudo pacman -S podman
+systemctl --user enable --now podman.socket
+```
+
 ## Quick start
 
 1. Open **OdHive** from your app menu (or run `odhive` in a terminal: it opens
@@ -112,6 +122,14 @@ The **Help** page inside OdHive walks through everything below.
   and Enterprise) with its manifest, state in each database (installed, needs
   update, …), dependency tree and "used by", install or update in one click,
   and `odhive modules list | show`. Manifests are read, never run.
+- **PostgreSQL in a container** — no PostgreSQL to install: OdHive creates
+  PostgreSQL 14–18 containers in rootless Podman or Docker from pinned
+  official images, published on `127.0.0.1` only, data in their own volume,
+  password generated and kept `0600`. Choose one in the New project wizard;
+  Odoo starts it when needed, and backups, restores, restore points and the
+  PostgreSQL log work against it. Off until you turn it on, and only ever
+  touches containers it made. Also `odhive pg list | create | start | stop |
+  remove`.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -121,7 +139,7 @@ The **Help** page inside OdHive walks through everything below.
   with a fix to try; **Advanced** shows the rest.
 
 Scope: Odoo **19** and **20**, on **Linux** only (x86_64; the CLI also on
-arm64). No Docker yet.
+arm64). Odoo runs on your computer, not in a container; only PostgreSQL can.
 
 ## Command line
 
@@ -185,6 +203,37 @@ odhive mail clear shop                        # asks, or --yes
 
 Progress goes to stderr; Ctrl+C cancels a database job.
 
+### PostgreSQL in a container
+
+Turn it on under **This machine** → **PostgreSQL in a container** (or
+`enabled = true` under `[containers]` in `~/.config/odhive/config.toml`).
+Until then OdHive never touches the Docker or Podman socket. It looks for
+rootless Podman first, then Docker; `engine = "podman" | "docker"` or
+`socket = "/path/to.sock"` there pick one. Access to Docker's socket is
+root-equivalent, so rootless Podman is preferred and OdHive never asks you to
+join the `docker` group.
+
+```sh
+odhive pg create pg17 --version 17   # pinned official image, 127.0.0.1 only, not started
+odhive pg list                       # state, version, port, size, projects using it
+odhive pg start pg17                 # also: stop
+odhive pg remove pg17                # keeps the data; --delete-data asks to type the name
+```
+
+Pick the container in the New project wizard, or set it for an existing
+project in its `odhive.toml`:
+
+```toml
+[postgres]
+container = "pg17"
+```
+
+OdHive writes `db_host`, `db_port`, `db_user` and `db_password` into
+`odoo.conf` from the container, starts it with Odoo and waits until it
+accepts connections. Database tools come from this computer when its
+`psql` is at least the server's version, otherwise from the container (no
+shell, an argument list). Odoo's zip backups need `pg_dump` on this computer.
+
 ### Opening files from tracebacks
 
 `file:line` links in the log viewer open in your editor: `$VISUAL` or
@@ -219,6 +268,10 @@ to be reachable by you alone:
 - **Paths and names checked.** Every path must stay inside the folders the
   project allows; backups are unpacked with zip-slip and zip-bomb checks;
   database names are checked and never put into SQL.
+- **Containers kept apart.** PostgreSQL containers are off by default; once
+  on, OdHive talks to the engine's local unix socket only, acts only on
+  containers and volumes carrying its labels, publishes PostgreSQL on
+  `127.0.0.1` only and refuses to start a container published wider.
 - **Logs are text.** Log lines are never rendered as HTML.
 - **Secrets masked** in the UI, the API, logs and debug bundles; config
   files are `0600`.

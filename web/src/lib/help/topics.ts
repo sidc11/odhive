@@ -14,6 +14,7 @@ export const HELP_TOPIC_IDS = [
   'reload',
   'databases',
   'mail',
+  'postgres-container',
   'logs',
   'settings',
   'troubleshooting',
@@ -173,6 +174,18 @@ export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
       p('OdHive uses Git to download Odoo. Install it with your system’s package manager, then try again. [This machine](/environment) shows the command.'),
     ],
   },
+  engine_unavailable: {
+    heading: "OdHive can't reach Docker or Podman",
+    blocks: [
+      p('A project set to an OdHive PostgreSQL container needs the engine running. The **Docker / Podman** check on [This machine](/environment) says what is wrong:'),
+      list(
+        '**No Docker or Podman socket found** — Podman (or Docker) isn’t installed, or its socket isn’t started. For rootless Podman: `systemctl --user enable --now podman.socket`.',
+        '**The container engine is not running** — start it with the command the check shows, then press **Check again**.',
+        '**No permission to use** the socket — it belongs to another user or to root. Use rootless Podman rather than joining the `docker` group.',
+      ),
+      tip('The project can go back to PostgreSQL on this machine: remove `[postgres]` from its `odhive.toml`. See [PostgreSQL in a container](/help/postgres-container).'),
+    ],
+  },
   unreachable: {
     heading: "OdHive isn't answering",
     blocks: [
@@ -196,6 +209,7 @@ export const PROBLEM_ORDER: Problem[] = [
   'database_busy',
   'source_missing',
   'git_missing',
+  'engine_unavailable',
   'unreachable',
 ]
 
@@ -514,6 +528,84 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive mail show shop'),
           command('odhive mail clear shop'),
           p('`list` takes `-s` to search, `show` takes a message id from the list (the newest without one) and `--html`, `--headers` or `--raw`.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'postgres-container',
+    group: 'How to',
+    title: 'PostgreSQL in a container',
+    summary: 'Let OdHive run PostgreSQL in Docker or Podman, so you don’t need it installed here.',
+    keywords: ['docker', 'podman', 'container', 'postgres', 'postgresql', 'database server', 'rootless', 'socket', 'pg'],
+    sections: [
+      {
+        id: 'turn-on',
+        heading: 'Turn it on',
+        blocks: [
+          p('OdHive can run PostgreSQL for your projects in Docker or Podman. Odoo itself still runs on this machine. The feature is off until you turn it on: until then OdHive doesn’t touch Docker or Podman at all.'),
+          steps(
+            'Install Podman and start its socket for your user — the **Docker / Podman** check on [This machine](/environment) shows the commands.',
+            'On [This machine](/environment), under **PostgreSQL in a container**, press **Turn on**.',
+            'Press **Check again**: the **Docker / Podman** check shows the engine, its version and whether it runs rootless.',
+          ),
+          command('systemctl --user enable --now podman.socket'),
+          tip('Rootless Podman is preferred. Whoever can use Docker’s socket can do anything root can, so OdHive never asks you to join the `docker` group; a rootful engine works, with a warning.'),
+          p('OdHive looks for rootless Podman first, then Docker. To pick one or point at another socket, set `engine` (`auto`, `podman` or `docker`) or `socket` under `[containers]` in OdHive’s `config.toml` (`~/.config/odhive/`). Only sockets on this computer are used, never a network address.'),
+        ],
+      },
+      {
+        id: 'create',
+        heading: 'Create a container',
+        blocks: [
+          p('Under **PostgreSQL in a container**, type a name under **New container**, choose a **Version** and press **Create**. The first time, OdHive downloads the official PostgreSQL image, which can take a few minutes.'),
+          list(
+            'Only the official `postgres` images OdHive lists can be used, each pinned to an exact build and updated with OdHive.',
+            'PostgreSQL’s port is published on `127.0.0.1` only, so nothing outside this computer can reach it.',
+            'The data lives in a volume of its own, so removing the container can keep it.',
+            'The password is made up by OdHive and kept in a file only you can read (`~/.local/share/odhive/containers/<name>/password`). It is masked like every other secret.',
+          ),
+          p('Each container shows its state, PostgreSQL version, port, size and the projects using it, with **Start**, **Stop** and **Remove…**.'),
+        ],
+      },
+      {
+        id: 'project',
+        heading: 'Use it for a project',
+        blocks: [
+          p('While the feature is on, the last step of **New project** asks **Where should PostgreSQL run?**: **On this machine**, or one of your OdHive containers.'),
+          p('For a project you already have, add `container = "pg17"` (the container’s name) under `[postgres]` in its `odhive.toml`.'),
+          p('OdHive writes the connection — `db_host`, `db_port`, `db_user` and `db_password` — into `odoo.conf` itself, so the project must not set them. Starting Odoo, or a database action like a backup, starts a stopped container and waits until PostgreSQL is ready.'),
+          tip('Databases work as usual: create, copy, back up, restore and restore points. OdHive uses this machine’s PostgreSQL tools when they are as new as the server, otherwise the ones in the container. Odoo’s zip backup needs `pg_dump` on this machine; without it, choose the dump format. The PostgreSQL log on the Logs page shows the container’s log.'),
+        ],
+      },
+      {
+        id: 'remove',
+        heading: 'Stop and remove',
+        blocks: [
+          p('**Stop** and **Remove…** wait until the Odoo servers of the projects using the container are stopped.'),
+          p('**Remove…** keeps the data by default (**Keep the data**): create a container with the same name and PostgreSQL version later and your databases are back. To delete the data too, clear **Keep the data** and type the container’s name. Every database in it is gone for good, so back up what you need first — the dialog links each project’s Databases page.'),
+        ],
+      },
+      {
+        id: 'safety',
+        heading: 'What OdHive touches',
+        blocks: [
+          list(
+            'Only containers and volumes it made, marked with OdHive’s labels. Others are never listed, started, stopped or removed, even with a matching name.',
+            'A container of OdHive’s that publishes its port beyond `127.0.0.1` isn’t started.',
+            'Commands in a container run with a list of arguments, never through a shell.',
+          ),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive pg list'),
+          command('odhive pg create pg17 --version 17'),
+          command('odhive pg stop pg17'),
+          command('odhive pg remove pg17'),
+          p('`create` takes `--version` and `--port`; `start` and `stop` take the name. `remove` keeps the data; `--delete-data` deletes it after you type the name (`--yes` skips that). Turning the feature on or off stays on [This machine](/environment).'),
         ],
       },
     ],

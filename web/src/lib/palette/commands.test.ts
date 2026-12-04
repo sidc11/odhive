@@ -24,6 +24,7 @@ const HELP = [
   'help:reload',
   'help:databases',
   'help:mail',
+  'help:postgres-container',
   'help:logs',
   'help:settings',
   'help:troubleshooting',
@@ -50,6 +51,7 @@ describe('buildCommands', () => {
     expect(search(commands, 'snapshot')[0]?.command.id).toBe('help:databases')
     expect(search(commands, 'smtp')[0]?.command.id).toBe('help:mail')
     expect(search(commands, 'uninstall')[0]?.command.id).toBe('help:modules')
+    expect(search(commands, 'rootless')[0]?.command.id).toBe('help:postgres-container')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()
@@ -232,7 +234,11 @@ describe('search', () => {
   })
 
   it('finds commands by keyword and hint, below title matches', () => {
-    expect(search(commands, 'postgres').map((match) => match.command.id)).toEqual(['page-environment', 'help:troubleshooting'])
+    expect(search(commands, 'postgres').map((match) => match.command.id)).toEqual([
+      'help:postgres-container',
+      'page-environment',
+      'help:troubleshooting',
+    ])
     const create = search(commands, 'wizard')
     expect(create[0]?.command.id).toBe('new-project')
     expect(create[0]?.positions).toEqual([])
