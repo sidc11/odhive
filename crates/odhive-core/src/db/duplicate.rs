@@ -6,8 +6,9 @@
 //! it when asked, gives it a new database UUID and copies the source's
 //! filestore. OdHive then checks the copy: it exists, its UUID differs from
 //! the source's, it is neutralized when asked, and its filestore is there
-//! when the source has one. A failed or cancelled duplicate removes the
-//! copy again.
+//! when the source has one. A neutralized copy then gets OdHive's own
+//! client-safe steps of the chosen [`SafetyLevel`] ([`safety::apply`]). A
+//! failed or cancelled duplicate removes the copy again.
 //!
 //! Which databases may be copied (the project lists the source, no
 //! instance runs on it) is the caller's business.
@@ -26,6 +27,7 @@ use super::create::{
 };
 use super::list::pg_message;
 use super::restore::NEUTRALIZED_KEY;
+use super::safety::{self, SafetyError, SafetyLevel, SafetyPlan, SafetyReport};
 use crate::envcheck::postgres;
 use crate::names::{self, NameError};
 use crate::proc::{self, RunError};
@@ -42,6 +44,11 @@ pub struct DuplicateRequest {
     pub name: String,
     /// Run Odoo's neutralization on the copy (mail servers off, crons off, …).
     pub neutralize: bool,
+    /// How far OdHive makes a neutralized copy safe.
+    pub safety: SafetyLevel,
+    /// HTTP port of the instance that will run the copy, when fixed (for
+    /// `web.base.url`).
+    pub http_port: Option<u16>,
 }
 
 /// A step of [`duplicate`].
@@ -55,6 +62,8 @@ pub enum DuplicateStep {
     Copy,
     /// Checking the copy.
     Check,
+    /// OdHive's client-safe steps on a neutralized copy.
+    Safety,
     /// Removing the half-made copy after a failure.
     Cleanup,
     /// Starting the stopped instances again (reported by the caller).
@@ -66,6 +75,7 @@ impl fmt::Display for DuplicateStep {
         f.write_str(match self {
             Self::Copy => "copying the database",
             Self::Check => "checking the copy",
+            Self::Safety => "making the copy client-safe",
             Self::Cleanup => "removing the half-made copy",
             Self::StopInstances => "stopping the instances on the source",
             Self::RestartInstances => "starting the instances again",
@@ -100,6 +110,13 @@ pub struct DuplicatedDatabase {
     pub neutralized: bool,
     /// Whether the source had a filestore, now copied.
     pub filestore_copied: bool,
+    /// What OdHive's client-safe steps changed (neutralized copies).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyReport>,
+    /// The password every active user of the copy now has (dev logins and
+    /// up). Shown once; OdHive keeps no copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_password: Option<String>,
 }
 
 /// Errors from [`duplicate`].
@@ -153,6 +170,10 @@ pub enum DuplicateError {
         /// Last output lines, or what the check found.
         tail: String,
     },
+    /// OdHive's client-safe steps failed (none was kept); the copy was
+    /// removed.
+    #[error("{0}; the copy was removed")]
+    Safety(SafetyError),
 }
 
 impl From<CreateError> for DuplicateError {
@@ -235,6 +256,16 @@ pub async fn duplicate(
     if new_fs.symlink_metadata().is_ok() {
         return Err(DuplicateError::FilestoreExists(new_fs));
     }
+    // Made first: hashing a development password takes a moment.
+    let plan = if req.neutralize {
+        Some(
+            SafetyPlan::new(req.safety, true, req.http_port)
+                .await
+                .map_err(|e| DuplicateError::Safety(SafetyError::Plan(e)))?,
+        )
+    } else {
+        None
+    };
     let source_fs = filestore_root.join(&req.source);
     let had_filestore = source_fs.is_dir();
     let source_uuid = {
@@ -253,17 +284,23 @@ pub async fn duplicate(
         req,
         source_uuid.as_deref(),
         had_filestore.then_some(new_fs.as_path()),
+        plan.as_ref(),
         timeout,
         &mut on_event,
     )
     .await;
     guard.0 = None;
     match outcome {
-        Ok(()) => Ok(DuplicatedDatabase {
+        Ok(report) => Ok(DuplicatedDatabase {
             name: req.name.clone(),
             source: req.source.clone(),
             neutralized: req.neutralize,
             filestore_copied: had_filestore,
+            dev_password: report
+                .is_some()
+                .then(|| plan.and_then(|p| p.dev_login).map(|d| d.password))
+                .flatten(),
+            safety: report,
         }),
         Err(e) => {
             on_event(DuplicateEvent::Step {
@@ -289,9 +326,10 @@ async fn copy_and_check(
     req: &DuplicateRequest,
     source_uuid: Option<&str>,
     filestore: Option<&Path>,
+    plan: Option<&SafetyPlan>,
     timeout: Duration,
     on_event: &mut impl FnMut(DuplicateEvent),
-) -> Result<(), DuplicateError> {
+) -> Result<Option<SafetyReport>, DuplicateError> {
     on_event(DuplicateEvent::Step {
         step: DuplicateStep::Copy,
     });
@@ -326,7 +364,7 @@ async fn copy_and_check(
         code: Some(0),
         tail: why,
     };
-    let client = postgres::connect_db(target, place, &req.name, timeout)
+    let mut client = postgres::connect_db(target, place, &req.name, timeout)
         .await
         .map_err(|why| check_failed(format!("the copy cannot be opened: {why}")))?;
     let uuid = param(&client, UUID_KEY).await?;
@@ -350,7 +388,16 @@ async fn copy_and_check(
             fs.display()
         )));
     }
-    Ok(())
+    let Some(plan) = plan else {
+        return Ok(None);
+    };
+    on_event(DuplicateEvent::Step {
+        step: DuplicateStep::Safety,
+    });
+    safety::apply(&mut client, plan, timeout)
+        .await
+        .map(Some)
+        .map_err(DuplicateError::Safety)
 }
 
 async fn db_exists(client: &Client, name: &str) -> Result<bool, DuplicateError> {
@@ -398,6 +445,8 @@ mod unit_tests {
             source: source.into(),
             name: name.into(),
             neutralize: false,
+            safety: SafetyLevel::Neutralize,
+            http_port: None,
         }
     }
 

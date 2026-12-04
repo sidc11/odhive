@@ -20,6 +20,9 @@
 //! 6. **Filestore**: the zip's `filestore/` moves to `<data_dir>/filestore/<db>`.
 //! 7. **Finalize**: `odoo-bin shell` runs [`FINALIZE_RESTORE_SCRIPT`]: it
 //!    loads the registry and, for a copy, gives the database a new UUID.
+//! 8. **Safety** (when neutralized): OdHive's own steps of the chosen
+//!    [`SafetyLevel`] in one transaction ([`safety::apply`]). They run last
+//!    because finalizing rewrites some of the values they set.
 //!
 //! The PostgreSQL client tools get the connection in libpq variables
 //! (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`), never on a
@@ -50,6 +53,7 @@ use super::create::{
 };
 use super::list::{odoo_facts, pg_message, series};
 use super::pgclient::{PgClient, ToolDone, ToolInput, ToolOutput};
+use super::safety::{self, SafetyError, SafetyLevel, SafetyPlan, SafetyReport};
 use crate::conf::OdooOptions;
 use crate::container::postgres::PgTool;
 use crate::envcheck::postgres::{self, Place};
@@ -91,6 +95,12 @@ pub struct RestoreRequest {
     /// The dump is a copy: give the database a new UUID (Odoo's default).
     /// Off keeps the UUID, for a database that was moved.
     pub copy: bool,
+    /// How far OdHive makes the database safe after neutralizing it (only
+    /// used when `neutralize` is on).
+    pub safety: SafetyLevel,
+    /// HTTP port of the instance that will run it, when fixed (for
+    /// `web.base.url`).
+    pub http_port: Option<u16>,
 }
 
 impl RestoreRequest {
@@ -101,6 +111,8 @@ impl RestoreRequest {
             name: name.into(),
             neutralize: true,
             copy: true,
+            safety: SafetyLevel::default(),
+            http_port: None,
         }
     }
 }
@@ -254,6 +266,8 @@ pub enum RestoreStep {
     Filestore,
     /// Loading it in Odoo (and a new UUID for a copy).
     Finalize,
+    /// OdHive's client-safe steps.
+    Safety,
     /// Removing the half-restored database after a failure.
     Cleanup,
 }
@@ -268,6 +282,7 @@ impl fmt::Display for RestoreStep {
             Self::Neutralize => "neutralizing the database",
             Self::Filestore => "moving the filestore",
             Self::Finalize => "finishing the database",
+            Self::Safety => "making the database client-safe",
             Self::Cleanup => "removing the half-restored database",
         })
     }
@@ -315,6 +330,13 @@ pub struct RestoredDatabase {
     pub filestore_files: u64,
     /// Name of the database the backup was made from (zip manifest).
     pub source_name: Option<String>,
+    /// What OdHive's client-safe steps changed (neutralized databases).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyReport>,
+    /// The password every active user now has (dev logins and up). Shown
+    /// once; OdHive keeps no copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dev_password: Option<String>,
 }
 
 /// Errors from [`restore`].
@@ -368,6 +390,9 @@ pub enum RestoreError {
     /// `neutralize` ran but the flag is not set.
     #[error("the database was not neutralized; it was removed")]
     NotNeutralized,
+    /// OdHive's client-safe steps failed (none was kept).
+    #[error("{0}; the database was removed")]
+    Safety(SafetyError),
     /// A tool could not be started.
     #[error("could not run {}: {source}", program.display())]
     Spawn {
@@ -583,6 +608,18 @@ pub async fn restore(
         return Err(RestoreError::FilestoreExists(filestore_dest));
     }
 
+    // Made first: hashing a development password takes a moment, and a
+    // broken random source should fail before any database exists.
+    let plan = if req.neutralize {
+        Some(
+            SafetyPlan::new(req.safety, req.copy, req.http_port)
+                .await
+                .map_err(|e| RestoreError::Safety(SafetyError::Plan(e)))?,
+        )
+    } else {
+        None
+    };
+
     on_event(RestoreEvent::Step {
         step: RestoreStep::Inspect,
     });
@@ -656,12 +693,13 @@ pub async fn restore(
         &filestore_dest,
         req,
         opts,
+        plan.as_ref(),
         &mut on_event,
     )
     .await;
     guard.0 = None;
     match outcome {
-        Ok(odoo_version) => Ok(RestoredDatabase {
+        Ok((odoo_version, report)) => Ok(RestoredDatabase {
             name: req.name.clone(),
             format,
             odoo_version,
@@ -669,6 +707,11 @@ pub async fn restore(
             new_uuid: req.copy,
             filestore_files: extracted.as_ref().map_or(0, |x| x.filestore_files),
             source_name: manifest.and_then(|m| m.db_name),
+            dev_password: report
+                .is_some()
+                .then(|| plan.and_then(|p| p.dev_login).map(|d| d.password))
+                .flatten(),
+            safety: report,
         }),
         Err(e) => {
             on_event(RestoreEvent::Step {
@@ -713,8 +756,9 @@ async fn load_and_finish(
     filestore_dest: &Path,
     req: &RestoreRequest,
     opts: &RestoreOptions,
+    plan: Option<&SafetyPlan>,
     on_event: &mut impl FnMut(RestoreEvent),
-) -> Result<Option<String>, RestoreError> {
+) -> Result<(Option<String>, Option<SafetyReport>), RestoreError> {
     on_event(RestoreEvent::Step {
         step: RestoreStep::Load,
     });
@@ -835,7 +879,19 @@ async fn load_and_finish(
             tail: done.tail,
         });
     }
-    Ok(Some(version))
+    let Some(plan) = plan else {
+        return Ok((Some(version), None));
+    };
+    on_event(RestoreEvent::Step {
+        step: RestoreStep::Safety,
+    });
+    let mut client = postgres::connect_db(target, place, &req.name, opts.timeout)
+        .await
+        .map_err(RestoreError::Server)?;
+    let report = safety::apply(&mut client, plan, opts.timeout)
+        .await
+        .map_err(RestoreError::Safety)?;
+    Ok((Some(version), Some(report)))
 }
 
 /// Whether `database.is_neutralized` is set (Odoo reads any non-empty

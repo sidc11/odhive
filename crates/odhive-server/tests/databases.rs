@@ -472,6 +472,24 @@ async fn an_uploaded_dump_is_restored_and_listed() {
     assert_eq!(db["format"], "custom");
     assert_eq!(db["neutralized"], true);
     assert_eq!(db["new_uuid"], true);
+    // OdHive's steps at the default level; no password for it.
+    assert_eq!(db["safety"]["level"], "neutralize", "{db}");
+    assert!(db.get("dev_password").is_none(), "{db}");
+    let base_url = db["safety"]["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .find(|s| s["step"] == "base_url")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(base_url["rows"], 2, "{db}");
+    assert_eq!(
+        pg.psql(
+            "restored",
+            "SELECT value FROM ir_config_parameter WHERE key = 'odhive.safety_level'"
+        ),
+        ["neutralize"]
+    );
     assert!(
         done["steps"]
             .as_array()
@@ -506,10 +524,36 @@ async fn an_uploaded_dump_is_restored_and_listed() {
     let done = api.wait_job(job["id"].as_u64().expect("id")).await;
     assert_eq!(done["state"], "succeeded", "{done}");
     assert_eq!(done["result"]["database"]["neutralized"], false);
+    assert!(done["result"]["database"].get("safety").is_none(), "{done}");
+    assert!(
+        pg.psql(
+            "moved",
+            "SELECT value FROM ir_config_parameter WHERE key = 'odhive.safety_level'"
+        )
+        .is_empty()
+    );
     assert!(
         pg.psql(
             "moved",
             "SELECT value FROM ir_config_parameter WHERE key = 'database.is_neutralized'"
+        )
+        .is_empty()
+    );
+
+    // A level without neutralizing, or one OdHive doesn't know, is refused
+    // before any job starts.
+    let (status, body) =
+        upload_file(&api, "name=unsafe&neutralize=false&safety=anonymize", &dump).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "safety_needs_neutralize", "{body}");
+    for bad in ["off", "Anonymize", "dev_logins", "anonymize%27%3B--"] {
+        let (status, body) = upload_file(&api, &format!("name=unsafe&safety={bad}"), &dump).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {body}");
+    }
+    assert!(
+        pg.psql(
+            "postgres",
+            "SELECT 1 FROM pg_database WHERE datname = 'unsafe'"
         )
         .is_empty()
     );
@@ -958,6 +1002,22 @@ async fn a_listed_database_is_copied_with_its_filestore() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{db}: {body}");
         assert_eq!(body["error"], "database_not_found", "{body}");
     }
+    for (body, code) in [
+        (
+            json!({ "name": "nope", "safety": "dev-logins" }),
+            "safety_needs_neutralize",
+        ),
+        (
+            json!({ "name": "nope", "neutralize": true, "safety": "none" }),
+            "",
+        ),
+    ] {
+        let (status, got) = duplicate_db(&api, "prod", body).await;
+        assert!(status.is_client_error(), "{got}");
+        if !code.is_empty() {
+            assert_eq!(got["error"], code, "{got}");
+        }
+    }
     odoo_like_db(&pg, "taken");
     let (status, body) = duplicate_db(&api, "prod", json!({ "name": "taken" })).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
@@ -970,7 +1030,7 @@ async fn a_listed_database_is_copied_with_its_filestore() {
     let (status, job) = duplicate_db(
         &api,
         "prod",
-        json!({ "name": "prod_test", "neutralize": true }),
+        json!({ "name": "prod_test", "neutralize": true, "safety": "anonymize" }),
     )
     .await;
     assert_eq!(status, StatusCode::ACCEPTED, "{job}");
@@ -980,8 +1040,26 @@ async fn a_listed_database_is_copied_with_its_filestore() {
     assert_eq!(job["source"], "prod");
     let done = api.wait_job(job["id"].as_u64().expect("id")).await;
     assert_eq!(done["state"], "succeeded", "{done}");
+    let mut result = done["result"].clone();
+    let report = result["database"]
+        .as_object_mut()
+        .and_then(|d| d.remove("safety"))
+        .expect("safety report");
+    let password = result["database"]
+        .as_object_mut()
+        .and_then(|d| d.remove("dev_password"))
+        .expect("dev password");
+    assert_eq!(report["level"], "anonymize", "{report}");
+    assert_eq!(password.as_str().map(str::len), Some(16), "{password}");
     assert_eq!(
-        done["result"],
+        pg.psql(
+            "prod_test",
+            "SELECT value FROM ir_config_parameter WHERE key = 'odhive.safety_level'"
+        ),
+        ["anonymize"]
+    );
+    assert_eq!(
+        result,
         json!({
             "kind": "duplicate_database",
             "database": {
@@ -1001,7 +1079,7 @@ async fn a_listed_database_is_copied_with_its_filestore() {
         .filter(|s| s["job"] == "duplicate_database" && s["event"] == "step")
         .filter_map(|s| s["step"].as_str())
         .collect();
-    assert_eq!(steps, ["copy", "check"], "{done}");
+    assert_eq!(steps, ["copy", "check", "safety"], "{done}");
 
     // Identical tables and rows; a new UUID; the source untouched.
     assert_eq!(table_counts(&pg, "prod_test"), table_counts(&pg, "prod"));

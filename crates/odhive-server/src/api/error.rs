@@ -331,6 +331,9 @@ impl From<DuplicateError> for ApiError {
             DuplicateError::Spawn { .. } | DuplicateError::Failed { .. } => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "duplicate_failed", msg)
             }
+            DuplicateError::Safety(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "safety_failed", msg)
+            }
         }
     }
 }
@@ -400,6 +403,9 @@ impl From<RestoreError> for ApiError {
             | RestoreError::Failed { .. }
             | RestoreError::Io { .. } => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "restore_failed", msg)
+            }
+            RestoreError::Safety(_) => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "safety_failed", msg)
             }
         }
     }

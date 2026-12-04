@@ -1281,7 +1281,7 @@
         "tags": [
           "databases"
         ],
-        "summary": "Restores a database dump sent as the request body\n(`application/octet-stream`): an Odoo backup zip (`dump.sql`,\n`filestore/`, `manifest.json`), a `pg_dump` custom (`.dump`) or tar\narchive, or a plain SQL script. The upload is streamed to disk inside the\nproject (at most 32 GiB, cut after 60 s without data) and checked before\nthe job starts. The job unpacks a zip safely (no paths leaving the\nfolder, no links, no zip bombs), creates the database, loads it with\n`psql` (meta-commands locked) or `pg_restore`, checks that it is Odoo of\nthe project's series, neutralizes it unless `neutralize=false`, moves the\nfilestore to `data/filestore/<name>`, and loads it once in Odoo. A\nfailed or cancelled restore removes the database again. A dump is SQL run\nas the project's role: restore only dumps you trust.",
+        "summary": "Restores a database dump sent as the request body\n(`application/octet-stream`): an Odoo backup zip (`dump.sql`,\n`filestore/`, `manifest.json`), a `pg_dump` custom (`.dump`) or tar\narchive, or a plain SQL script. The upload is streamed to disk inside the\nproject (at most 32 GiB, cut after 60 s without data) and checked before\nthe job starts. The job unpacks a zip safely (no paths leaving the\nfolder, no links, no zip bombs), creates the database, loads it with\n`psql` (meta-commands locked) or `pg_restore`, checks that it is Odoo of\nthe project's series, neutralizes it unless `neutralize=false`, moves the\nfilestore to `data/filestore/<name>`, loads it once in Odoo, and then\nruns OdHive's client-safe steps of the `safety` level in one\ntransaction (the job result reports each step's row count, and the\ndevelopment password once for `dev-logins` and up). A\nfailed or cancelled restore removes the database again. A dump is SQL run\nas the project's role: restore only dumps you trust.",
         "operationId": "restore_project_database",
         "parameters": [
           {
@@ -1318,6 +1318,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "safety",
+            "in": "query",
+            "description": "How far OdHive makes the neutralized database safe after Odoo's\nneutralization: `neutralize` (default; subscription link, UUID,\nmail and webhook switches, `web.base.url`), `dev-logins` (also one\ndevelopment password for every active user, two-factor off, API keys\nremoved) or `anonymize` (also partner emails, phones, streets and\nbank account numbers). Refused with `neutralize=false`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SafetyLevel"
             }
           }
         ],
@@ -6331,6 +6340,17 @@
             "type": "boolean",
             "description": "Run Odoo's neutralization on the copy (mail servers off, crons off,\n…). Default `false`."
           },
+          "safety": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SafetyLevel",
+                "description": "How far OdHive makes a neutralized copy safe (see the restore\nendpoint): `neutralize` (default), `dev-logins` or `anonymize`.\nRefused without `neutralize`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "stop_instances": {
             "type": "boolean",
             "description": "Stop the project's instances running on the source first (and start\nthose run by OdHive again afterwards). Without it, running instances\nrefuse the copy with `database_in_use`."
@@ -6390,6 +6410,7 @@
           "stop_instances",
           "copy",
           "check",
+          "safety",
           "cleanup",
           "restart_instances"
         ]
@@ -6404,6 +6425,13 @@
           "filestore_copied"
         ],
         "properties": {
+          "dev_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The password every active user of the copy now has (dev logins and\nup). Shown once; OdHive keeps no copy."
+          },
           "filestore_copied": {
             "type": "boolean",
             "description": "Whether the source had a filestore, now copied."
@@ -6415,6 +6443,17 @@
           "neutralized": {
             "type": "boolean",
             "description": "Whether the copy was neutralized."
+          },
+          "safety": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SafetyReport",
+                "description": "What OdHive's client-safe steps changed (neutralized copies)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source": {
             "type": "string",
@@ -11194,6 +11233,7 @@
           "neutralize",
           "filestore",
           "finalize",
+          "safety",
           "cleanup"
         ]
       },
@@ -11208,6 +11248,13 @@
           "filestore_files"
         ],
         "properties": {
+          "dev_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The password every active user now has (dev logins and up). Shown\nonce; OdHive keeps no copy."
+          },
           "filestore_files": {
             "type": "integer",
             "format": "int64",
@@ -11236,6 +11283,17 @@
               "null"
             ],
             "description": "`base` module version, e.g. `19.0.1.3`."
+          },
+          "safety": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SafetyReport",
+                "description": "What OdHive's client-safe steps changed (neutralized databases)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_name": {
             "type": [
@@ -11297,6 +11355,87 @@
           },
           "value": {
             "type": "string"
+          }
+        }
+      },
+      "SafetyLevel": {
+        "type": "string",
+        "description": "How far a database is made safe, lowest first. Each level includes the\nones before it.",
+        "enum": [
+          "neutralize",
+          "dev-logins",
+          "anonymize"
+        ]
+      },
+      "SafetyReport": {
+        "type": "object",
+        "description": "What [`apply`] changed.",
+        "required": [
+          "level",
+          "steps"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/SafetyLevel",
+            "description": "The level applied."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SafetyStepReport"
+            },
+            "description": "Each step of the level, in order."
+          }
+        }
+      },
+      "SafetyStep": {
+        "type": "string",
+        "description": "One of OdHive's steps.",
+        "enum": [
+          "subscription_code",
+          "database_uuid",
+          "mail_servers",
+          "fetchmail",
+          "webhook_automations",
+          "base_url",
+          "passwords",
+          "two_factor",
+          "two_factor_policy",
+          "trusted_devices",
+          "api_keys",
+          "partner_emails",
+          "partner_normalized_emails",
+          "partner_phones",
+          "partner_sanitized_phones",
+          "partner_mobiles",
+          "partner_streets",
+          "bank_accounts"
+        ]
+      },
+      "SafetyStepReport": {
+        "type": "object",
+        "description": "One line of the report.",
+        "required": [
+          "step",
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows it changed (0 when skipped).",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it did not run, e.g. the module that adds its table is not\ninstalled."
+          },
+          "step": {
+            "$ref": "#/components/schemas/SafetyStep",
+            "description": "The step."
           }
         }
       },

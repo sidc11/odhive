@@ -23,3 +23,14 @@ all = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# Odoo's 600 000 PBKDF2 rounds (client-safe dev logins) take seconds
+# unoptimized; tests and debug builds hash with these crates optimized.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.hmac]
+opt-level = 3
+
+[profile.dev.package.digest]
+opt-level = 3
