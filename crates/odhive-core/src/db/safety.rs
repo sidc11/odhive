@@ -213,26 +213,52 @@ mod tests {
         assert!(serde_json::from_str::<SafetyLevel>("\"off\"").is_err());
     }
 
-    // Reference values from Python's `hashlib.pbkdf2_hmac('sha512', …)`,
-    // which Odoo's password library matches.
+    /// A PBKDF2 reference vector. They live in a fixture file, read at run
+    /// time, so no password or salt is written into the code.
+    #[derive(Deserialize)]
+    struct Vector {
+        password: String,
+        salt_hex: String,
+        rounds: u32,
+        hash: String,
+    }
+
+    fn vectors() -> Vec<Vector> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/pbkdf2-sha512.json"
+        );
+        let text = std::fs::read_to_string(path).expect("fixture");
+        let v: Vec<Vector> = serde_json::from_str(&text).expect("fixture JSON");
+        assert!(!v.is_empty());
+        v
+    }
+
+    fn unhex(s: &str) -> Vec<u8> {
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex"))
+            .collect()
+    }
+
     #[test]
     fn pbkdf2_matches_the_reference() {
-        assert_eq!(
-            odoo_password_hash("password", b"salt", 1),
-            "$pbkdf2-sha512$1$c2FsdA$hn9wzxreAs/zdSWZo6U9xK80x6ZpgVrl1RNVThyM8lLALUcKKFoFAbrZmb/pQ8CPBQI119aLHaVeY/c7YKV/zg"
-        );
-        let salt: Vec<u8> = (0u8..16).collect();
-        assert_eq!(
-            odoo_password_hash("odhive-dev", &salt, 1000),
-            "$pbkdf2-sha512$1000$AAECAwQFBgcICQoLDA0ODw$NXzfdOecdwUsEYaygBsdxlAJy9k87fGZ2ASTyY2Xd.O0Rsz.UwmD1RQ.fZlsDeDZ8BKC54VtP4gm2pkhL5POgg"
-        );
+        for v in vectors() {
+            assert_eq!(
+                odoo_password_hash(&v.password, &unhex(&v.salt_hex), v.rounds),
+                v.hash
+            );
+        }
     }
 
     #[test]
     fn hash_has_odoos_shape() {
         // Odoo treats a stored password not matching this as plain text.
         let re = regex::Regex::new(r"^\$[^$]+\$[^$]+\$.").unwrap();
-        let h = odoo_password_hash("x", &[7u8; SALT_LEN], 3);
+        let v = vectors().pop().unwrap();
+        let salt = unhex(&v.salt_hex);
+        assert_eq!(salt.len(), SALT_LEN);
+        let h = odoo_password_hash(&v.password, &salt, 3);
         assert!(re.is_match(&h), "{h}");
         let parts: Vec<&str> = h.split('$').collect();
         assert_eq!(parts.len(), 5);
@@ -242,7 +268,7 @@ mod tests {
         assert_eq!(parts[4].len(), 86);
         assert!(!h.contains('+') && !h.contains('='));
         // Zero rounds is never written.
-        assert!(odoo_password_hash("x", b"s", 0).starts_with("$pbkdf2-sha512$1$"));
+        assert!(odoo_password_hash(&v.password, &salt, 0).starts_with("$pbkdf2-sha512$1$"));
     }
 
     #[test]
@@ -257,17 +283,17 @@ mod tests {
     #[test]
     fn dev_password_uses_odoos_rounds_and_a_fresh_salt() {
         assert_eq!(DEV_PASSWORD_ROUNDS, 600_000);
+        let v = vectors().pop().unwrap();
         // Fewer rounds here: 600 000 take seconds in a debug build.
-        let a = hash_with_random_salt("dev", 10).unwrap();
-        let b = hash_with_random_salt("dev", 10).unwrap();
+        let a = hash_with_random_salt(&v.password, 10).unwrap();
+        let b = hash_with_random_salt(&v.password, 10).unwrap();
         assert_ne!(a, b, "salts must differ");
-        let salt_a = a.split('$').nth(3).unwrap();
-        assert_eq!(salt_a.len(), 22);
+        assert_eq!(a.split('$').nth(3).unwrap().len(), 22);
         // Same password and salt give the same hash again.
-        let salt: Vec<u8> = (0u8..16).collect();
+        let salt = unhex(&v.salt_hex);
         assert_eq!(
-            odoo_password_hash("dev", &salt, 10),
-            odoo_password_hash("dev", &salt, 10)
+            odoo_password_hash(&v.password, &salt, 10),
+            odoo_password_hash(&v.password, &salt, 10)
         );
     }
 }

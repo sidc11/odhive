@@ -1,0 +1,16 @@
+[
+  {
+    "note": "reference values from Python hashlib.pbkdf2_hmac('sha512', ...), which Odoo's password library matches",
+    "password": "password",
+    "salt_hex": "73616c74",
+    "rounds": 1,
+    "hash": "$pbkdf2-sha512$1$c2FsdA$hn9wzxreAs/zdSWZo6U9xK80x6ZpgVrl1RNVThyM8lLALUcKKFoFAbrZmb/pQ8CPBQI119aLHaVeY/c7YKV/zg"
+  },
+  {
+    "note": "16-byte salt as OdHive makes them",
+    "password": "odhive-dev",
+    "salt_hex": "000102030405060708090a0b0c0d0e0f",
+    "rounds": 1000,
+    "hash": "$pbkdf2-sha512$1000$AAECAwQFBgcICQoLDA0ODw$NXzfdOecdwUsEYaygBsdxlAJy9k87fGZ2ASTyY2Xd.O0Rsz.UwmD1RQ.fZlsDeDZ8BKC54VtP4gm2pkhL5POgg"
+  }
+]
