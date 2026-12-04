@@ -77,7 +77,8 @@ export interface paths {
          * Checks PostgreSQL (reachable over the default connection, server
          *     version, role may create databases), Python for each registered
          *     Community source (Odoo 19 and 20 when none is registered), wkhtmltopdf,
-         *     git and uv. Each check carries a fix when something is off; install
+         *     git, uv and the Docker / Podman engine (only looked for when
+         *     `[containers]` is turned on). Each check carries a fix when something is off; install
          *     commands are text for the user and are never run.
          */
         get: operations["check_environment"];
@@ -1940,10 +1941,10 @@ export interface components {
          * @description What a check looked at.
          * @enum {string}
          */
-        EnvCheckId: "postgresql" | "python" | "wkhtmltopdf" | "git" | "uv";
+        EnvCheckId: "postgresql" | "python" | "wkhtmltopdf" | "git" | "uv" | "containers";
         /** @description Every check, in display order. */
         EnvCheckReport: {
-            /** @description The checks: PostgreSQL, Python, wkhtmltopdf, git, uv. */
+            /** @description The checks: PostgreSQL, Python, wkhtmltopdf, git, uv, containers. */
             checks: components["schemas"]["EnvCheck"][];
             package_manager?: components["schemas"]["PackageManager"] | null;
         };

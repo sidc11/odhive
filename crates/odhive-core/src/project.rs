@@ -178,6 +178,16 @@ pub enum ProjectError {
     /// A `[mail]` value is out of range.
     #[error("[mail]: {0}")]
     MailSettings(String),
+    /// `[postgres] container` is not a valid OdHive PostgreSQL name.
+    #[error(
+        "[postgres]: container {0:?} is not a valid name (lowercase letters, digits, - and _, up to 64)"
+    )]
+    PostgresContainer(String),
+    /// A connection option is set while an OdHive PostgreSQL provides it.
+    #[error(
+        "odoo option {0} is set by the OdHive PostgreSQL container in [postgres]; remove it from the project's Odoo options"
+    )]
+    ContainerOption(String),
     /// A relative addons path leaves the project folder.
     #[error("addons path {0:?} must be absolute or stay inside the project folder")]
     BadAddonsPath(PathBuf),
@@ -371,6 +381,53 @@ impl BackupSettings {
     }
 }
 
+/// Odoo options an OdHive PostgreSQL container provides; a project using
+/// one may not set them itself.
+pub const CONTAINER_DB_OPTIONS: [&str; 4] = ["db_host", "db_port", "db_user", "db_password"];
+
+/// The `[postgres]` section: which PostgreSQL server the project uses.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PostgresSettings {
+    /// Name of the OdHive PostgreSQL container (see
+    /// [`crate::container::postgres`]) the project uses; `None` (the
+    /// default) = PostgreSQL on this machine, as the Odoo options say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+}
+
+impl PostgresSettings {
+    /// Whether every value is the default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        self.container.is_none()
+    }
+
+    /// Checks the container name and that `options` leave the connection
+    /// options to the container.
+    ///
+    /// # Errors
+    /// [`ProjectError::PostgresContainer`] or [`ProjectError::ContainerOption`].
+    pub fn validate(&self, options: &OdooOptions) -> Result<(), ProjectError> {
+        let Some(name) = &self.container else {
+            return Ok(());
+        };
+        if validate_project_name(name).is_err() {
+            return Err(ProjectError::PostgresContainer(name.clone()));
+        }
+        for key in CONTAINER_DB_OPTIONS {
+            let set = options
+                .get(key)
+                .map(str::trim)
+                .is_some_and(|v| !v.is_empty() && v != "False");
+            if set {
+                return Err(ProjectError::ContainerOption(key.to_owned()));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Contents of `odhive.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
@@ -408,6 +465,9 @@ pub struct ProjectConfig {
     /// Mail catcher.
     #[serde(default, skip_serializing_if = "MailSettings::is_default")]
     pub mail: MailSettings,
+    /// PostgreSQL server: this machine (default) or an OdHive container.
+    #[serde(default, skip_serializing_if = "PostgresSettings::is_default")]
+    pub postgres: PostgresSettings,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -432,6 +492,7 @@ impl ProjectConfig {
             logs: LogSettings::default(),
             backups: BackupSettings::default(),
             mail: MailSettings::default(),
+            postgres: PostgresSettings::default(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -458,6 +519,7 @@ impl ProjectConfig {
         self.logs.validate().map_err(ProjectError::LogSettings)?;
         self.backups.validate()?;
         self.mail.validate().map_err(ProjectError::MailSettings)?;
+        self.postgres.validate(&self.odoo_options)?;
         if let Some(log) = &self.postgres_log {
             crate::pglog::validate_log_path(log)?;
         }
@@ -1156,5 +1218,48 @@ mod tests {
             ProjectConfig::from_toml(text, Path::new("t")),
             Err(ProjectError::Parse { .. })
         ));
+    }
+
+    #[test]
+    fn postgres_section_names_a_container_and_owns_the_connection_options() {
+        let mut p = ProjectConfig::new("shop", "odoo-19");
+        assert!(!p.to_toml().expect("toml").contains("[postgres]"));
+
+        p.postgres.container = Some("shop-pg".into());
+        p.validate().expect("valid");
+        let text = p.to_toml().expect("toml");
+        assert!(
+            text.contains("[postgres]\ncontainer = \"shop-pg\""),
+            "{text}"
+        );
+        assert_eq!(
+            ProjectConfig::from_toml(&text, Path::new("t")).expect("parse"),
+            p
+        );
+
+        for bad in ["", "Shop", "../x", "a b"] {
+            p.postgres.container = Some(bad.into());
+            assert!(
+                matches!(err(&p), ProjectError::PostgresContainer(n) if n == bad),
+                "{bad}"
+            );
+        }
+        p.postgres.container = Some("shop-pg".into());
+        for key in CONTAINER_DB_OPTIONS {
+            let mut q = p.clone();
+            q.odoo_options.0.insert(key.into(), "x".into());
+            assert!(matches!(err(&q), ProjectError::ContainerOption(k) if k == key));
+            // Odoo reads False (and empty) as unset.
+            q.odoo_options.0.insert(key.into(), "False".into());
+            q.validate().expect("False is unset");
+        }
+        // Without a container they are the project's own.
+        let mut q = p.clone();
+        q.postgres.container = None;
+        q.odoo_options.0.insert("db_host".into(), "/run/pg".into());
+        q.validate().expect("valid");
+
+        let unknown = "version = 1\nname = \"s\"\ninstances = [{ id = \"main\" }]\n[sources]\ncommunity = \"c\"\n[postgres]\nimage = \"x\"\n";
+        assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
     }
 }

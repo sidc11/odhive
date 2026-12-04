@@ -1,5 +1,5 @@
 // The environment check (`GET /environment`): PostgreSQL, Python,
-// wkhtmltopdf, git and uv, each with a fix when something is off.
+// wkhtmltopdf, git, uv and the Docker / Podman engine (off by default), each with a fix when something is off.
 import type { EnvCheck, EnvCheckId, EnvCheckReport, EnvStatus } from './api'
 import type { ApiClient } from './api/client'
 import { failureOf, type Failure } from './errors/friendly'
@@ -10,6 +10,7 @@ export const CHECK_LABELS: Record<EnvCheckId, string> = {
   wkhtmltopdf: 'wkhtmltopdf',
   git: 'git',
   uv: 'uv',
+  containers: 'Docker / Podman',
 }
 
 /** What each check is needed for. */
@@ -19,6 +20,7 @@ export const CHECK_PURPOSES: Record<EnvCheckId, string> = {
   wkhtmltopdf: 'Odoo prints PDF reports with it.',
   git: 'Needed to clone Odoo.',
   uv: 'Optional: faster virtual environments and installs.',
+  containers: 'Optional: runs PostgreSQL in a container. Off unless turned on.',
 }
 
 export const STATUS_LABELS: Record<EnvStatus, string> = {

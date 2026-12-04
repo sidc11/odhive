@@ -14,6 +14,7 @@ use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::container::ContainerSettings;
 use crate::fsutil;
 use crate::version::OdooVersion;
 
@@ -203,6 +204,10 @@ pub struct GlobalConfig {
     /// [`crate::editor`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editor: Option<Vec<String>>,
+    /// PostgreSQL in a container (`[containers]`); off by default and not
+    /// written while it is the default. See [`crate::container`].
+    #[serde(default, skip_serializing_if = "ContainerSettings::is_default")]
+    pub containers: ContainerSettings,
 }
 
 impl GlobalConfig {
@@ -215,6 +220,7 @@ impl GlobalConfig {
             sources: Vec::new(),
             projects: Vec::new(),
             editor: None,
+            containers: ContainerSettings::default(),
         }
     }
 
@@ -229,6 +235,9 @@ impl GlobalConfig {
             });
         }
         require_absolute("workspace_root", &self.workspace_root)?;
+        if let Some(socket) = &self.containers.socket {
+            require_absolute("containers.socket", socket)?;
+        }
 
         let mut ids = HashSet::new();
         for s in &self.sources {
@@ -561,5 +570,34 @@ mod tests {
             paths.home_dir.join("OdHive")
         );
         assert_eq!(paths.config_file().file_name().unwrap(), CONFIG_FILE_NAME);
+    }
+
+    #[test]
+    fn containers_are_off_and_unwritten_by_default() {
+        let cfg = sample();
+        assert!(!cfg.containers.enabled);
+        let text = cfg.to_toml().expect("toml");
+        assert!(!text.contains("containers"), "{text}");
+
+        let text = "version = 1\nworkspace_root = \"/w\"\n[containers]\nenabled = true\nengine = \"podman\"\nsocket = \"/run/user/1000/podman/podman.sock\"\n";
+        let cfg = GlobalConfig::from_toml(text, Path::new("t")).expect("parse");
+        assert!(cfg.containers.enabled);
+        assert_eq!(
+            cfg.containers.engine,
+            crate::container::EngineChoice::Podman
+        );
+        let again = GlobalConfig::from_toml(&cfg.to_toml().expect("toml"), Path::new("t"))
+            .expect("round trip");
+        assert_eq!(again, cfg);
+
+        for bad in [
+            "version = 1\nworkspace_root = \"/w\"\n[containers]\nsocket = \"engine.sock\"\n",
+            "version = 1\nworkspace_root = \"/w\"\n[containers]\nengine = \"lxc\"\n",
+        ] {
+            assert!(
+                GlobalConfig::from_toml(bad, Path::new("t")).is_err(),
+                "{bad}"
+            );
+        }
     }
 }

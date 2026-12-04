@@ -33,6 +33,7 @@ fn options(pg: &Path) -> ServiceOptions {
             postgres: PgTarget::nowhere(),
             requirements: Vec::new(),
             package_manager: None,
+            containers: Default::default(),
             timeout: Duration::from_secs(5),
         },
         discover,

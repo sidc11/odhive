@@ -24,12 +24,13 @@ use anyhow::{Context, bail};
 use odhive_core::autofix::Trust;
 use odhive_core::db::PgTarget;
 use odhive_core::events::{Delivery, LogEvent};
-use odhive_core::launch::{self, LoadedProject, Target};
+use odhive_core::launch::{self, Target};
 use odhive_core::logs::store::Record;
 use odhive_core::mail::{self, catcher::Catchers};
 use odhive_core::manager::{
     FixAction, InstanceEvent, InstanceInfo, Manager, ManagerEvent, ManagerOptions, Notice, Recovery,
 };
+use odhive_core::pgsource;
 use odhive_core::pidfile::{self, RecordState};
 use odhive_core::ports::PortOwner;
 use odhive_core::reload::Action;
@@ -137,16 +138,25 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
         }
     }
 
+    // The database the mail check reads: the project's container, if any,
+    // was started by `prepare`.
+    let mail_target = if mail_port.is_some() {
+        pgsource::target(&ctx.cfg.containers, &ctx.paths.data_dir, &project.config)
+            .await
+            .ok()
+    } else {
+        None
+    };
     let mut rx = manager.subscribe();
     let mut log_rx = manager.subscribe_logs();
     let mut out = Output::new(quiet, prepared.plans.len() > 1);
     let mut ours = Vec::new();
     for plan in prepared.plans {
         let owner = plan.owner.clone();
-        if mail_port.is_some()
+        if let Some(target) = &mail_target
             && let Some(db) = plan.spec.db.clone()
         {
-            check_mail_servers(&manager, &project, owner.clone(), db);
+            check_mail_servers(&manager, target.clone(), owner.clone(), db);
         }
         let started = if attached.contains(&owner) {
             say(format!(
@@ -257,8 +267,7 @@ pub async fn start(ctx: &Ctx, target: &Target, quiet: bool) -> anyhow::Result<Ex
 /// Reports the outgoing mail servers switched on inside `db`, which Odoo
 /// uses instead of the mail catcher (in the background; a database that
 /// cannot be read, or isn't made yet, is left alone).
-fn check_mail_servers(manager: &Manager, project: &LoadedProject, owner: PortOwner, db: String) {
-    let target = PgTarget::for_project(&project.config.odoo_options, &project.config.env);
+fn check_mail_servers(manager: &Manager, target: PgTarget, owner: PortOwner, db: String) {
     let manager = manager.clone();
     tokio::spawn(async move {
         if let Ok(servers) =

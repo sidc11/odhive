@@ -88,5 +88,5 @@
     {/each}
   </div>
 {:else if checking}
-  <p class="mt-6 text-sm text-fg-muted">Checking PostgreSQL, Python, wkhtmltopdf, git and uv…</p>
+  <p class="mt-6 text-sm text-fg-muted">Checking PostgreSQL, Python, wkhtmltopdf, git, uv and Docker / Podman…</p>
 {/if}

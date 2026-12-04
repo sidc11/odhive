@@ -162,7 +162,7 @@ describe('CommandPalette', () => {
     await open()
     expect(optionNames().slice(0, 5)).toEqual([
       'Dashboard',
-      'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv',
+      'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv, Docker / Podman',
       'Logs, Up to 4 instance logs side by side',
       'New project, Open the project wizard',
       'Help, Guides and troubleshooting',

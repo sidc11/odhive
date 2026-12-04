@@ -206,6 +206,30 @@ async fn the_mail_catcher_port_goes_into_the_conf() {
     assert!(!conf.contains("smtp_"), "{conf}");
 }
 
+#[tokio::test]
+async fn a_container_project_does_not_start_while_containers_are_off() {
+    let mut f = fixture();
+    fake_venv(&f.project);
+    f.project.config.postgres.container = Some("shop".into());
+    assert!(!f.cfg.containers.enabled);
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let err = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect_err("off");
+    assert!(
+        matches!(
+            &err,
+            LaunchError::Postgres(crate::pgsource::PgSourceError::Container {
+                source: crate::container::ContainerError::Disabled,
+                ..
+            })
+        ),
+        "{err:?}"
+    );
+    assert!(err.to_string().contains("OdHive PostgreSQL shop"), "{err}");
+    assert!(!f.project.dir().join(crate::conf::CONF_FILE).exists());
+}
+
 #[test]
 fn states_report_stopped_running_and_stale() {
     let f = fixture();

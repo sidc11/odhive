@@ -38,6 +38,7 @@ fn empty_options() -> CheckOptions {
         postgres: PgTarget::nowhere(),
         requirements: Vec::new(),
         package_manager: Some(PackageManager::Apt),
+        containers: Default::default(),
         timeout: Duration::from_secs(5),
     }
 }
@@ -162,7 +163,8 @@ async fn missing_everything_is_reported_with_fixes() {
             CheckId::Python,
             CheckId::Wkhtmltopdf,
             CheckId::Git,
-            CheckId::Uv
+            CheckId::Uv,
+            CheckId::Containers
         ]
     );
     assert_eq!(report.worst(), Status::Error);
@@ -185,6 +187,10 @@ async fn missing_everything_is_reported_with_fixes() {
     let uv = by_id(&report, CheckId::Uv);
     assert_eq!(uv.status, Status::Info);
     assert!(uv.fix.as_ref().is_some_and(|f| f.url.is_some()));
+    // Off by default: optional, nothing looked at.
+    let engine = by_id(&report, CheckId::Containers);
+    assert_eq!(engine.status, Status::Info);
+    assert!(engine.location.is_none());
 }
 
 #[tokio::test]

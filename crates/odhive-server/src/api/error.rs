@@ -11,6 +11,7 @@ use odhive_core::db::{
 };
 use odhive_core::launch::LaunchError;
 use odhive_core::manager::ManagerError;
+use odhive_core::pgsource::PgSourceError;
 use odhive_core::pidfile::PidFileError;
 use odhive_core::project::ProjectError;
 use odhive_core::schema::SchemaError;
@@ -233,10 +234,21 @@ impl From<LaunchError> for ApiError {
             LaunchError::Project(e) => e.into(),
             LaunchError::Manager(e) => e.into(),
             LaunchError::Schema(e) => e.into(),
+            LaunchError::Postgres(e) => e.into(),
             LaunchError::Conf(_) | LaunchError::PidFile(_) | LaunchError::Io { .. } => {
                 Self::internal(msg)
             }
         }
+    }
+}
+
+impl From<PgSourceError> for ApiError {
+    fn from(e: PgSourceError) -> Self {
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "postgres_unavailable",
+            e.to_string(),
+        )
     }
 }
 
