@@ -97,7 +97,7 @@
         "tags": [
           "service"
         ],
-        "summary": "Checks PostgreSQL (reachable over the default connection, server\nversion, role may create databases), Python for each registered\nCommunity source (Odoo 19 and 20 when none is registered), wkhtmltopdf,\ngit and uv. Each check carries a fix when something is off; install\ncommands are text for the user and are never run.",
+        "summary": "Checks PostgreSQL (reachable over the default connection, server\nversion, role may create databases), Python for each registered\nCommunity source (Odoo 19 and 20 when none is registered), wkhtmltopdf,\ngit, uv and the Docker / Podman engine (only looked for when\n`[containers]` is turned on). Each check carries a fix when something is off; install\ncommands are text for the user and are never run.",
         "operationId": "check_environment",
         "responses": {
           "200": {
@@ -5989,7 +5989,8 @@
           "python",
           "wkhtmltopdf",
           "git",
-          "uv"
+          "uv",
+          "containers"
         ]
       },
       "EnvCheckReport": {
@@ -6004,7 +6005,7 @@
             "items": {
               "$ref": "#/components/schemas/EnvCheck"
             },
-            "description": "The checks: PostgreSQL, Python, wkhtmltopdf, git, uv."
+            "description": "The checks: PostgreSQL, Python, wkhtmltopdf, git, uv, containers."
           },
           "package_manager": {
             "oneOf": [

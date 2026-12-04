@@ -60,6 +60,45 @@ describe('Environment', () => {
     expect(within(git).queryByText(/How to fix/)).toBeNull()
   })
 
+  it('shows the container engine check, off by default and as a rootless engine', async () => {
+    renderPage(
+      envReport({
+        containers: {
+          status: 'info',
+          summary: 'Off: projects use PostgreSQL on this machine',
+          details: ['Turn it on with enabled = true under [containers] in config.toml.'],
+        },
+      }),
+    )
+    await announced('Everything Odoo needs is here.')
+    const off = screen.getByRole('article', { name: /Docker \/ Podman/ })
+    expect(off).toHaveAttribute('data-status', 'info')
+    expect(within(off).getByText('Off: projects use PostgreSQL on this machine')).toBeInTheDocument()
+    expect(within(off).getByText(/runs PostgreSQL in a container/)).toBeInTheDocument()
+    expect(within(off).queryByText(/How to fix/)).toBeNull()
+  })
+
+  it('shows a container engine that is not running with its fix', async () => {
+    renderPage(
+      envReport({
+        containers: {
+          status: 'warning',
+          summary: 'The container engine is not running',
+          location: '/run/user/1000/podman/podman.sock',
+          fix: {
+            text: 'Start Podman and try again.',
+            commands: ['systemctl --user start podman.socket'],
+            url: null,
+          },
+        },
+      }),
+    )
+    const engine = await screen.findByRole('article', { name: /Docker \/ Podman/ })
+    expect(engine).toHaveAttribute('data-status', 'warning')
+    expect(within(engine).getByText('/run/user/1000/podman/podman.sock')).toBeInTheDocument()
+    expect(within(engine).getByText('systemctl --user start podman.socket')).toBeInTheDocument()
+  })
+
   it('copies a command', async () => {
     const writeText = vi.fn(async () => {})
     vi.stubGlobal('navigator', { clipboard: { writeText } })
