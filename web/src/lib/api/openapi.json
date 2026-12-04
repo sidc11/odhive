@@ -1693,6 +1693,77 @@
         }
       }
     },
+    "/api/v1/projects/{name}/databases/{database}/safety": {
+      "get": {
+        "tags": [
+          "databases"
+        ],
+        "summary": "How safe a database of the project is: Odoo's neutralized flag, the\nlevel OdHive made it safe at (restore, duplicate) and that level's\nreport: each step, the rows it changed, and why a step was skipped\n(e.g. the module is not installed). The report is kept inside the\ndatabase (`ir_config_parameter`), written in the same transaction as the\nsteps, so it goes along with copies and backups; it never holds the\ndevelopment password. Reading never changes anything. A stored level or\nreport OdHive can't use is left out and `note` says why.",
+        "operationId": "get_project_database_safety",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "database",
+            "in": "path",
+            "description": "Database name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseSafety"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid database name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, or the project does not list this database",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/databases/{database}/snapshot": {
       "post": {
         "tags": [
@@ -6125,6 +6196,53 @@
           "settings": {
             "$ref": "#/components/schemas/ConnectionSettings",
             "description": "The connection settings used (never the password)."
+          }
+        }
+      },
+      "DatabaseSafety": {
+        "type": "object",
+        "description": "What a database says about how safe it is.",
+        "required": [
+          "database",
+          "neutralized"
+        ],
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "The database."
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SafetyLevel",
+                "description": "The level OdHive made it safe at, when it did."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "neutralized": {
+            "type": "boolean",
+            "description": "Odoo's `database.is_neutralized` flag is set."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why a stored level or report could not be used, when it could not."
+          },
+          "report": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SafetyReport",
+                "description": "What that level changed: each step, its row count, and why a step\nwas skipped. Never holds the development password."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11375,6 +11493,13 @@
           "steps"
         ],
         "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was applied (the server's clock), UTC,\n`YYYY-MM-DDTHH:MM:SSZ`."
+          },
           "level": {
             "$ref": "#/components/schemas/SafetyLevel",
             "description": "The level applied."

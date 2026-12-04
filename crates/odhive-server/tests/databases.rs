@@ -1120,6 +1120,42 @@ async fn a_listed_database_is_copied_with_its_filestore() {
             .any(|d| d["name"] == "prod_test"),
         "{list}"
     );
+
+    // The report is kept with the copy, without the password.
+    let (status, safety) = api
+        .get("/api/v1/projects/shop/databases/prod_test/safety")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{safety}");
+    assert!(
+        !safety.to_string().contains(&password),
+        "the stored report carries the dev password"
+    );
+    assert_eq!(safety["database"], "prod_test");
+    assert_eq!(safety["neutralized"], true);
+    assert_eq!(safety["level"], "anonymize");
+    assert_eq!(safety["report"], report);
+    assert!(safety.get("note").is_none(), "{safety}");
+    assert!(report["applied_at"].is_string(), "{report}");
+    // The source was never made safe.
+    let (status, safety) = api.get("/api/v1/projects/shop/databases/prod/safety").await;
+    assert_eq!(status, StatusCode::OK, "{safety}");
+    assert_eq!(
+        safety,
+        json!({ "database": "prod", "neutralized": false, "level": null, "report": null })
+    );
+    for (db, status, code) in [
+        ("missing", StatusCode::NOT_FOUND, "database_not_found"),
+        ("postgres", StatusCode::NOT_FOUND, "database_not_found"),
+        ("prod%27%3B%20DROP", StatusCode::BAD_REQUEST, "invalid_name"),
+    ] {
+        let (got, body) = api
+            .get(&format!("/api/v1/projects/shop/databases/{db}/safety"))
+            .await;
+        assert_eq!(got, status, "{db}: {body}");
+        assert_eq!(body["error"], code, "{body}");
+    }
+    let (status, _) = api.get("/api/v1/projects/nope/databases/prod/safety").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test(flavor = "multi_thread")]

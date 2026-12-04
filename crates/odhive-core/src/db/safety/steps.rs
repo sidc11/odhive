@@ -28,6 +28,11 @@ use crate::db::list::pg_message;
 /// `ir_config_parameter` key holding the level a database was made safe at.
 pub const SAFETY_LEVEL_KEY: &str = "odhive.safety_level";
 
+/// `ir_config_parameter` key holding the last [`SafetyReport`] as JSON,
+/// written in the same transaction as [`SAFETY_LEVEL_KEY`]. It never holds
+/// the development password.
+pub const SAFETY_REPORT_KEY: &str = "odhive.safety_report";
+
 /// `web.base.url` when the instance's port is not known yet: Odoo's own
 /// default. Left unfrozen, so Odoo sets the real URL at the first admin
 /// login.
@@ -430,6 +435,10 @@ pub struct SafetyStepReport {
 pub struct SafetyReport {
     /// The level applied.
     pub level: SafetyLevel,
+    /// When it was applied (the server's clock), UTC,
+    /// `YYYY-MM-DDTHH:MM:SSZ`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_at: Option<String>,
     /// Each step of the level, in order.
     pub steps: Vec<SafetyStepReport>,
 }
@@ -542,18 +551,38 @@ pub async fn apply(
                 skipped: None,
             });
         }
+        let applied_at: String = tx
+            .query_one(
+                "SELECT to_char(pg_catalog.now() AT TIME ZONE 'UTC', \
+                                'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+                &[],
+            )
+            .await
+            .and_then(|r| r.try_get(0))
+            .map_err(server)?;
+        let report = SafetyReport {
+            level: plan.level,
+            applied_at: Some(applied_at),
+            steps,
+        };
+        let stored = serde_json::to_string(&report)
+            .map_err(|e| SafetyError::Plan(format!("the report could not be written: {e}")))?;
+        // The level and its report land together, last: a failed step above
+        // leaves neither.
         tx.execute(
-            "INSERT INTO public.ir_config_parameter (key, value) VALUES ($1, $2) \
+            "INSERT INTO public.ir_config_parameter (key, value) VALUES ($1, $2), ($3, $4) \
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-            &[&SAFETY_LEVEL_KEY, &plan.level.as_str()],
+            &[
+                &SAFETY_LEVEL_KEY,
+                &plan.level.as_str(),
+                &SAFETY_REPORT_KEY,
+                &stored,
+            ],
         )
         .await
         .map_err(server)?;
         tx.commit().await.map_err(server)?;
-        Ok(SafetyReport {
-            level: plan.level,
-            steps,
-        })
+        Ok(report)
     };
     match tokio::time::timeout(timeout, work).await {
         Ok(done) => done,

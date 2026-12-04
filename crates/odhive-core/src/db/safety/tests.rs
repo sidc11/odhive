@@ -459,8 +459,12 @@ async fn a_failed_step_changes_nothing_and_marks_nothing_safe() {
         other => panic!("{other:?}"),
     }
     assert!(err.to_string().contains("nothing was changed"));
-    // Every earlier step was rolled back.
+    // Every earlier step was rolled back, and no report was kept.
     assert_eq!(param(&c, SAFETY_LEVEL_KEY).await, None);
+    assert_eq!(param(&c, SAFETY_REPORT_KEY).await, None);
+    let stored = stored::interpret("breaks", stored::read_params(&c).await.expect("read"));
+    assert_eq!((stored.level, stored.report), (None, None));
+    assert!(stored.neutralized);
     assert_eq!(
         param(&c, "database.uuid").await.as_deref(),
         Some("prod-uuid")
@@ -489,4 +493,135 @@ async fn a_failed_step_changes_nothing_and_marks_nothing_safe() {
         Err(SafetyError::Plan(_))
     ));
     assert_eq!(param(&c, SAFETY_LEVEL_KEY).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_report_is_stored_in_the_database_with_its_level() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let mut c = fresh(&pg, "kept_report", ODOO_LIKE).await;
+    let p = plan(SafetyLevel::Anonymize, None);
+    let password = p.dev_login.as_ref().expect("dev login").password.clone();
+    let report = apply(&mut c, &p, TIMEOUT).await.expect("apply");
+    let at = report.applied_at.clone().expect("applied_at");
+    assert_eq!(at.len(), 20, "{at}");
+    assert!(at.ends_with('Z') && at.as_bytes()[10] == b'T', "{at}");
+
+    let text = param(&c, SAFETY_REPORT_KEY).await.expect("stored");
+    assert!(
+        !text.contains(&password),
+        "the dev password is never stored"
+    );
+    assert!(!text.contains(p.dev_login.as_ref().unwrap().hash()));
+    let read = stored::interpret("kept_report", stored::read_params(&c).await.expect("read"));
+    assert_eq!(read.database, "kept_report");
+    assert!(read.neutralized);
+    assert_eq!(read.level, Some(SafetyLevel::Anonymize));
+    assert_eq!(read.report.as_ref(), Some(&report));
+    assert_eq!(read.note, None);
+
+    // A second, lower level replaces both, together.
+    let again = apply(&mut c, &plan(SafetyLevel::Neutralize, Some(8123)), TIMEOUT)
+        .await
+        .expect("again");
+    let read = stored::interpret("kept_report", stored::read_params(&c).await.expect("read"));
+    assert_eq!(read.level, Some(SafetyLevel::Neutralize));
+    assert_eq!(read.report, Some(again));
+    // Odoo's `ir.config_parameter` reads both keys like any other.
+    assert_eq!(
+        count(
+            &c,
+            "SELECT count(*) FROM ir_config_parameter WHERE key LIKE 'odhive.%'"
+        )
+        .await,
+        2
+    );
+
+    // An oversized value is not read back, only its length.
+    c.execute(
+        "UPDATE ir_config_parameter SET value = repeat('x', $1) WHERE key = $2",
+        &[&(MAX_STORED_REPORT_BYTES + 1), &SAFETY_REPORT_KEY],
+    )
+    .await
+    .expect("update");
+    let raw = stored::read_params(&c).await.expect("read");
+    assert!(matches!(raw.report, Some(Err(n)) if n == MAX_STORED_REPORT_BYTES + 1));
+    let read = stored::interpret("kept_report", raw);
+    assert_eq!(read.level, Some(SafetyLevel::Neutralize));
+    assert_eq!(read.report, None);
+    assert!(read.note.unwrap().contains("more than OdHive writes"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_database_without_parameters_or_a_flag_is_not_safe() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let c = fresh(&pg, "plain", "CREATE TABLE t (id int);").await;
+    let read = stored::interpret("plain", stored::read_params(&c).await.expect("read"));
+    assert_eq!(
+        read,
+        DatabaseSafety {
+            database: "plain".into(),
+            neutralized: false,
+            level: None,
+            report: None,
+            note: None,
+        }
+    );
+    let c = fresh(
+        &pg,
+        "live",
+        "CREATE TABLE ir_config_parameter (key text PRIMARY KEY, value text NOT NULL);
+         INSERT INTO ir_config_parameter VALUES ('database.is_neutralized', ' ');",
+    )
+    .await;
+    let read = stored::interpret("live", stored::read_params(&c).await.expect("read"));
+    assert!(!read.neutralized, "a blank flag is not set, as in Odoo");
+}
+
+fn raw(level: Option<&str>, report: Option<&str>) -> stored::StoredParams {
+    stored::StoredParams {
+        neutralized: Some("True".into()),
+        level: level.map(str::to_owned),
+        report: report.map(|r| Ok(r.to_owned())),
+    }
+}
+
+#[test]
+fn stored_values_odhive_cannot_use_are_left_out_with_a_note() {
+    let good = r#"{"level":"dev-logins","steps":[{"step":"passwords","rows":3}]}"#;
+    let read = stored::interpret("d", raw(Some("dev-logins"), Some(good)));
+    assert_eq!(read.level, Some(SafetyLevel::DevLogins));
+    let report = read.report.expect("report");
+    assert_eq!(report.applied_at, None, "older reports have no time");
+    assert_eq!(rows(&report, SafetyStep::Passwords), 3);
+    assert_eq!(read.note, None);
+
+    let cases = [
+        (Some("prod"), Some(good), "not one OdHive knows"),
+        (Some("neutralize"), Some(good), "for another level"),
+        (Some("dev-logins"), Some("{not json"), "could not be read"),
+        (
+            Some("dev-logins"),
+            Some(r#"{"level":"dev-logins","steps":[{"step":"drop_tables","rows":1}]}"#),
+            "could not be read",
+        ),
+        (Some("dev-logins"), None, "before OdHive kept a report"),
+    ];
+    for (level, report, note) in cases {
+        let read = stored::interpret("d", raw(level, report));
+        assert_eq!(read.report, None, "{level:?} {report:?}");
+        assert!(
+            read.note.as_deref().is_some_and(|n| n.contains(note)),
+            "{level:?} {report:?}: {:?}",
+            read.note
+        );
+    }
+    // No level, no report: nothing to say.
+    let read = stored::interpret("d", raw(None, None));
+    assert_eq!((read.level, read.report, read.note), (None, None, None));
 }
