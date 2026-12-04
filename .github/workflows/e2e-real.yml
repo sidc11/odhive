@@ -146,7 +146,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends podman uidmap slirp4netns
           podman info --format '{{.Version.Version}} rootless={{.Host.Security.Rootless}}'
           sock="$RUNNER_TEMP/podman.sock"
-          nohup podman system service --time=0 "unix://$sock" > "$RUNNER_TEMP/podman-service.log" 2>&1 &
+          # Debug: every API call is logged (printed only when the job fails).
+          nohup podman --log-level=debug system service --time=0 "unix://$sock" > "$RUNNER_TEMP/podman-service.log" 2>&1 &
           for _ in $(seq 1 30); do [ -S "$sock" ] && break; sleep 1; done
           test -S "$sock"
           echo "ODHIVE_REAL_ENGINE_SOCKET=$sock" >> "$GITHUB_ENV"
