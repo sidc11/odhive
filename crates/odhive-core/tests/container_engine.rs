@@ -384,15 +384,16 @@ async fn refuses_containers_without_odhive_labels() {
         )
         .await
         .expect("create foreign");
-    for result in [
-        postgres::get(&engine, name).await.map(|_| ()),
-        postgres::start(&engine, name).await.map(|_| ()),
-        postgres::stop(&engine, name).await.map(|_| ()),
-        postgres::remove(&engine, data, name, false).await,
+    // Only the call's name goes into the message (never the result).
+    for (call, result) in [
+        ("get", postgres::get(&engine, name).await.map(|_| ())),
+        ("start", postgres::start(&engine, name).await.map(|_| ())),
+        ("stop", postgres::stop(&engine, name).await.map(|_| ())),
+        ("remove", postgres::remove(&engine, data, name, false).await),
     ] {
         assert!(
             matches!(result, Err(ContainerError::NotOurs(_))),
-            "{result:?}"
+            "{call} did not refuse a foreign container"
         );
     }
     assert!(
@@ -415,8 +416,20 @@ async fn refuses_containers_without_odhive_labels() {
     .await;
     assert!(
         matches!(clash, Err(ContainerError::Invalid(_))),
-        "{clash:?}"
+        "create over a foreign container was not refused"
     );
+    // Nothing made for it: no volume, no password.
+    assert!(matches!(
+        engine
+            .call(
+                Method::Get,
+                &format!("/volumes/{}", postgres::volume_name(name)),
+                None
+            )
+            .await,
+        Err(ContainerError::Api { status: 404, .. })
+    ));
+    assert!(postgres::read_password(data, name).expect("pw").is_none());
     let r = engine
         .call(Method::Get, &format!("/containers/{cname}/json"), None)
         .await
@@ -448,7 +461,7 @@ async fn refuses_containers_without_odhive_labels() {
         },
     )
     .await;
-    assert!(reused.is_err(), "foreign volume reused: {reused:?}");
+    assert!(reused.is_err(), "foreign volume reused");
     force_remove(&engine, &postgres::container_name(name)).await;
     engine
         .call(Method::Delete, &format!("/volumes/{vname}"), None)
