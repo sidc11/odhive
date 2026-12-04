@@ -1006,6 +1006,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "getrandom 0.4.3",
+ "hmac",
  "mail-parser",
  "notify",
  "proptest",
@@ -1013,6 +1014,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "sysinfo",
  "tempfile",
  "thiserror",

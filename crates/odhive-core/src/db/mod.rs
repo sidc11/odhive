@@ -12,6 +12,7 @@
 //! shows what the server is doing on the project's databases.
 //! [`active_mail_servers`] lists a database's own outgoing mail servers.
 //! [`module_states`] reads each module's state and installed version.
+//! [`safety`] holds the client-safe levels and Odoo-format password hashing.
 
 mod activity;
 pub mod archive;
@@ -25,6 +26,7 @@ mod module_states;
 mod pgclient;
 pub(crate) mod pgpass;
 mod restore;
+pub mod safety;
 mod snapshot;
 mod target;
 
