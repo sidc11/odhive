@@ -1,11 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import ContainersPanel from '../lib/containers/ContainersPanel.svelte'
+  import type { ContainersStore } from '../lib/containers/containers.svelte'
   import CheckCard from '../lib/environment/CheckCard.svelte'
   import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import { worstStatus, type EnvironmentStore } from '../lib/environment.svelte'
-  import { environment as defaultEnvironment } from '../lib/stores'
+  import { containers as defaultContainers, environment as defaultEnvironment } from '../lib/stores'
 
-  let { environment = defaultEnvironment }: { environment?: EnvironmentStore } = $props()
+  let {
+    environment = defaultEnvironment,
+    containers = defaultContainers,
+  }: { environment?: EnvironmentStore; containers?: ContainersStore } = $props()
 
   const state = $derived(environment.state)
   const report = $derived(environment.report)
@@ -90,3 +95,5 @@
 {:else if checking}
   <p class="mt-6 text-sm text-fg-muted">Checking PostgreSQL, Python, wkhtmltopdf, git, uv and Docker / Podman…</p>
 {/if}
+
+<ContainersPanel store={containers} onswitch={() => environment.check()} />

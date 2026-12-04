@@ -92,6 +92,363 @@
         }
       }
     },
+    "/api/v1/containers": {
+      "get": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Whether PostgreSQL in a container is on, the engine, and OdHive's\nPostgreSQL containers with their state, version, port, data size and\nthe projects using them. While the feature is off the engine is not\ncontacted; when it cannot be reached, `problem` says why.",
+        "operationId": "list_containers",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Containers"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Config unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Creates OdHive PostgreSQL `name` in the background: pulls the pinned\nofficial image when needed (this can take minutes), creates its data\nvolume (or reuses one kept from the same name and version) and the\ncontainer, published on `127.0.0.1` only. It is not started; projects\nusing it start it when they need it.",
+        "operationId": "create_container",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateContainer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started; the job's result is the container",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is off, or the same container is being created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad name, version or port",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/containers/settings": {
+      "put": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Turns PostgreSQL in a container on or off (`[containers] enabled` in\n`config.toml`; the engine choice and socket are kept). Answers like\n`GET /containers`. Projects set to a container cannot reach it while\nthe feature is off.",
+        "operationId": "switch_containers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContainerSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Containers"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/containers/{name}": {
+      "delete": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Removes OdHive PostgreSQL `name`. With `keep_data` its volume and\npassword stay (creating it again with the same version picks them up);\nwithout, they go too and `confirm` must be the name. Refused while an\ninstance of a project using it runs. Projects set to it keep the\nsetting and cannot reach PostgreSQL until it is created again.",
+        "operationId": "remove_container",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Container name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoveContainer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedContainer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such container",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is off, the container is in use or not OdHive's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/containers/{name}/start": {
+      "post": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Starts OdHive PostgreSQL `name` (already running is fine). A container\npublishing a port beyond `127.0.0.1` is refused.",
+        "operationId": "start_container",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Container name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContainerView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such container",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is off, or the container is not OdHive's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not published on loopback only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/containers/{name}/stop": {
+      "post": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Stops OdHive PostgreSQL `name` (already stopped is fine). Refused while\nan instance of a project using it runs.",
+        "operationId": "stop_container",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Container name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stopped",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContainerView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such container",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is off, the container is in use or not OdHive's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/environment": {
       "get": {
         "tags": [
@@ -385,7 +742,7 @@
             }
           },
           "404": {
-            "description": "Unknown source",
+            "description": "Unknown source or container",
             "content": {
               "application/json": {
                 "schema": {
@@ -395,7 +752,7 @@
             }
           },
           "409": {
-            "description": "The name or folder is taken",
+            "description": "The name or folder is taken, or PostgreSQL in a container is off",
             "content": {
               "application/json": {
                 "schema": {
@@ -406,6 +763,16 @@
           },
           "422": {
             "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -5211,6 +5578,178 @@
           }
         }
       },
+      "ContainerSwitch": {
+        "type": "object",
+        "description": "Turns PostgreSQL in a container on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "On: OdHive may talk to Docker / Podman. Off: it never does."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContainerView": {
+        "type": "object",
+        "description": "One OdHive PostgreSQL container.",
+        "required": [
+          "name",
+          "state",
+          "running",
+          "loopback_only",
+          "volume",
+          "projects"
+        ],
+        "properties": {
+          "loopback_only": {
+            "type": "boolean",
+            "description": "Every published port is on `127.0.0.1` only (OdHive refuses to start\nit otherwise)."
+          },
+          "major": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "PostgreSQL major version.",
+            "example": 17,
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "OdHive name (the engine's container is `odhive-pg-<name>`).",
+            "example": "pg17"
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Port on `127.0.0.1`.",
+            "example": 15432,
+            "minimum": 0
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Projects set to use it, by name."
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether PostgreSQL runs."
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes the data volume uses, when the engine reported it.",
+            "minimum": 0
+          },
+          "state": {
+            "type": "string",
+            "description": "Engine state: `created`, `running`, `exited`, …",
+            "example": "running"
+          },
+          "volume": {
+            "type": "string",
+            "description": "Data volume.",
+            "example": "odhive-pg-pg17-data"
+          }
+        }
+      },
+      "Containers": {
+        "type": "object",
+        "description": "PostgreSQL in a container: whether it is on, the engine and OdHive's\ncontainers.",
+        "required": [
+          "enabled",
+          "versions",
+          "containers"
+        ],
+        "properties": {
+          "containers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContainerView"
+            },
+            "description": "OdHive's PostgreSQL containers, by name."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "The feature is on (`[containers] enabled`). While off, nothing else\nis filled and the engine is never contacted."
+          },
+          "engine": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngineView",
+                "description": "The engine, when it answered."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorBody",
+                "description": "Why the engine could not be used (`engine_unavailable`,\n`engine_error`); the Environment check has the fix."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PgVersion"
+            },
+            "description": "Versions a new container can have."
+          }
+        }
+      },
+      "CreateContainer": {
+        "type": "object",
+        "description": "A container to create.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "major": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "PostgreSQL major version (see `versions`); omitted = the default.",
+            "example": 17,
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "Name (same rule as project names).",
+            "example": "pg17"
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Port on `127.0.0.1`; omitted = the first free one from 15432.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateDatabase": {
         "type": "object",
         "description": "A database to create.",
@@ -5389,6 +5928,14 @@
             "type": "string",
             "description": "Project name (`^[a-z0-9][a-z0-9_-]{0,63}$`).",
             "example": "shop"
+          },
+          "postgres_container": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OdHive PostgreSQL container the project uses (`[postgres]\ncontainer`, see `/containers`); omitted = PostgreSQL on this\nmachine. It must exist, so the feature must be on.",
+            "example": "pg17"
           },
           "python": {
             "type": [
@@ -5882,6 +6429,38 @@
           "community",
           "enterprise"
         ]
+      },
+      "EngineView": {
+        "type": "object",
+        "description": "The engine OdHive talks to.",
+        "required": [
+          "kind",
+          "version",
+          "socket"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`podman` or `docker`.",
+            "example": "podman"
+          },
+          "rootless": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it runs as this user (`null` when the socket was set by hand)."
+          },
+          "socket": {
+            "type": "string",
+            "description": "API socket."
+          },
+          "version": {
+            "type": "string",
+            "description": "Engine version.",
+            "example": "5.3.1"
+          }
+        }
       },
       "Entry": {
         "allOf": [
@@ -7515,6 +8094,26 @@
           },
           {
             "type": "object",
+            "description": "Creates an OdHive PostgreSQL container (pulling its image first).",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "create_container"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Container name."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Puts a database of a project back as a snapshot has it.",
             "required": [
               "project",
@@ -7755,6 +8354,26 @@
                   "type": "string"
                 },
                 "description": "Instances stopped because they ran on the database."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The new OdHive PostgreSQL container (not started).",
+            "required": [
+              "container",
+              "kind"
+            ],
+            "properties": {
+              "container": {
+                "$ref": "#/components/schemas/ContainerView",
+                "description": "What was created."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "create_container"
+                ]
               }
             }
           },
@@ -9896,6 +10515,27 @@
         ],
         "description": "A whole message, decoded."
       },
+      "PgVersion": {
+        "type": "object",
+        "description": "A PostgreSQL version OdHive can run.",
+        "required": [
+          "major",
+          "default"
+        ],
+        "properties": {
+          "default": {
+            "type": "boolean",
+            "description": "The one offered first."
+          },
+          "major": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Major version.",
+            "example": 17,
+            "minimum": 0
+          }
+        }
+      },
       "PortChange": {
         "type": "object",
         "description": "An automatic port that moved away from its starting point.",
@@ -10160,6 +10800,13 @@
           "path": {
             "type": "string",
             "description": "Project folder."
+          },
+          "postgres_container": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OdHive PostgreSQL container the project uses; `null` = PostgreSQL\non this machine."
           }
         }
       },
@@ -10413,6 +11060,45 @@
           "restart",
           "off"
         ]
+      },
+      "RemoveContainer": {
+        "type": "object",
+        "description": "How to remove a container.",
+        "required": [
+          "keep_data"
+        ],
+        "properties": {
+          "confirm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The container's name, typed by the user; required when the data\ngoes too."
+          },
+          "keep_data": {
+            "type": "boolean",
+            "description": "Keep the data volume (and password) so a container of the same name\nand version picks it up again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RemovedContainer": {
+        "type": "object",
+        "description": "A removed container.",
+        "required": [
+          "name",
+          "data_kept"
+        ],
+        "properties": {
+          "data_kept": {
+            "type": "boolean",
+            "description": "Whether the data volume was kept."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          }
+        }
       },
       "Requirement": {
         "type": "string",
@@ -12064,6 +12750,10 @@
     {
       "name": "mail",
       "description": "Mail caught by the projects' mail catchers"
+    },
+    {
+      "name": "containers",
+      "description": "PostgreSQL servers OdHive runs in Docker / Podman (off by default)"
     },
     {
       "name": "jobs",

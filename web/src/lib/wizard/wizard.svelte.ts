@@ -1,6 +1,6 @@
 // State and flow of the new-project wizard. The page renders it; all checks
 // and API calls live here so they can be tested without a DOM.
-import type { CreateProject, Job, Project, PythonList, SourceEntry } from '../api'
+import type { Containers, ContainerView, CreateProject, Job, Project, PythonList, SourceEntry } from '../api'
 import { ApiRequestError, type ApiClient } from '../api/client'
 import { failureOf, type Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
@@ -75,9 +75,12 @@ export function stepOfError(code: string): StepId {
   }
 }
 
+/** Create errors about the chosen PostgreSQL container (shown next to that choice). */
+const CONTAINER_ERRORS = ['unknown_container', 'containers_off', 'engine_unavailable', 'engine_error']
+
 /** Whether a create error is about a field behind the last step's Advanced switch. */
 export function isAdvancedError(code: string): boolean {
-  return stepOfError(code) === 'create' && code !== 'invalid_name' && code !== 'exists'
+  return stepOfError(code) === 'create' && code !== 'invalid_name' && code !== 'exists' && !CONTAINER_ERRORS.includes(code)
 }
 
 export type Phase =
@@ -111,9 +114,13 @@ export class ProjectWizard {
   httpPort = $state('')
   /** Keep the project's mail in OdHive's mail catcher instead of sending it. */
   catchMail = $state(true)
+  /** OdHive PostgreSQL container to use; `null` = PostgreSQL on this machine. */
+  postgresContainer = $state<string | null>(null)
 
   sources = $state<Loadable<SourceEntry[]>>({ status: 'idle' })
   pythons = $state<Loadable<PythonList>>({ status: 'idle' })
+  /** PostgreSQL in a container: offered only when it is turned on. */
+  containers = $state<Loadable<Containers>>({ status: 'idle' })
   private pythonsFor: string | null = null
 
   /** Running clone job, if any. */
@@ -166,6 +173,16 @@ export class ProjectWizard {
     return this.sources.value.filter((s) => s.edition === 'enterprise' && s.odoo_version === series)
   }
 
+  /** OdHive PostgreSQL containers to choose from (none while the feature is off). */
+  get postgresChoices(): ContainerView[] {
+    return this.containers.status === 'ready' && this.containers.value.enabled ? this.containers.value.containers : []
+  }
+
+  /** Whether to ask where PostgreSQL runs: the feature is on. */
+  get offersContainers(): boolean {
+    return this.containers.status === 'ready' && this.containers.value.enabled
+  }
+
   get defaultDb(): string {
     return `${this.name || '<name>'}_${this.instanceId || 'main'}`
   }
@@ -188,8 +205,16 @@ export class ProjectWizard {
             .find((p) => p !== null) ?? null
         )
       case 'create':
-        return nameProblem(this.name, this.takenNames) ?? this.advancedProblem
+        return nameProblem(this.name, this.takenNames) ?? this.postgresProblem ?? this.advancedProblem
     }
+  }
+
+  /** A chosen container that is not (or no longer) offered, or null. */
+  get postgresProblem(): string | null {
+    if (this.postgresContainer === null || this.containers.status !== 'ready') return null
+    return this.postgresChoices.some((c) => c.name === this.postgresContainer)
+      ? null
+      : 'Choose a PostgreSQL container, or PostgreSQL on this machine.'
   }
 
   /** What is wrong with the Python, server name, database or port fields, or null. */
@@ -225,7 +250,10 @@ export class ProjectWizard {
     this.step = index
     this.reached = Math.max(this.reached, index)
     if (STEPS[index] === 'odoo' && this.sources.status === 'idle') void this.loadSources()
-    if (STEPS[index] === 'create') void this.loadPythons()
+    if (STEPS[index] === 'create') {
+      void this.loadPythons()
+      void this.loadContainers()
+    }
   }
 
   async loadSources(): Promise<void> {
@@ -336,6 +364,30 @@ export class ProjectWizard {
     }
   }
 
+  /** Reads whether PostgreSQL in a container is on and which containers exist. */
+  loadContainers(): Promise<void> {
+    this.containersLoad ??= this.readContainers().finally(() => {
+      this.containersLoad = null
+    })
+    return this.containersLoad
+  }
+
+  private containersLoad: Promise<void> | null = null
+
+  private async readContainers(): Promise<void> {
+    this.containers = { status: 'loading' }
+    try {
+      const value = await this.api.listContainers()
+      this.containers = { status: 'ready', value }
+      if (this.postgresContainer !== null && !this.postgresChoices.some((c) => c.name === this.postgresContainer)) {
+        this.postgresContainer = null
+      }
+    } catch (error) {
+      // Not offering the choice is fine: the project uses this machine's PostgreSQL.
+      this.containers = { status: 'error', message: message(error) }
+    }
+  }
+
   addAddons(path = ''): void {
     this.addons.push(path)
   }
@@ -359,6 +411,7 @@ export class ProjectWizard {
         http_port: this.httpPort === '' ? null : Number(this.httpPort),
       },
       catch_mail: this.catchMail,
+      postgres_container: this.postgresContainer,
     }
   }
 

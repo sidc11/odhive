@@ -265,6 +265,7 @@ describe('Notifier', () => {
     expect(jobName(job('backup_database'))).toBe('Backup of shop_main')
     expect(jobName(job('snapshot_database'))).toBe('Snapshot of shop_main')
     expect(jobName(job('restore_snapshot', { snapshot: 'shop_main__snap_20261126090500' }))).toBe('Snapshot restore of shop_main')
+    expect(jobName(job('create_container', { name: 'pg17' }))).toBe('Creation of PostgreSQL container pg17')
     expect(jobToast(job('backup_database'))?.title).toBe('Backup of shop_main finished')
   })
 })

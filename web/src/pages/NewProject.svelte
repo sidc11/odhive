@@ -7,6 +7,7 @@
   import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import SetupProgress from '../lib/wizard/SetupProgress.svelte'
   import { cloneSummary } from '../lib/wizard/progress'
+  import { containerSummary } from '../lib/containers/containers.svelte'
   import { CLONE_VERSIONS, isAdvancedError, nameProblem, ProjectWizard, STEP_LABELS, STEPS } from '../lib/wizard/wizard.svelte'
   import { advanced as defaultAdvanced, type AdvancedStore } from '../lib/advanced/advanced.svelte'
   import AdvancedToggle from '../lib/advanced/AdvancedToggle.svelte'
@@ -318,6 +319,38 @@
             </p>
           </div>
 
+          {#if wizard.offersContainers}
+            <fieldset class="flex flex-col gap-2" data-testid="wizard-postgres">
+              <legend class="mb-2 text-sm font-medium">Where should PostgreSQL run?</legend>
+              <label class="flex items-start gap-2 text-sm">
+                <input type="radio" name="wiz-postgres" class="mt-0.5 accent-accent" value={null} bind:group={wizard.postgresContainer} />
+                <span>
+                  <span class="block font-medium">On this machine</span>
+                  <span class="block text-fg-muted">The PostgreSQL installed here, as Odoo's options say.</span>
+                </span>
+              </label>
+              {#each wizard.postgresChoices as c (c.name)}
+                <label class="flex items-start gap-2 text-sm">
+                  <input type="radio" name="wiz-postgres" class="mt-0.5 accent-accent" value={c.name} bind:group={wizard.postgresContainer} />
+                  <span>
+                    <span class="block font-medium">OdHive container <span class="font-mono">{c.name}</span></span>
+                    <span class="block text-fg-muted">{containerSummary(c)}{c.running ? '' : ' · started when the project needs it'}</span>
+                  </span>
+                </label>
+              {/each}
+              {#if wizard.postgresChoices.length === 0}
+                <p class="text-sm text-fg-muted">
+                  No OdHive PostgreSQL containers yet. Create one under <a
+                    href={routeHref({ name: 'environment' })}
+                    class="text-link underline underline-offset-2"
+                    onclick={router.link}>This machine</a
+                  >, then come back.
+                </p>
+              {/if}
+              {#if tried && wizard.postgresProblem}<p class="text-sm text-state-crashed">{wizard.postgresProblem}</p>{/if}
+            </fieldset>
+          {/if}
+
           <dl class="grid gap-x-4 gap-y-1 rounded-md bg-surface-sunken p-3 text-sm sm:grid-cols-[auto_1fr]" data-testid="wizard-summary">
             <dt class="text-fg-muted">Odoo</dt>
             <dd class="break-all">{wizard.communitySource?.odoo_version} · {wizard.community}{wizard.enterprise ? ` + ${wizard.enterprise}` : ''}</dd>
@@ -337,6 +370,8 @@
             <dd class="break-all">{wizard.db === '' ? wizard.defaultDb : wizard.db}</dd>
             <dt class="text-fg-muted">Mail</dt>
             <dd>{wizard.catchMail ? 'Kept in OdHive’s inbox, never sent' : 'Sent with Odoo’s own settings'}</dd>
+            <dt class="text-fg-muted">PostgreSQL</dt>
+            <dd class="break-all">{wizard.postgresContainer === null ? 'On this machine' : `OdHive container ${wizard.postgresContainer}`}</dd>
           </dl>
 
           <AdvancedToggle section="wizard" {advanced} label="Change these defaults" controls="wiz-advanced" />

@@ -87,6 +87,11 @@ const NO_MODULE = /No module named '([\w.]+)'/
 /** `no free port in range 8069..=8169`. */
 const PORT_RANGE = /port in range (\d+)\.\.=(\d+)/
 
+/** A refusal that needs no Troubleshooting entry: a sentence, steps and maybe a fix. */
+function plain(sentence: string, message: string, steps: Step[] = [], fix: Fix | null = null): Friendly {
+  return { problem: null, sentence, steps, fix, details: message.trim() === '' ? null : message }
+}
+
 function known(problem: Problem, sentence: string, message: string, steps: Step[] = [], fix: Fix | null = null): Friendly {
   return { problem, sentence, steps, fix, details: message.trim() === '' ? null : message }
 }
@@ -203,6 +208,32 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
       ])
     case 'git_missing':
       return known('git_missing', "Git isn't installed. OdHive needs it to download Odoo.", message, [], checkMachine)
+    case 'containers_off':
+      return plain(
+        'PostgreSQL in a container is turned off.',
+        message,
+        [{ text: 'Turn it on under This machine, or use PostgreSQL on this machine.' }],
+        checkMachine,
+      )
+    case 'engine_unavailable':
+      return plain(
+        "OdHive can't reach Docker or Podman.",
+        message,
+        [{ text: 'The Docker / Podman check on This machine says what is wrong and how to fix it.' }],
+        checkMachine,
+      )
+    case 'engine_error':
+      return plain('Docker or Podman refused the request.', message)
+    case 'container_in_use':
+      return plain('Odoo servers are using this PostgreSQL container.', message, [
+        { text: 'Stop the Odoo servers of the projects that use it, then try again.' },
+      ])
+    case 'unknown_container':
+      return plain("This PostgreSQL container doesn't exist (any more).", message, [
+        { text: 'Create it again under This machine, or choose another one.' },
+      ])
+    case 'not_ours':
+      return plain('That container was not made by OdHive, so OdHive leaves it alone.', message)
     default:
       break
   }

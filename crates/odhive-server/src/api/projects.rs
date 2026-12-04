@@ -50,6 +50,12 @@ pub struct CreateProject {
     /// omitted = off. The web wizard turns it on.
     #[serde(default)]
     pub catch_mail: bool,
+    /// OdHive PostgreSQL container the project uses (`[postgres]
+    /// container`, see `/containers`); omitted = PostgreSQL on this
+    /// machine. It must exist, so the feature must be on.
+    #[serde(default)]
+    #[schema(example = "pg17")]
+    pub postgres_container: Option<String>,
 }
 
 /// Settings of a project's first instance.
@@ -140,6 +146,9 @@ pub struct Project {
     pub git: Vec<GitHead>,
     /// The project's Python environment exists.
     pub has_venv: bool,
+    /// OdHive PostgreSQL container the project uses; `null` = PostgreSQL
+    /// on this machine.
+    pub postgres_container: Option<String>,
     /// Instances, in project order.
     pub instances: Vec<InstanceView>,
 }
@@ -155,6 +164,7 @@ fn broken(entry: &ProjectEntry, error: String) -> Project {
         addons_paths: Vec::new(),
         git: Vec::new(),
         has_venv: false,
+        postgres_container: None,
         instances: Vec::new(),
     }
 }
@@ -199,6 +209,7 @@ fn view(svc: &Service, cfg: &GlobalConfig, p: &LoadedProject) -> ApiResult<Proje
             .collect(),
         git: git_heads(&c.resolved_addons_paths(p.dir())),
         has_venv: venv_python(&p.dir().join(VENV_DIR)).is_file(),
+        postgres_container: c.postgres.container.clone(),
         instances,
     })
 }
@@ -252,9 +263,10 @@ pub(super) async fn get(
     responses(
         (status = CREATED, description = "Created", body = Project),
         (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
-        (status = NOT_FOUND, description = "Unknown source", body = ErrorBody),
-        (status = CONFLICT, description = "The name or folder is taken", body = ErrorBody),
+        (status = NOT_FOUND, description = "Unknown source or container", body = ErrorBody),
+        (status = CONFLICT, description = "The name or folder is taken, or PostgreSQL in a container is off", body = ErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid input", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "Docker / Podman cannot be reached", body = ErrorBody),
     ))]
 pub(super) async fn create(
     State(svc): State<Service>,
@@ -270,6 +282,9 @@ pub(super) async fn create(
         .as_deref()
         .map(|p| absolute("python", p))
         .transpose()?;
+    if let Some(name) = &req.postgres_container {
+        super::containers::ensure_exists(&svc, name).await?;
+    }
     let ws = svc.workspace().clone();
     let (cfg, project) = svc
         .edit_config(|cfg| {
@@ -285,6 +300,7 @@ pub(super) async fn create(
                 python,
                 instance: req.instance.clone().unwrap_or_default().into_instance(),
                 catch_mail: req.catch_mail,
+                postgres_container: req.postgres_container.clone(),
             };
             let project = setup::create_project(cfg, &ws, &new)?;
             Ok((cfg.clone(), project))

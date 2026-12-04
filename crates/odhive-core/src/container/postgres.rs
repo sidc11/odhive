@@ -599,6 +599,61 @@ fn volume_labels(body: &[u8]) -> Result<BTreeMap<String, String>, ContainerError
     Ok(v.labels.unwrap_or_default())
 }
 
+/// Reads a `GET /system/df` body: bytes used by each OdHive data volume
+/// (volumes without OdHive's labels, or whose size the engine did not
+/// compute, are left out).
+///
+/// # Errors
+/// [`ContainerError::BadResponse`] for anything but a disk usage object.
+pub fn parse_volume_sizes(body: &[u8]) -> Result<BTreeMap<String, u64>, ContainerError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Df {
+        #[serde(default)]
+        volumes: Option<Vec<DfVolume>>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct DfVolume {
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        labels: Option<BTreeMap<String, String>>,
+        #[serde(default)]
+        usage_data: Option<DfUsage>,
+    }
+    #[derive(Deserialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct DfUsage {
+        #[serde(default)]
+        size: i64,
+    }
+    let df: Df =
+        serde_json::from_slice(body).map_err(|e| ContainerError::BadResponse(e.to_string()))?;
+    Ok(df
+        .volumes
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|v| is_our_postgres(&v.labels.clone().unwrap_or_default()))
+        .filter_map(|v| {
+            let size = u64::try_from(v.usage_data?.size).ok()?;
+            Some((v.name, size))
+        })
+        .collect())
+}
+
+/// Bytes used by OdHive's data volumes, by volume name. The engine may take
+/// a while (it walks the volumes), so callers treat a failure as "unknown".
+///
+/// # Errors
+/// Engine errors.
+pub async fn volume_sizes(engine: &Engine) -> Result<BTreeMap<String, u64>, ContainerError> {
+    let r = engine
+        .call(Method::Get, "/system/df?type=volume", None)
+        .await?;
+    parse_volume_sizes(&r.body)
+}
+
 /// Picks the host port: `wanted` when given (it must not be another OdHive
 /// container's), otherwise the first port from [`FIRST_HOST_PORT`] that no
 /// OdHive container uses and `is_free` accepts.

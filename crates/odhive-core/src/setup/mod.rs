@@ -175,6 +175,9 @@ pub struct NewProject {
     pub instance: Instance,
     /// Turn the mail catcher on (`[mail] catch`).
     pub catch_mail: bool,
+    /// OdHive PostgreSQL container to use (`[postgres] container`); `None` =
+    /// PostgreSQL on this machine.
+    pub postgres_container: Option<String>,
 }
 
 /// Creates `<workspace>/projects/<name>/` with `addons/`, `data/`, `logs/`,
@@ -197,6 +200,10 @@ pub fn create_project(
     config.python.clone_from(&new.python);
     config.instances = vec![new.instance.clone()];
     config.mail.catch = new.catch_mail;
+    config
+        .postgres
+        .container
+        .clone_from(&new.postgres_container);
     for p in &new.addons_paths {
         let real = fs::canonicalize(p)
             .ok()

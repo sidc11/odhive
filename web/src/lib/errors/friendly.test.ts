@@ -135,6 +135,16 @@ describe('explain', () => {
     expect(explain(api(code, 'x')).problem).toBe(problem)
   })
 
+  it('container refusals say what to do and link This machine where it helps', () => {
+    const off = explain(api('containers_off', 'PostgreSQL in a container is turned off'))
+    expect(off.problem).toBeNull()
+    expect(off.sentence).toBe('PostgreSQL in a container is turned off.')
+    expect(off.fix).toMatchObject({ kind: 'link', href: '/environment' })
+    expect(explain(api('engine_unavailable', 'no socket')).sentence).toBe("OdHive can't reach Docker or Podman.")
+    expect(explain(api('container_in_use', 'stop shop/main first')).steps[0]?.text).toMatch(/Stop the Odoo servers/)
+    expect(explain(api('not_ours', 'x')).sentence).toMatch(/not made by OdHive/)
+  })
+
   it('an unknown problem keeps its message and has no Details', () => {
     const friendly = explain(api('invalid_name', 'Names use letters, digits and _'))
     expect(friendly).toEqual({ problem: null, sentence: 'Names use letters, digits and _', steps: [], fix: null, details: null })

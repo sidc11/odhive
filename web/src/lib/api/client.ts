@@ -217,6 +217,34 @@ export class ApiClient {
     return this.get('/environment')
   }
 
+  // PostgreSQL in a container (off by default)
+
+  listContainers(): Promise<Ok<'list_containers', 200>> {
+    return this.get('/containers')
+  }
+
+  /** Turns PostgreSQL in a container on or off; answers like `listContainers`. */
+  switchContainers(body: Body<'switch_containers'>): Promise<Ok<'switch_containers', 200>> {
+    return this.call('PUT', '/containers/settings', { body })
+  }
+
+  /** Starts a job that pulls the image and creates the container. */
+  createContainer(body: Body<'create_container'>): Promise<Ok<'create_container', 202>> {
+    return this.post('/containers', body)
+  }
+
+  startContainer(name: string): Promise<Ok<'start_container', 200>> {
+    return this.post(`/containers/${segment(name)}/start`)
+  }
+
+  stopContainer(name: string): Promise<Ok<'stop_container', 200>> {
+    return this.post(`/containers/${segment(name)}/stop`)
+  }
+
+  removeContainer(name: string, body: Body<'remove_container'>): Promise<Ok<'remove_container', 200>> {
+    return this.call('DELETE', `/containers/${segment(name)}`, { body })
+  }
+
   // Projects
 
   listProjects(): Promise<Ok<'list_projects', 200>> {
