@@ -11,6 +11,7 @@
 //! [`ensure_ours`] is checked before any change to a container.
 
 pub mod http;
+pub mod postgres;
 pub mod socket;
 
 use std::collections::BTreeMap;
@@ -107,6 +108,20 @@ pub enum ContainerError {
     /// Transport error.
     #[error(transparent)]
     Http(#[from] HttpError),
+    /// A request that cannot be met (bad name, unknown version, name taken…).
+    #[error("{0}")]
+    Invalid(String),
+    /// No OdHive container (or volume) has this name.
+    #[error("no OdHive PostgreSQL named {0}")]
+    NotFound(String),
+    /// Reading or writing a file OdHive keeps for a container failed.
+    #[error("{}: {source}", path.display())]
+    Io {
+        /// File involved.
+        path: PathBuf,
+        /// Underlying error.
+        source: io::Error,
+    },
 }
 
 fn list(paths: &[PathBuf]) -> String {
@@ -376,6 +391,16 @@ impl Engine {
         parse_info(&r.body)
     }
 
+    /// An engine on `socket` without a ping (tests in this crate).
+    #[cfg(test)]
+    pub(crate) fn at(socket: &Path, timeout: Duration) -> Self {
+        Self {
+            socket: socket.to_path_buf(),
+            rootless: None,
+            timeout,
+        }
+    }
+
     /// One API call; `path` is relative to [`API_PREFIX`]. A non-`2xx` status
     /// becomes [`ContainerError::Api`].
     ///
@@ -387,9 +412,25 @@ impl Engine {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<Response, ContainerError> {
+        self.call_with_timeout(method, path, body, self.timeout)
+            .await
+    }
+
+    /// [`Engine::call`] with its own `timeout` (an image pull or a stop takes
+    /// longer than the usual call).
+    ///
+    /// # Errors
+    /// See [`Engine::call`].
+    pub async fn call_with_timeout(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        timeout: Duration,
+    ) -> Result<Response, ContainerError> {
         let target = format!("{API_PREFIX}{path}");
         let body = body.map(|b| b.to_string().into_bytes());
-        let r = http::request(&self.socket, method, &target, body.as_deref(), self.timeout)
+        let r = http::request(&self.socket, method, &target, body.as_deref(), timeout)
             .await
             .map_err(|e| classify(e, &self.socket))?;
         if r.is_success() {
