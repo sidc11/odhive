@@ -3325,6 +3325,12 @@ export interface components {
              */
             configured?: string | null;
             /**
+             * @description The OdHive PostgreSQL container whose log is shown, when `source`
+             *     is `container`.
+             * @example shop
+             */
+            container?: string | null;
+            /**
              * @description PostgreSQL log files found on this machine, the most recently
              *     written first.
              */
@@ -3371,7 +3377,7 @@ export interface components {
          * @description Where the log shown comes from.
          * @enum {string}
          */
-        PostgresLogKind: "file" | "journal";
+        PostgresLogKind: "file" | "journal" | "container";
         /** @description The file to show for a project. */
         PostgresLogSource: {
             /**

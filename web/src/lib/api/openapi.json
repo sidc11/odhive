@@ -9975,6 +9975,14 @@
             ],
             "description": "The file set for the project (`postgres_log`), as written there;\n`null` = the first one found is shown."
           },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The OdHive PostgreSQL container whose log is shown, when `source`\nis `container`.",
+            "example": "shop"
+          },
           "found": {
             "type": "array",
             "items": {
@@ -10051,7 +10059,8 @@
         "description": "Where the log shown comes from.",
         "enum": [
           "file",
-          "journal"
+          "journal",
+          "container"
         ]
       },
       "PostgresLogSource": {

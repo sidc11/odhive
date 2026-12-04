@@ -1,5 +1,5 @@
-//! The PostgreSQL logs being followed (files and journal units), shared by
-//! every request.
+//! The PostgreSQL logs being followed (files, journal units and OdHive
+//! PostgreSQL containers), shared by every request.
 //!
 //! A log is opened on its first request and then polled by each request
 //! for it: no task runs in the background. Tails nobody asked for within
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use odhive_core::logs::store::{Page, Record};
-use odhive_core::pglog::{Journal, JournalError, JournalTail, PgLogTail, Zones};
+use odhive_core::pglog::{ContainerLogTail, Journal, JournalError, JournalTail, PgLogTail, Zones};
 
 /// A tail nobody read for this long is closed.
 pub const IDLE: Duration = Duration::from_secs(300);
@@ -28,6 +28,9 @@ pub(crate) enum Source {
     File(PgLogTail),
     /// A unit's lines in the journal.
     Journal(JournalTail),
+    /// An OdHive PostgreSQL container's log (fed by the caller from the
+    /// engine; polling it reads nothing).
+    Container(ContainerLogTail),
 }
 
 /// Why a log could not be read.
@@ -43,6 +46,7 @@ impl Source {
         match self {
             Self::File(t) => t.poll().map_err(ReadError::File),
             Self::Journal(t) => t.poll().map_err(ReadError::Journal),
+            Self::Container(_) => Ok(()),
         }
     }
 
@@ -51,6 +55,7 @@ impl Source {
         match self {
             Self::File(t) => t.read_from(from, limit),
             Self::Journal(t) => t.read_from(from, limit),
+            Self::Container(t) => t.read_from(from, limit),
         }
     }
 
@@ -59,6 +64,7 @@ impl Source {
         match self {
             Self::File(t) => t.tail(n),
             Self::Journal(t) => t.tail(n),
+            Self::Container(t) => t.tail(n),
         }
     }
 
@@ -67,6 +73,7 @@ impl Source {
         match self {
             Self::File(t) => t.next_seq(),
             Self::Journal(t) => t.next_seq(),
+            Self::Container(t) => t.next_seq(),
         }
     }
 }
@@ -84,6 +91,7 @@ pub(crate) struct Tail {
 enum Key {
     File(PathBuf),
     Journal(Journal),
+    Container(String),
 }
 
 #[derive(Debug)]
@@ -112,6 +120,18 @@ impl PgLogs {
         self.get_or_open(Key::Journal(journal.clone()), || {
             JournalTail::open(journal.clone(), Zones::system()).map(Source::Journal)
         })
+    }
+
+    /// The tail of OdHive PostgreSQL `name`'s log, opened (empty) if needed.
+    pub fn get_container(&self, name: &str) -> Arc<Tail> {
+        let opened: Result<_, std::convert::Infallible> =
+            self.get_or_open(Key::Container(name.to_owned()), || {
+                Ok(Source::Container(ContainerLogTail::new(
+                    name,
+                    Zones::system(),
+                )))
+            });
+        opened.unwrap_or_else(|never| match never {})
     }
 
     fn get_or_open<E>(

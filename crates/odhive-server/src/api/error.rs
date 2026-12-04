@@ -320,7 +320,7 @@ impl From<SnapshotError> for ApiError {
             SnapshotError::SnapshotNotFound(_) => Self::not_found("snapshot_not_found", msg),
             SnapshotError::Exists(_) => Self::conflict("snapshot_exists", msg),
             SnapshotError::InUse { .. } => Self::conflict("database_in_use", msg),
-            SnapshotError::Server(_) => {
+            SnapshotError::Server(_) | SnapshotError::Container(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", msg)
             }
             SnapshotError::Spawn { .. }
@@ -341,7 +341,10 @@ impl From<BackupError> for ApiError {
             BackupError::InvalidFile(_) => Self::bad_request("invalid_backup_name", msg),
             BackupError::FileNotFound(_) => Self::not_found("backup_not_found", msg),
             BackupError::FileExists(_) => Self::conflict("backup_exists", msg),
-            BackupError::Server(_) => {
+            BackupError::ZipNeedsLocalClient { .. } => {
+                Self::conflict("zip_needs_local_client", msg)
+            }
+            BackupError::Server(_) | BackupError::Container(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", msg)
             }
             BackupError::Spawn { .. } | BackupError::Failed { .. } | BackupError::Io { .. } => {
@@ -358,7 +361,7 @@ impl From<RestoreError> for ApiError {
             RestoreError::Request(e) => e.into(),
             RestoreError::Exists(_) => Self::conflict("database_exists", msg),
             RestoreError::FilestoreExists(_) => Self::conflict("filestore_exists", msg),
-            RestoreError::Server(_) => {
+            RestoreError::Server(_) | RestoreError::Container(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", msg)
             }
             RestoreError::MissingTool { .. } => Self::conflict("pg_tools_missing", msg),

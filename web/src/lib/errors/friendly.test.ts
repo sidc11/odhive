@@ -24,6 +24,12 @@ describe('explain', () => {
     expect(friendly.fix?.kind).toBe('link')
   })
 
+  it('a zip backup without fitting local tools points to the dump format', () => {
+    const friendly = explain(api('zip_needs_local_client', 'an Odoo zip backup runs pg_dump on this machine'))
+    expect(friendly.problem).toBe('postgres_tools_missing')
+    expect(friendly.steps[0]?.text).toMatch(/dump format/)
+  })
+
   it('port taken: names the range it tried', () => {
     const friendly = explain(api('ports_unavailable', 'no free port in range 8069..=8169'))
     expect(friendly.problem).toBe('port_taken')

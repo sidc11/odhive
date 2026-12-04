@@ -13,13 +13,14 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use odhive_core::conf::{DATA_DIR, MASK};
 use odhive_core::config::GlobalConfig;
+use odhive_core::container::postgres::PgConnection;
 use odhive_core::db::archive::{self, ExtractLimits};
 use odhive_core::db::{
     self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
     DEFAULT_LOGIN, DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError,
-    DuplicateEvent, DuplicateRequest, DuplicateStep, NewDatabase, OdooCommand, PgTarget, PgTools,
-    RestoreError, RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent, SnapshotStep,
-    Snapshots,
+    DuplicateEvent, DuplicateRequest, DuplicateStep, NewDatabase, OdooCommand, PgClient, PgTarget,
+    PgTools, RestoreError, RestoreOptions, RestoreRequest, SnapshotError, SnapshotEvent,
+    SnapshotStep, Snapshots,
 };
 use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
@@ -354,9 +355,9 @@ pub(super) async fn restore(
     }
     let config = &project.config;
     let options = &config.odoo_options;
-    let target = svc.pg_target_ready(&cfg, config).await?;
+    let (target, conn) = svc.pg_target_and_connection(&cfg, config, true).await?;
     let timeout = svc.env_options().timeout;
-    let tools = pg_tools(config, timeout).await?;
+    let tools = pg_client(&cfg, config, conn, timeout).await?;
     if db::exists(&target, &q.name, timeout).await? {
         return Err(db::CreateError::Exists(q.name).into());
     }
@@ -391,7 +392,7 @@ pub(super) async fn restore(
     if format.uses_psql() && !tools.psql_can_restrict() {
         return Err(RestoreError::PsqlTooOld {
             version: tools
-                .psql_version
+                .psql_version()
                 .map_or_else(|| "unknown".into(), |(a, b)| format!("{a}.{b}")),
         }
         .into());
@@ -762,14 +763,11 @@ async fn project_snapshots(
     dir: &Path,
     timeout: std::time::Duration,
 ) -> ApiResult<Snapshots> {
+    // Listing does not start a stopped container; changes do.
+    let (target, conn) = svc.pg_target_and_connection(cfg, config, ready).await?;
     Ok(Snapshots {
-        // Listing does not start a stopped container; changes do.
-        target: if ready {
-            svc.pg_target_ready(cfg, config).await?
-        } else {
-            svc.pg_target(cfg, config).await?
-        },
-        tools: pg_tools(config, timeout).await?,
+        target,
+        tools: pg_client(cfg, config, conn, timeout).await?,
         cwd: dir.to_path_buf(),
         env: config.env.clone(),
         backups_dir: dir.join(BACKUPS_DIR),
@@ -1033,21 +1031,29 @@ pub(super) async fn delete_snapshot(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The project's `PgTools` (from `pg_path`, else the project's `PATH`, else
-/// the service's).
-async fn pg_tools(config: &ProjectConfig, timeout: std::time::Duration) -> ApiResult<PgTools> {
+/// The client tools a project's database job runs: this machine's (from
+/// `pg_path`, else the project's `PATH`, else the service's), or those in
+/// its OdHive PostgreSQL container `conn` when these are missing or older
+/// than its server ([`PgClient::choose`]).
+async fn pg_client(
+    cfg: &GlobalConfig,
+    config: &ProjectConfig,
+    conn: Option<PgConnection>,
+    timeout: std::time::Duration,
+) -> ApiResult<PgClient> {
     let path_var = config
         .env
         .0
         .get("PATH")
         .map(OsString::from)
         .or_else(|| std::env::var_os("PATH"));
-    Ok(PgTools::find(
+    let local = PgTools::find(
         db::pg_path_option(&config.odoo_options).as_deref(),
         path_var.as_deref(),
         timeout,
     )
-    .await?)
+    .await;
+    Ok(PgClient::choose(local, conn, &cfg.containers).await?)
 }
 
 /// A backup to make.
@@ -1173,9 +1179,10 @@ pub(super) async fn backup(
         return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
     }
     let config = &project.config;
-    let target = svc.pg_target_ready(&cfg, config).await?;
+    let (target, conn) = svc.pg_target_and_connection(&cfg, config, true).await?;
     let timeout = svc.env_options().timeout;
-    let tools = pg_tools(config, timeout).await?;
+    let tools = pg_client(&cfg, config, conn, timeout).await?;
+    db::check_backup_client(req.format, &tools)?;
     if !lists(&svc, config, &target, &database).await? {
         return Err(BackupError::NotFound(database).into());
     }

@@ -11,6 +11,7 @@ function log(extra: Partial<PostgresLog> = {}): PostgresLog {
   return {
     source: 'file',
     unit: null,
+    container: null,
     path: FOUND,
     configured: null,
     found: [FOUND, '/var/log/postgresql/postgresql-15-main.log'],
@@ -50,6 +51,14 @@ describe('PostgresLogPanel', () => {
     expect(await screen.findByTestId('postgres-log-path')).toHaveTextContent('postgresql.service')
     expect(screen.getByText('Journal')).toBeInTheDocument()
     expect(screen.getByText('(systemd journal)')).toBeInTheDocument()
+  })
+
+  it('shows the container of a project on OdHive PostgreSQL, with no file to choose', async () => {
+    setup(log({ source: 'container', container: 'shop', path: null, found: [] }))
+    expect(await screen.findByTestId('postgres-log-path')).toHaveTextContent('shop')
+    expect(screen.getByText('Container')).toBeInTheDocument()
+    expect(screen.getByText('(OdHive PostgreSQL)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Change…' })).not.toBeInTheDocument()
   })
 
   it('explains a log it may not read', async () => {

@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
+use odhive_core::container::postgres::PgConnection;
 use odhive_core::db::{self, PgTarget};
 use odhive_core::envcheck::CheckOptions;
 use odhive_core::launch::{self, LoadedProject, Prepared, Target};
@@ -451,6 +452,29 @@ impl Service {
             pgsource::READY_TIMEOUT,
         )
         .await
+    }
+
+    /// [`Service::pg_target`] (`ready`: [`Service::pg_target_ready`]) with
+    /// the container's connection, for a job that runs PostgreSQL client
+    /// tools ([`odhive_core::db::PgClient`]).
+    pub(crate) async fn pg_target_and_connection(
+        &self,
+        cfg: &GlobalConfig,
+        config: &ProjectConfig,
+        ready: bool,
+    ) -> Result<(PgTarget, Option<PgConnection>), PgSourceError> {
+        let data_dir = &self.inner.paths.data_dir;
+        if ready {
+            pgsource::ready_target_and_connection(
+                &cfg.containers,
+                data_dir,
+                config,
+                pgsource::READY_TIMEOUT,
+            )
+            .await
+        } else {
+            pgsource::target_and_connection(&cfg.containers, data_dir, config).await
+        }
     }
 
     /// With the mail catcher on, looks for outgoing mail servers switched

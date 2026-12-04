@@ -1,6 +1,8 @@
 //! `/projects/{name}/postgres/log`: the PostgreSQL server log, read-only.
 //!
-//! The log is the project's `postgres_log` file, else the most recently
+//! For a project on an OdHive PostgreSQL container the log is the
+//! container's, read from the engine ([`odhive_core::container::logs`]).
+//! Otherwise it is the project's `postgres_log` file, else the most recently
 //! written file OdHive finds ([`odhive_core::pglog::detect`]), else the
 //! server unit's lines in the journal ([`odhive_core::pglog::journal`]).
 //! Clients poll: each request reads what was written since the last one.
@@ -11,15 +13,18 @@ use std::sync::{Arc, PoisonError};
 
 use axum::Json;
 use axum::extract::State;
+use odhive_core::config::GlobalConfig;
+use odhive_core::container::{ContainerError, Engine, logs as container_logs};
 use odhive_core::logs::store::Record;
 use odhive_core::pglog::{self, JournalError, LogPathError};
+use odhive_core::pgsource::{self, PgSourceError};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
 use super::error::{ApiError, ApiResult, ErrorBody};
 use super::instances::MAX_LOG_LIMIT;
 use super::{Body, Params, QueryArgs};
-use crate::pglogs::{ReadError, Tail};
+use crate::pglogs::{ReadError, Source, Tail};
 use crate::service::Service;
 
 /// Entries sent by default when `from` is not given.
@@ -59,6 +64,9 @@ pub enum PostgresLogKind {
     File,
     /// The server unit's lines in the systemd journal (`unit`).
     Journal,
+    /// The log of the project's OdHive PostgreSQL container (`container`),
+    /// kept by Docker or Podman.
+    Container,
 }
 
 /// The PostgreSQL server log.
@@ -73,6 +81,10 @@ pub struct PostgresLog {
     /// `journal`.
     #[schema(example = "postgresql.service")]
     pub unit: Option<String>,
+    /// The OdHive PostgreSQL container whose log is shown, when `source`
+    /// is `container`.
+    #[schema(example = "shop")]
+    pub container: Option<String>,
     /// The file set for the project (`postgres_log`), as written there;
     /// `null` = the first one found is shown.
     pub configured: Option<String>,
@@ -114,6 +126,7 @@ fn failed(status: PostgresLogStatus, message: String, hint: Option<String>) -> P
         source: PostgresLogKind::File,
         path: None,
         unit: None,
+        container: None,
         configured: None,
         found: Vec::new(),
         status,
@@ -216,6 +229,71 @@ fn journal_failed(e: &JournalError) -> PostgresLog {
     }
 }
 
+/// The log of OdHive PostgreSQL `name`: what the engine kept since the last
+/// request is fetched first (never followed), then the entries `q` asks for.
+async fn read_container(
+    svc: &Service,
+    cfg: &GlobalConfig,
+    name: &str,
+    q: &PostgresLogQuery,
+) -> PostgresLog {
+    let shared = svc.pg_logs().get_container(name);
+    let wanted = match &mut *shared.tail.lock().unwrap_or_else(PoisonError::into_inner) {
+        Source::Container(t) => t.request(),
+        _ => None,
+    };
+    if let Some(r) = wanted {
+        let fetched = async {
+            let engine = Engine::connect(&cfg.containers).await?;
+            container_logs::read(&engine, name, r.since, r.tail).await
+        }
+        .await;
+        match fetched {
+            Ok(lines) => {
+                if let Source::Container(t) =
+                    &mut *shared.tail.lock().unwrap_or_else(PoisonError::into_inner)
+                {
+                    t.feed(lines);
+                }
+            }
+            Err(e) => {
+                let mut out = container_failed(name, e);
+                out.source = PostgresLogKind::Container;
+                out.container = Some(name.to_owned());
+                return out;
+            }
+        }
+    }
+    let mut out = match entries(&shared, q) {
+        Ok(log) => log,
+        Err(_) => failed(
+            PostgresLogStatus::Unreadable,
+            "cannot read the container's log".to_owned(),
+            None,
+        ),
+    };
+    out.source = PostgresLogKind::Container;
+    out.container = Some(name.to_owned());
+    out
+}
+
+fn container_failed(name: &str, e: ContainerError) -> PostgresLog {
+    let status = match e {
+        ContainerError::NotFound(_) => PostgresLogStatus::NotFound,
+        _ => PostgresLogStatus::Unreadable,
+    };
+    let err = PgSourceError::Container {
+        name: name.to_owned(),
+        source: e,
+    };
+    let hint = pgsource::failure_check(&err).fix.map(|f| f.text);
+    failed(
+        status,
+        format!("cannot read the container's log: {err}"),
+        hint,
+    )
+}
+
 fn not_found_hint() -> String {
     "Debian and Ubuntu log to /var/log/postgresql/; servers run by a postgresql.service unit are read from the journal. If your server logs elsewhere (its log_directory), choose that file.".to_owned()
 }
@@ -236,6 +314,7 @@ fn entries(shared: &Tail, q: &PostgresLogQuery) -> Result<PostgresLog, ReadError
         source: PostgresLogKind::File,
         path: None,
         unit: None,
+        container: None,
         configured: None,
         found: Vec::new(),
         status: PostgresLogStatus::Ok,
@@ -282,7 +361,10 @@ pub(super) async fn get(
             format!("limit must be at most {MAX_LOG_LIMIT}"),
         ));
     }
-    let (_, project) = svc.project(&name)?;
+    let (cfg, project) = svc.project(&name)?;
+    if let Some(container) = pgsource::container(&project.config) {
+        return Ok(Json(read_container(&svc, &cfg, container, &q).await));
+    }
     let configured = project.config.postgres_log.clone();
     Ok(Json(answer(svc, configured, q).await?))
 }

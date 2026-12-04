@@ -121,11 +121,22 @@ pub async fn target(
     data_dir: &Path,
     config: &ProjectConfig,
 ) -> Result<PgTarget, PgSourceError> {
+    Ok(target_and_connection(settings, data_dir, config).await?.0)
+}
+
+/// [`target`] and the container's connection (`None` for a project using
+/// PostgreSQL on this machine), without starting it.
+///
+/// # Errors
+/// See [`connection`].
+pub async fn target_and_connection(
+    settings: &ContainerSettings,
+    data_dir: &Path,
+    config: &ProjectConfig,
+) -> Result<(PgTarget, Option<PgConnection>), PgSourceError> {
     let conn = connection(settings, data_dir, config).await?;
-    Ok(PgTarget::for_project(
-        &options(config, conn.as_ref()),
-        &config.env,
-    ))
+    let target = PgTarget::for_project(&options(config, conn.as_ref()), &config.env);
+    Ok((target, conn))
 }
 
 /// [`target`], after [`ensure_ready`]: for an action on the project's
@@ -139,11 +150,28 @@ pub async fn ready_target(
     config: &ProjectConfig,
     timeout: Duration,
 ) -> Result<PgTarget, PgSourceError> {
+    Ok(
+        ready_target_and_connection(settings, data_dir, config, timeout)
+            .await?
+            .0,
+    )
+}
+
+/// [`ready_target`] and the container's connection (`None` for a project
+/// using PostgreSQL on this machine): for a job that may run the client
+/// tools inside the container ([`crate::db::PgClient`]).
+///
+/// # Errors
+/// See [`ensure_ready`].
+pub async fn ready_target_and_connection(
+    settings: &ContainerSettings,
+    data_dir: &Path,
+    config: &ProjectConfig,
+    timeout: Duration,
+) -> Result<(PgTarget, Option<PgConnection>), PgSourceError> {
     let conn = ensure_ready(settings, data_dir, config, timeout).await?;
-    Ok(PgTarget::for_project(
-        &options(config, conn.as_ref()),
-        &config.env,
-    ))
+    let target = PgTarget::for_project(&options(config, conn.as_ref()), &config.env);
+    Ok((target, conn))
 }
 
 /// For a project with a container: starts it when stopped and waits up to
