@@ -2,11 +2,14 @@
   import FriendlyError from '../errors/FriendlyError.svelte'
   import { explain } from '../errors/friendly'
   import { databaseOutcome, databaseStages, type DatabaseJob, type StageState } from './progress'
+  import SafetyReportView from './SafetyReportView.svelte'
+  import { jobSafetyReport } from './safety'
 
   let { job }: { job: DatabaseJob } = $props()
 
   const stages = $derived(databaseStages(job))
   const outcome = $derived(databaseOutcome(job))
+  const safety = $derived(jobSafetyReport(job))
   /** Lines of tool output shown (the job keeps more). */
   const TAIL = 40
   const tail = $derived(job.output.slice(-TAIL))
@@ -52,6 +55,8 @@
   {outcome}
 </p>
 {/if}
+
+{#if safety}<SafetyReportView report={safety} />{/if}
 
 {#if tail.length > 0}
   <details class="mt-4" open={job.state === 'failed'}>

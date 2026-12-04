@@ -15,13 +15,16 @@ use std::fmt;
 use std::str::FromStr;
 
 mod steps;
+mod stored;
 #[cfg(test)]
 mod tests;
 
 pub use steps::{
     DEV_PASSWORD_LEN, DevLogin, NEUTRALIZE_MAIL_HOST, PLACEHOLDER_BASE_URL, SAFETY_LEVEL_KEY,
-    SafetyError, SafetyPlan, SafetyReport, SafetyStep, SafetyStepReport, apply, random_uuid,
+    SAFETY_REPORT_KEY, SafetyError, SafetyPlan, SafetyReport, SafetyStep, SafetyStepReport, apply,
+    random_uuid,
 };
+pub use stored::{DatabaseSafety, MAX_STORED_REPORT_BYTES, read as read_stored};
 
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};

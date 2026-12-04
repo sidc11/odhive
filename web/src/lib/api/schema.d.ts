@@ -575,6 +575,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/databases/{database}/safety": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How safe a database of the project is: Odoo's neutralized flag, the
+         *     level OdHive made it safe at (restore, duplicate) and that level's
+         *     report: each step, the rows it changed, and why a step was skipped
+         *     (e.g. the module is not installed). The report is kept inside the
+         *     database (`ir_config_parameter`), written in the same transaction as the
+         *     steps, so it goes along with copies and backups; it never holds the
+         *     development password. Reading never changes anything. A stored level or
+         *     report OdHive can't use is left out and `note` says why.
+         */
+        get: operations["get_project_database_safety"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/databases/{database}/snapshot": {
         parameters: {
             query?: never;
@@ -1976,6 +2002,17 @@ export interface components {
             hidden: number;
             /** @description The connection settings used (never the password). */
             settings: components["schemas"]["ConnectionSettings"];
+        };
+        /** @description What a database says about how safe it is. */
+        DatabaseSafety: {
+            /** @description The database. */
+            database: string;
+            level?: components["schemas"]["SafetyLevel"] | null;
+            /** @description Odoo's `database.is_neutralized` flag is set. */
+            neutralized: boolean;
+            /** @description Why a stored level or report could not be used, when it could not. */
+            note?: string | null;
+            report?: components["schemas"]["SafetyReport"] | null;
         };
         /** @description [`health`]'s answer. */
         DbHealth: {
@@ -3875,6 +3912,11 @@ export interface components {
         SafetyLevel: "neutralize" | "dev-logins" | "anonymize";
         /** @description What [`apply`] changed. */
         SafetyReport: {
+            /**
+             * @description When it was applied (the server's clock), UTC,
+             *     `YYYY-MM-DDTHH:MM:SSZ`.
+             */
+            applied_at?: string | null;
             /** @description The level applied. */
             level: components["schemas"]["SafetyLevel"];
             /** @description Each step of the level, in order. */
@@ -5728,6 +5770,58 @@ export interface operations {
             };
             /** @description Instances run on the source, the copy or its filestore exists, a job works on either database, the project has no venv or is being set up */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_database_safety: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Database name */
+                database: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabaseSafety"];
+                };
+            };
+            /** @description Invalid database name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, or the project does not list this database */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

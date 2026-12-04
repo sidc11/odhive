@@ -15,7 +15,7 @@ use odhive_core::conf::{DATA_DIR, MASK};
 use odhive_core::config::GlobalConfig;
 use odhive_core::container::postgres::PgConnection;
 use odhive_core::db::archive::{self, ExtractLimits};
-use odhive_core::db::safety::SafetyLevel;
+use odhive_core::db::safety::{self, DatabaseSafety, SafetyLevel};
 use odhive_core::db::{
     self, Activity, Backup, BackupError, BackupFormat, BackupRequest, DEFAULT_LANGUAGE,
     DEFAULT_LOGIN, DatabaseList, DbHealth, DeleteError, DeleteEvent, DeleteStep, DuplicateError,
@@ -591,6 +591,42 @@ pub(super) async fn delete(
         })
     })?;
     Ok((StatusCode::ACCEPTED, Json(job)))
+}
+
+/// How safe a database of the project is: Odoo's neutralized flag, the
+/// level OdHive made it safe at (restore, duplicate) and that level's
+/// report: each step, the rows it changed, and why a step was skipped
+/// (e.g. the module is not installed). The report is kept inside the
+/// database (`ir_config_parameter`), written in the same transaction as the
+/// steps, so it goes along with copies and backups; it never holds the
+/// development password. Reading never changes anything. A stored level or
+/// report OdHive can't use is left out and `note` says why.
+#[utoipa::path(operation_id = "get_project_database_safety", get, path = "/projects/{name}/databases/{database}/safety", tag = "databases",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("database" = String, Path, description = "Database name"),
+    ),
+    responses(
+        (status = OK, description = "Success", body = DatabaseSafety),
+        (status = BAD_REQUEST, description = "Invalid database name", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project, or the project does not list this database", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "PostgreSQL cannot be used", body = ErrorBody),
+    ))]
+pub(super) async fn safety(
+    State(svc): State<Service>,
+    Params((name, database)): Params<(String, String)>,
+) -> ApiResult<Json<DatabaseSafety>> {
+    odhive_core::names::validate_db_name(&database).map_err(DeleteError::from)?;
+    let (cfg, project) = svc.project(&name)?;
+    let config = &project.config;
+    let target = svc.pg_target_ready(&cfg, config).await?;
+    if !lists(&svc, config, &target, &database).await? {
+        return Err(DeleteError::NotFound(database).into());
+    }
+    let read = safety::read_stored(&target, &database, svc.env_options().timeout)
+        .await
+        .map_err(DeleteError::Server)?;
+    Ok(Json(read))
 }
 
 /// Whether the project lists `database`: owned by its role, not a template
