@@ -590,6 +590,21 @@ async fn large_dump_streams_through_exec_into_a_file_and_back() {
     let size = std::fs::metadata(&file).expect("dump").len();
     assert!(size > 30 << 20, "dump only {size} bytes");
 
+    // The backup's check: `pg_restore --list` reads only the table of
+    // contents and exits with most of its stdin unread.
+    let done = tools
+        .run(
+            PgTool::PgRestore,
+            &["--list".to_owned()],
+            ToolInput::File(&file),
+            ToolOutput::Lines,
+            &mut |_| {},
+        )
+        .await
+        .expect("pg_restore --list exiting early is not a transport error");
+    assert_eq!(done.code, Some(0), "pg_restore --list: {}", done.tail);
+    assert!(done.tail.contains("TABLE DATA public t"), "{}", done.tail);
+
     psql(&engine, &conn, "CREATE DATABASE big_copy").await;
     let done = tools
         .run(

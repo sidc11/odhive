@@ -201,6 +201,7 @@ where
     // it) until the output has ended: rootless Podman passes that EOF on to
     // conmon and resets the connection when the program has already exited.
     let mut unused_write_half = None;
+    let reset_ends_output = stdin.is_some();
     let feeder = match stdin {
         Some(mut input) => Some(tokio::spawn(async move {
             tokio::io::copy(&mut input, &mut wr).await?;
@@ -214,7 +215,7 @@ where
 
     let mut reader = std::io::Cursor::new(leftover).chain(rd);
     let mut stderr = Vec::new();
-    while let Some((kind, len)) = read_frame_header(&mut reader).await? {
+    while let Some((kind, len)) = read_frame_header(&mut reader, reset_ends_output).await? {
         let mut left = u64::from(len);
         let mut buf = vec![0u8; 64 * 1024];
         while left > 0 {
@@ -291,13 +292,33 @@ fn status_of(head: &[u8]) -> Result<u16, ContainerError> {
 }
 
 /// The next frame's stream and length; `None` at a clean end.
+///
+/// With `reset_is_end`, a connection reset before the first byte of a header
+/// is an end too: a program may exit without reading all its stdin (`pg_restore
+/// --list` reads only the table of contents), and rootless Podman then closes
+/// the connection with our unread input in it, which resets it after the last
+/// frame. The exit code (read afterwards) still tells whether it succeeded.
 async fn read_frame_header<R: AsyncRead + Unpin>(
     rd: &mut R,
+    reset_is_end: bool,
 ) -> Result<Option<(u8, u32)>, ContainerError> {
     let mut head = [0u8; 8];
     let mut got = 0;
     while got < head.len() {
-        let n = rd.read(&mut head[got..]).await.map_err(HttpError::Io)?;
+        let n = match rd.read(&mut head[got..]).await {
+            Ok(n) => n,
+            Err(e)
+                if got == 0
+                    && reset_is_end
+                    && matches!(
+                        e.kind(),
+                        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe
+                    ) =>
+            {
+                return Ok(None);
+            }
+            Err(e) => return Err(HttpError::Io(e).into()),
+        };
         if n == 0 {
             return if got == 0 {
                 Ok(None)
