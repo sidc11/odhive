@@ -114,6 +114,7 @@
   {#key actions.productionWarning}
     <ProductionCheckDialog
       warning={actions.productionWarning}
+      onmakesafe={() => void actions.makeSafeNow()}
       onanyway={() => void actions.startAnyway()}
       oncancel={() => actions.cancelProductionWarning()}
     />

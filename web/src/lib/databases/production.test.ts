@@ -37,10 +37,11 @@ describe('production check', () => {
     ])
   })
 
-  it('asks before starting: Start anyway or Cancel, Cancel focused', async () => {
+  it('asks before starting: Make safe now, Start anyway or Cancel, Cancel focused', async () => {
+    const onmakesafe = vi.fn()
     const onanyway = vi.fn()
     const oncancel = vi.fn()
-    render(ProductionCheckDialog, { warning: warning(check), onanyway, oncancel })
+    render(ProductionCheckDialog, { warning: warning(check), onmakesafe, onanyway, oncancel })
     const dialog = screen.getByTestId('production-check-dialog')
     expect(within(dialog).getByText('client_prod looks like a production database')).toBeTruthy()
     const live = within(dialog).getByTestId('production-live')
@@ -50,10 +51,25 @@ describe('production check', () => {
     expect(onanyway).toHaveBeenCalledOnce()
     await fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(oncancel).toHaveBeenCalledOnce()
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Make safe now' }))
+    expect(onmakesafe).toHaveBeenCalledOnce()
+    expect(dialog.textContent).toContain('takes a snapshot first')
+  })
+
+  it('offers Make safe now only for a database that exists', () => {
+    render(ProductionCheckDialog, {
+      warning: warning({ ...check, exists: false }),
+      onmakesafe: vi.fn(),
+      onanyway: vi.fn(),
+      oncancel: vi.fn(),
+    })
+    expect(screen.queryByRole('button', { name: 'Make safe now' })).toBeNull()
+    expect(screen.getByText(/restore or duplicate it with a safety level/)).toBeTruthy()
   })
 
   it("shows the server's message when the check could not be read", () => {
-    render(ProductionCheckDialog, { warning: warning(null), onanyway: vi.fn(), oncancel: vi.fn() })
+    render(ProductionCheckDialog, { warning: warning(null), onmakesafe: vi.fn(), onanyway: vi.fn(), oncancel: vi.fn() })
+    expect(screen.queryByRole('button', { name: 'Make safe now' })).toBeNull()
     expect(screen.getByTestId('production-message').textContent).toContain('not neutralized and still live')
     expect(screen.getByText('the database of main looks like a production database')).toBeTruthy()
   })

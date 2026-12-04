@@ -12,7 +12,8 @@
 //! shows what the server is doing on the project's databases.
 //! [`active_mail_servers`] lists a database's own outgoing mail servers.
 //! [`module_states`] reads each module's state and installed version.
-//! [`safety`] holds the client-safe levels and Odoo-format password hashing.
+//! [`safety`] holds the client-safe levels and Odoo-format password hashing;
+//! [`make_safe()`] applies them to a database OdHive already has.
 
 mod activity;
 pub mod archive;
@@ -22,6 +23,7 @@ mod delete;
 mod duplicate;
 mod list;
 mod mail_servers;
+mod make_safe;
 mod module_states;
 mod pgclient;
 pub(crate) mod pgpass;
@@ -54,6 +56,9 @@ pub use duplicate::{
 };
 pub use list::{Database, DatabaseList, list};
 pub use mail_servers::{MAX_LISTED_SERVERS, MailServer, active_mail_servers};
+pub use make_safe::{
+    MadeSafe, MakeSafeError, MakeSafeEvent, MakeSafeRequest, MakeSafeStep, make_safe,
+};
 pub use module_states::{
     DatabaseModule, DatabaseModules, MAX_DATABASE_MODULES, ModuleState, module_states,
 };

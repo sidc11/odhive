@@ -39,11 +39,15 @@ export interface SafetyLine {
   skipped: boolean
 }
 
-/** The report a finished restore or copy carries, if it made the database safe. */
+/** The report a finished restore, copy or make-safe carries, if it made the database safe. */
 export function jobSafetyReport(job: DatabaseJob): SafetyReport | undefined {
   if (job.state !== 'succeeded') return undefined
   const result = job.result
-  if (result?.kind === 'restore_database' || result?.kind === 'duplicate_database') {
+  if (
+    result?.kind === 'restore_database' ||
+    result?.kind === 'duplicate_database' ||
+    result?.kind === 'make_database_safe'
+  ) {
     return result.database.safety ?? undefined
   }
   return undefined

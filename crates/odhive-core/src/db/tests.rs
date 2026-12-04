@@ -2368,3 +2368,264 @@ async fn module_states_are_read_by_name() {
     );
     assert!(module_states(&target, "missing", TIMEOUT).await.is_err());
 }
+
+// ---- make an existing database safe ----
+
+/// An Odoo-like database with an active outgoing mail server and a UUID.
+async fn live_db(pg: &TempPg, name: &str) {
+    odoo_like_db(pg, name).await;
+    sql_in(
+        pg,
+        name,
+        "CREATE TABLE ir_mail_server (id serial PRIMARY KEY, name text, \
+             smtp_host text, active boolean); \
+         INSERT INTO ir_mail_server (name, smtp_host, active) \
+             VALUES ('prod', 'smtp.client.example', true); \
+         INSERT INTO ir_config_parameter VALUES ('database.uuid', 'prod-uuid')",
+    )
+    .await;
+}
+
+fn make_safe_steps(events: &[MakeSafeEvent]) -> Vec<MakeSafeStep> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            MakeSafeEvent::Step { step } => Some(*step),
+            MakeSafeEvent::Output { .. } => None,
+        })
+        .collect()
+}
+
+fn make_safe_req(db: &str, safety: safety::SafetyLevel) -> MakeSafeRequest {
+    MakeSafeRequest {
+        database: db.into(),
+        safety,
+        http_port: Some(8123),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_existing_database_is_made_safe_after_a_snapshot() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let s = RestoreSetup::new(&pg, &[]).await;
+    live_db(&pg, "shop").await;
+    let snaps = snapshots(&s, s.target.clone());
+
+    let mut events = Vec::new();
+    let done = make_safe(
+        &snaps,
+        &s.odoo,
+        &make_safe_req("shop", safety::SafetyLevel::Neutralize),
+        |e| events.push(e),
+    )
+    .await
+    .expect("made safe");
+    assert_eq!(
+        make_safe_steps(&events),
+        [
+            MakeSafeStep::Snapshot,
+            MakeSafeStep::Neutralize,
+            MakeSafeStep::Safety
+        ]
+    );
+    assert!(!done.was_neutralized);
+    assert!(done.dev_password.is_none());
+    assert_eq!(done.snapshot.database, "shop");
+    assert!(done.snapshot.name.starts_with("shop__snap_"));
+    assert_eq!(done.safety.level, safety::SafetyLevel::Neutralize);
+    assert_eq!(
+        done.safety
+            .step(safety::SafetyStep::MailServers)
+            .map(|s| s.rows),
+        Some(1)
+    );
+    // The snapshot is the project's, and the database changed in place.
+    let listed = snaps.list().await.expect("list");
+    assert!(listed.iter().any(|x| x.name == done.snapshot.name));
+    assert_eq!(
+        param(&pg, "shop", "database.is_neutralized").await,
+        ["true"]
+    );
+    assert_eq!(
+        param(&pg, "shop", safety::SAFETY_LEVEL_KEY).await,
+        ["neutralize"]
+    );
+    assert_eq!(
+        param(&pg, "shop", "web.base.url").await,
+        ["http://localhost:8123"]
+    );
+    assert_ne!(param(&pg, "shop", "database.uuid").await, ["prod-uuid"]);
+    assert_eq!(
+        query_db(&pg, "shop", "SELECT active::text FROM ir_mail_server").await,
+        ["false"]
+    );
+    // Nothing deleted.
+    assert_eq!(partners(&pg, "shop").await, ["Azure", "Deco"]);
+    assert_eq!(
+        query_db(&pg, "shop", "SELECT count(*)::text FROM ir_mail_server").await,
+        ["1"]
+    );
+
+    // Putting the snapshot back undoes it all.
+    snaps
+        .restore(&done.snapshot.name, |_| {})
+        .await
+        .expect("restore");
+    assert!(
+        param(&pg, "shop", "database.is_neutralized")
+            .await
+            .is_empty()
+    );
+    assert!(
+        param(&pg, "shop", safety::SAFETY_LEVEL_KEY)
+            .await
+            .is_empty()
+    );
+    assert_eq!(param(&pg, "shop", "database.uuid").await, ["prod-uuid"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dev_logins_on_an_existing_database_return_the_password_once() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let s = RestoreSetup::new(&pg, &[]).await;
+    live_db(&pg, "crm").await;
+    sql_in(
+        &pg,
+        "crm",
+        "CREATE TABLE res_users (id serial PRIMARY KEY, login text, password text, \
+             active boolean); \
+         INSERT INTO res_users (login, password, active) VALUES \
+             ('admin', 'old', true), ('gone', 'old', false); \
+         INSERT INTO ir_config_parameter VALUES ('database.is_neutralized', 'true')",
+    )
+    .await;
+    let snaps = snapshots(&s, s.target.clone());
+    let done = make_safe(
+        &snaps,
+        &s.odoo,
+        &make_safe_req("crm", safety::SafetyLevel::DevLogins),
+        |_| {},
+    )
+    .await
+    .expect("made safe");
+    assert!(done.was_neutralized);
+    let password = done.dev_password.as_deref().expect("password");
+    assert_eq!(password.len(), safety::DEV_PASSWORD_LEN);
+    let stored = query_db(&pg, "crm", "SELECT password FROM res_users ORDER BY id").await;
+    assert!(
+        stored[0].starts_with("$pbkdf2-sha512$600000$"),
+        "{}",
+        stored[0]
+    );
+    assert_eq!(stored[1], "old", "inactive users keep theirs");
+    // Neither the password nor its hash is in the stored report.
+    let report = param(&pg, "crm", safety::SAFETY_REPORT_KEY).await.join("");
+    assert!(!report.contains(password) && !report.contains(&stored[0]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_make_safe_keeps_the_snapshot_and_marks_nothing_safe() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    // Unknown or bad names: nothing is taken.
+    let s = RestoreSetup::new(&pg, &[]).await;
+    let snaps = snapshots(&s, s.target.clone());
+    for (db, want_name_error) in [("nowhere", false), ("x'; DROP DATABASE postgres; --", true)] {
+        let r = make_safe(
+            &snaps,
+            &s.odoo,
+            &make_safe_req(db, safety::SafetyLevel::Neutralize),
+            |_| {},
+        )
+        .await;
+        match r {
+            Err(MakeSafeError::Name(_)) if want_name_error => {}
+            Err(MakeSafeError::NotFound(_)) if !want_name_error => {}
+            other => panic!("{db}: {other:?}"),
+        }
+    }
+    assert!(snaps.list().await.expect("list").is_empty());
+
+    // Odoo's neutralize ends without setting the flag.
+    let broken = RestoreSetup::new(&pg, &[("FAKE_NEUTRALIZE_BROKEN", "1")]).await;
+    live_db(&pg, "nobroke").await;
+    let snaps = snapshots(&broken, broken.target.clone());
+    let e = make_safe(
+        &snaps,
+        &broken.odoo,
+        &make_safe_req("nobroke", safety::SafetyLevel::Neutralize),
+        |_| {},
+    )
+    .await
+    .expect_err("not neutralized");
+    let MakeSafeError::Neutralize { snapshot, .. } = &e else {
+        panic!("{e:?}");
+    };
+    assert!(snapshot.starts_with("nobroke__snap_"));
+    assert!(
+        snaps
+            .list()
+            .await
+            .expect("list")
+            .iter()
+            .any(|x| &x.name == snapshot)
+    );
+    assert!(
+        param(&pg, "nobroke", safety::SAFETY_LEVEL_KEY)
+            .await
+            .is_empty()
+    );
+    assert_eq!(
+        query_db(&pg, "nobroke", "SELECT active::text FROM ir_mail_server").await,
+        ["true"]
+    );
+
+    // A safety step fails: every OdHive step is rolled back.
+    live_db(&pg, "stepfail").await;
+    sql_in(
+        &pg,
+        "stepfail",
+        "CREATE FUNCTION no_change() RETURNS trigger LANGUAGE plpgsql AS \
+             $$ BEGIN RAISE EXCEPTION 'mail servers are locked'; END $$; \
+         CREATE TRIGGER locked BEFORE UPDATE ON ir_mail_server \
+             FOR EACH ROW EXECUTE FUNCTION no_change()",
+    )
+    .await;
+    let snaps = snapshots(&s, s.target.clone());
+    let e = make_safe(
+        &snaps,
+        &s.odoo,
+        &make_safe_req("stepfail", safety::SafetyLevel::Neutralize),
+        |_| {},
+    )
+    .await
+    .expect_err("step fails");
+    let MakeSafeError::Safety { snapshot, source } = &e else {
+        panic!("{e:?}");
+    };
+    assert!(
+        matches!(source, safety::SafetyError::Step { .. }),
+        "{source:?}"
+    );
+    assert!(snapshot.starts_with("stepfail__snap_"));
+    assert!(e.to_string().contains(snapshot.as_str()));
+    assert!(
+        param(&pg, "stepfail", safety::SAFETY_LEVEL_KEY)
+            .await
+            .is_empty()
+    );
+    assert!(
+        param(&pg, "stepfail", safety::SAFETY_REPORT_KEY)
+            .await
+            .is_empty()
+    );
+    assert_eq!(param(&pg, "stepfail", "database.uuid").await, ["prod-uuid"]);
+}

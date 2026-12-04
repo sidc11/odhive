@@ -92,6 +92,41 @@ describe('InstanceActions', () => {
     expect(liveOf(projects)).toEqual(started)
   })
 
+  it('makes the database safe and leaves the start to the job', async () => {
+    const check = { database: 'shop_main', exists: true, neutralized: false, mail_servers: [], crons: 0, payment_providers: [], base_url: 'https://erp.client.example', warn: true }
+    const routes: Parameters<typeof routedFetch>[0] = {
+      [`POST ${BASE}/start`]: [409, { error: 'production_database', message: 'live' }],
+      [`GET ${BASE}/production-check`]: [200, check],
+      ['POST /projects/shop/databases/shop_main/make-safe']: [202, { id: 9, kind: 'make_database_safe', project: 'shop', database: 'shop_main', state: 'running', started_at: 1, finished_at: null, steps: [], output: [], output_dropped: 0, result: null, error: null }],
+    }
+    const { actions, toasts, calls } = setup(routes)
+    await actions.run('start', 'shop', 'main')
+    expect(await actions.makeSafeNow()).toBe(true)
+    expect(actions.productionWarning).toBeNull()
+    expect(calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/projects/shop/databases/shop_main/make-safe',
+      body: { start_instance: 'main' },
+    })
+    expect(calls.some((c) => c.path.includes('anyway'))).toBe(false)
+    expect(toasts.items[0]).toMatchObject({ kind: 'info', title: 'Making shop_main safe' })
+    // Nothing held: nothing sent.
+    const sent = calls.length
+    expect(await actions.makeSafeNow()).toBe(false)
+    expect(calls).toHaveLength(sent)
+
+    // A refused job is an error toast; the check unread offers nothing.
+    routes['POST /projects/shop/databases/shop_main/make-safe'] = [409, { error: 'database_in_use', message: 'in use' }]
+    await actions.run('start', 'shop', 'main')
+    expect(await actions.makeSafeNow()).toBe(false)
+    expect(toasts.items.at(-1)).toMatchObject({ kind: 'error', title: 'Could not make shop_main safe' })
+    routes[`GET ${BASE}/production-check`] = [503, { error: 'postgres_unavailable', message: 'down' }]
+    await actions.run('start', 'shop', 'main')
+    const before = calls.length
+    expect(await actions.makeSafeNow()).toBe(false)
+    expect(calls).toHaveLength(before)
+  })
+
   it('holds a restart too and keeps the warning when the check cannot be read', async () => {
     const { actions, toasts } = setup({
       [`POST ${BASE}/restart`]: [409, { error: 'production_database', message: 'live: smtp.client.example' }],

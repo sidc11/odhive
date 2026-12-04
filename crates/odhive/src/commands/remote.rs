@@ -348,6 +348,14 @@ fn print_snapshot_event(e: odhive_core::db::SnapshotEvent) {
     }
 }
 
+fn print_make_safe_event(e: odhive_core::db::MakeSafeEvent) {
+    use odhive_core::db::MakeSafeEvent;
+    match e {
+        MakeSafeEvent::Step { step } => note(format!("{step}…")),
+        MakeSafeEvent::Output { .. } => {}
+    }
+}
+
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
 pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
@@ -368,6 +376,7 @@ pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> 
                 JobStep::SnapshotDatabase(e) | JobStep::RestoreSnapshot(e) => {
                     print_snapshot_event(e);
                 }
+                JobStep::MakeDatabaseSafe(e) => print_make_safe_event(e),
             }
         }
         steps = steps.max(job.steps.len());

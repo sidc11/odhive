@@ -8,7 +8,8 @@ use odhive_core::config::ConfigError;
 use odhive_core::container::ContainerError;
 use odhive_core::db::archive::ArchiveError;
 use odhive_core::db::{
-    BackupError, CreateError, DeleteError, DuplicateError, RestoreError, SnapshotError,
+    BackupError, CreateError, DeleteError, DuplicateError, MakeSafeError, RestoreError,
+    SnapshotError,
 };
 use odhive_core::launch::LaunchError;
 use odhive_core::manager::ManagerError;
@@ -309,6 +310,33 @@ impl From<DeleteError> for ApiError {
             }
             DeleteError::Failed { .. } | DeleteError::Filestore { .. } => {
                 Self::new(StatusCode::INTERNAL_SERVER_ERROR, "delete_failed", msg)
+            }
+        }
+    }
+}
+
+impl From<MakeSafeError> for ApiError {
+    fn from(e: MakeSafeError) -> Self {
+        let msg = e.to_string();
+        match e {
+            MakeSafeError::Name(_) => Self::bad_request("invalid_name", msg),
+            MakeSafeError::NotFound(_) => Self::not_found("database_not_found", msg),
+            MakeSafeError::InUse { .. } => Self::conflict("database_in_use", msg),
+            MakeSafeError::Server(_) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", msg)
+            }
+            MakeSafeError::Snapshot(inner) => {
+                let mut api = Self::from(inner);
+                api.message = msg;
+                api
+            }
+            MakeSafeError::Plan(_)
+            | MakeSafeError::Spawn { .. }
+            | MakeSafeError::Neutralize { .. } => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "make_safe_failed", msg)
+            }
+            MakeSafeError::Safety { .. } => {
+                Self::new(StatusCode::INTERNAL_SERVER_ERROR, "safety_failed", msg)
             }
         }
     }

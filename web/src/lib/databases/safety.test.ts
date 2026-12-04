@@ -62,6 +62,21 @@ describe('safety report', () => {
       },
     })
     expect(jobSafetyReport(copy)).toEqual(report)
+    const madeSafe = databaseJob(4, 'make_database_safe', 'shop_main', {
+      state: 'succeeded',
+      result: {
+        kind: 'make_database_safe',
+        database: {
+          name: 'shop_main',
+          snapshot: { name: 'shop_main__snap_20261205120000', database: 'shop_main', created_at: 1, size: null, filestore: false, broken: false },
+          was_neutralized: true,
+          safety: report,
+        },
+        stopped: [],
+        started: [],
+      },
+    })
+    expect(jobSafetyReport(madeSafe)).toEqual(report)
     expect(jobSafetyReport(databaseJob(3, 'backup_database', 'shop_main', { state: 'succeeded' }))).toBeUndefined()
   })
 
