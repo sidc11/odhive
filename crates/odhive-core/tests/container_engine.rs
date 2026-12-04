@@ -620,6 +620,26 @@ async fn large_dump_streams_through_exec_into_a_file_and_back() {
     assert!(done.success(), "count: {}", done.stderr);
     assert_eq!(String::from_utf8_lossy(&out).trim(), "600000");
 
+    // The backup's own call, again and again: exec attach must not race.
+    for round in 0..30 {
+        let file = data.join(format!("again-{round}.dump"));
+        let done = tools
+            .run(
+                PgTool::PgDump,
+                &[
+                    "--no-owner".to_owned(),
+                    "--format=custom".to_owned(),
+                    "--dbname=postgres".to_owned(),
+                ],
+                ToolInput::None,
+                ToolOutput::File(&file),
+                &mut |_| {},
+            )
+            .await
+            .unwrap_or_else(|e| panic!("pg_dump round {round}: {e}"));
+        assert_eq!(done.code, Some(0), "pg_dump round {round}: {}", done.tail);
+    }
+
     postgres::remove(&engine, data, name, false)
         .await
         .expect("remove with data");
