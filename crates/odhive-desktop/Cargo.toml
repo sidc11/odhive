@@ -46,7 +46,7 @@ tauri-build = { version = "2.7.6", features = [] }
 # A mock app for the updater tests.
 tauri = { version = "2.12.7", features = ["tray-icon", "test"] }
 # Signs test packages like a release.
-base64 = "0.22.1"
+base64 = "0.23.1"
 minisign = "0.10.0"
 tempfile = "3.27.0"
 
