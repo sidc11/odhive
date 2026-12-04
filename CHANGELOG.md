@@ -9,6 +9,14 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Create databases and install modules from the terminal.** `odhive db
+  create <project> <name>` makes an Odoo database like the web UI does
+  (`-i` modules, `--demo`, `--language`, `--country`, `--login`); the admin
+  password is asked for without echo, or read from stdin with
+  `--password-stdin`, and is never a command-line argument. `odhive install
+  <project>#<instance> <modules…>` restarts an instance once with `-i`, as
+  the module browser's **Install** does.
+
 - **PostgreSQL in a container.** OdHive can run PostgreSQL for your projects
   in rootless Podman (preferred) or Docker, so it doesn't have to be
   installed. Off by default: until it is turned on under **This machine**,

@@ -386,7 +386,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           command('odhive modules list shop'),
           command('odhive modules show shop sale'),
-          p('`list` shows your own modules; `--all` adds Odoo and Enterprise. It takes `-s` to search, `-c` for a category, `--state` (`installed`, `not-installed`, `needs-update`, `pending` or `problems`) and `-d` for one database. `show` prints the manifest, the state in each database and the dependency tree. To install, use the page; `odhive update shop sale` updates.'),
+          command('odhive install shop#main my_module'),
+          p('`list` shows your own modules; `--all` adds Odoo and Enterprise. It takes `-s` to search, `-c` for a category, `--state` (`installed`, `not-installed`, `needs-update`, `pending` or `problems`) and `-d` for one database. `show` prints the manifest, the state in each database and the dependency tree. To install, use the page; `odhive update shop sale` updates. `odhive install` restarts that Odoo server once with `-i`, like **Install** here; `odhive update` does the same with `-u`.'),
         ],
       },
     ],

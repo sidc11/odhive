@@ -255,6 +255,48 @@ mod tests {
     }
 
     #[test]
+    fn install_needs_a_target_and_modules() {
+        assert!(Cli::try_parse_from(["odhive", "install", "shop#main"]).is_err());
+        let cli =
+            Cli::try_parse_from(["odhive", "install", "shop#main", "sale", "-q"]).expect("parse");
+        let Some(Command::Install(args)) = cli.command else {
+            panic!("{:?}", cli.command);
+        };
+        assert_eq!(args.modules, ["sale"]);
+        assert!(args.quiet);
+    }
+
+    #[test]
+    fn db_create_never_takes_a_password_argument() {
+        let cli = Cli::try_parse_from([
+            "odhive",
+            "db",
+            "create",
+            "shop",
+            "shop_main",
+            "-i",
+            "sale,stock",
+            "-i",
+            "web",
+            "--demo",
+            "--country",
+            "BE",
+            "--password-stdin",
+        ])
+        .expect("parse");
+        let Some(Command::Db(crate::cli::DbCommand::Create(a))) = cli.command else {
+            panic!("{:?}", cli.command);
+        };
+        assert_eq!(a.modules, ["sale", "stock", "web"]);
+        assert!(a.demo && a.password_stdin);
+        assert_eq!(a.country.as_deref(), Some("BE"));
+        assert!(
+            Cli::try_parse_from(["odhive", "db", "create", "shop", "x_db", "--password", "pw"])
+                .is_err()
+        );
+    }
+
+    #[test]
     fn logs_defaults_to_fifty_lines() {
         let cli = Cli::try_parse_from(["odhive", "logs", "shop", "-f"]).expect("parse");
         let Some(Command::Logs(args)) = cli.command else {

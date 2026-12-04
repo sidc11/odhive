@@ -47,7 +47,11 @@ pub enum Command {
     Logs(LogsArgs),
     /// Restart an instance with `-u <modules>` once and show its output.
     Update(UpdateArgs),
-    /// Back up, restore, copy, delete and snapshot a project's databases.
+    /// Restart an instance with `-i <modules>` once (install them) and show
+    /// its output.
+    Install(InstallArgs),
+    /// Create, back up, restore, copy, delete and snapshot a project's
+    /// databases.
     #[command(subcommand)]
     Db(DbCommand),
     /// Read and clear the mail a project's mail catcher caught.
@@ -239,10 +243,27 @@ pub struct UpdateArgs {
     pub quiet: bool,
 }
 
+#[derive(Debug, Args)]
+pub struct InstallArgs {
+    /// `<project>#<instance>`, or `<project>` when it has one instance.
+    #[arg(value_name = "PROJECT[#INSTANCE]")]
+    pub target: Target,
+    /// Technical module names (`all` is refused: name the modules).
+    #[arg(required = true, value_name = "MODULE")]
+    pub modules: Vec<String>,
+    /// Do not print instance output (it is still written to the log file).
+    #[arg(short, long)]
+    pub quiet: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum DbCommand {
     /// List the databases the project's Odoo offers.
     List(ProjectArg),
+    /// Create an Odoo database. The admin password is asked for on the
+    /// terminal (or read from stdin with `--password-stdin`), never taken
+    /// as an argument.
+    Create(DbCreateArgs),
     /// Back up a database into the project's `backups/` folder.
     Backup(DbBackupArgs),
     /// Restore a dump (Odoo backup zip, `pg_dump` file or SQL script) as a
@@ -320,6 +341,38 @@ pub struct DbRestoreArgs {
     /// Keep the database UUID (a moved database, not a copy).
     #[arg(long)]
     pub keep_uuid: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DbCreateArgs {
+    /// Project name.
+    pub project: String,
+    /// New database name.
+    pub name: String,
+    /// Modules to install besides `base` (`sale,stock` or repeated).
+    #[arg(
+        short = 'i',
+        long = "install",
+        value_name = "MODULE",
+        value_delimiter = ','
+    )]
+    pub modules: Vec<String>,
+    /// Install demo data.
+    #[arg(long)]
+    pub demo: bool,
+    /// Language, e.g. `fr_BE` (also the admin's). Default `en_US`.
+    #[arg(long, value_name = "LANG")]
+    pub language: Option<String>,
+    /// Two-letter country code of the main company (sets its currency).
+    #[arg(long, value_name = "CODE")]
+    pub country: Option<String>,
+    /// Admin login. Default `admin`.
+    #[arg(long)]
+    pub login: Option<String>,
+    /// Read the admin password from the first line of stdin instead of
+    /// asking on the terminal.
+    #[arg(long)]
+    pub password_stdin: bool,
 }
 
 #[derive(Debug, Args)]
