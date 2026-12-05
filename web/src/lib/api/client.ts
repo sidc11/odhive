@@ -245,6 +245,23 @@ export class ApiClient {
     return this.call('DELETE', `/containers/${segment(name)}`, { body })
   }
 
+  // Projects' Odoo in a container
+
+  /** Every project's Odoo containers and venv volume; the engine isn't contacted while containers are off. */
+  listOdooContainers(): Promise<Ok<'list_odoo_containers', 200>> {
+    return this.get('/odoo-containers')
+  }
+
+  /** Removes a project's Odoo containers and venv volume (the image stays). */
+  removeOdooContainers(project: string): Promise<Ok<'remove_odoo_containers', 200>> {
+    return this.call('DELETE', `/odoo-containers/${segment(project)}`)
+  }
+
+  /** Starts a setup job that builds the project's Odoo image again without the cache and makes the venv again. */
+  rebuildOdooContainer(project: string): Promise<Ok<'rebuild_odoo_container', 202>> {
+    return this.post(`/odoo-containers/${segment(project)}/rebuild`)
+  }
+
   // Projects
 
   listProjects(): Promise<Ok<'list_projects', 200>> {
