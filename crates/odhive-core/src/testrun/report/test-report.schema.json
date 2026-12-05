@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sidc11/odhive/test-report.schema.json",
+  "title": "OdHive test run report",
+  "description": "What `odhive test --json` prints: one run of a project's Odoo tests and its per-test results. Format 1.",
+  "type": "object",
+  "required": ["format", "project", "outcome", "run", "results"],
+  "additionalProperties": false,
+  "properties": {
+    "format": { "const": 1 },
+    "project": { "type": "string", "minLength": 1 },
+    "outcome": {
+      "description": "passed: exit code 0; failed: 1; error (could not run or did not finish): 2.",
+      "enum": ["passed", "failed", "error"]
+    },
+    "run": { "$ref": "#/$defs/run" },
+    "results": {
+      "description": "Null when the run ended before odoo-bin ran.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/results" }]
+    }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "millis": { "type": "integer", "minimum": 0 },
+    "module": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+    "run": {
+      "type": "object",
+      "required": ["id", "scope", "modules", "spec", "database", "started_at", "status", "chrome", "log_truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[0-9]{13}-[0-9a-f]{8}$" },
+        "scope": { "$ref": "#/$defs/scope" },
+        "modules": { "type": "array", "items": { "$ref": "#/$defs/module" } },
+        "spec": { "type": "string" },
+        "database": { "type": "string", "pattern": "^odhive_test_[0-9a-f]{16}$" },
+        "started_at": { "$ref": "#/$defs/millis" },
+        "finished_at": { "$ref": "#/$defs/millis" },
+        "status": { "enum": ["running", "passed", "failed", "error", "timed_out", "cancelled"] },
+        "summary": { "$ref": "#/$defs/summary" },
+        "counts": { "$ref": "#/$defs/counts" },
+        "exit_code": { "type": "integer" },
+        "message": { "type": "string" },
+        "chrome": { "type": "boolean" },
+        "log_truncated": { "type": "boolean" },
+        "watch": { "const": true }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "required": ["kind"],
+      "oneOf": [
+        {
+          "properties": { "kind": { "const": "module" }, "module": { "$ref": "#/$defs/module" } },
+          "required": ["module"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": { "const": "modules" },
+            "modules": { "type": "array", "items": { "$ref": "#/$defs/module" } }
+          },
+          "required": ["modules"],
+          "additionalProperties": false
+        },
+        {
+          "properties": { "kind": { "const": "tags" }, "spec": { "type": "string" } },
+          "required": ["spec"],
+          "additionalProperties": false
+        },
+        {
+          "properties": {
+            "kind": { "const": "failed" },
+            "run": { "type": ["string", "null"], "pattern": "^[0-9]{13}-[0-9a-f]{8}$" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "summary": {
+      "description": "Odoo's own summary line: N failed, M error(s) of T tests.",
+      "type": "object",
+      "required": ["failed", "errors", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "failed": { "$ref": "#/$defs/count" },
+        "errors": { "$ref": "#/$defs/count" },
+        "total": { "$ref": "#/$defs/count" }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["total", "failed", "errors", "skipped", "passed", "unfinished"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "$ref": "#/$defs/count" },
+        "failed": { "$ref": "#/$defs/count" },
+        "errors": { "$ref": "#/$defs/count" },
+        "skipped": { "$ref": "#/$defs/count" },
+        "passed": { "$ref": "#/$defs/count" },
+        "unfinished": { "$ref": "#/$defs/count" }
+      }
+    },
+    "results": {
+      "type": "object",
+      "required": ["tests", "counts", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "tests": { "type": "array", "items": { "$ref": "#/$defs/test" } },
+        "counts": { "$ref": "#/$defs/counts" },
+        "summary": { "$ref": "#/$defs/summary" },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "test": {
+      "type": "object",
+      "required": ["class", "method", "fixture", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "module": { "$ref": "#/$defs/module" },
+        "class": { "type": "string" },
+        "method": { "type": "string" },
+        "fixture": { "type": "boolean" },
+        "status": { "enum": ["passed", "skipped", "failed", "error", "unfinished"] },
+        "time_ms": { "$ref": "#/$defs/millis" },
+        "reason": { "type": "string" },
+        "failures": { "type": "array", "items": { "$ref": "#/$defs/failure" } }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": ["kind", "traceback", "locations", "truncated"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["fail", "error"] },
+        "subtest": { "type": "string" },
+        "message": { "type": "string" },
+        "traceback": { "type": "string" },
+        "locations": { "type": "array", "items": { "$ref": "#/$defs/location" } },
+        "truncated": { "type": "boolean" }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["path", "line", "function"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "function": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

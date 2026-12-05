@@ -54,6 +54,7 @@ use crate::python::find_executable;
 
 mod databases;
 mod job;
+pub mod report;
 pub mod rerun;
 pub mod results;
 mod watch;

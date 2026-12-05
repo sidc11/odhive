@@ -14,6 +14,7 @@ mod remote;
 pub mod run;
 pub mod source;
 pub mod status;
+mod test;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -59,6 +60,9 @@ impl Ctx {
 /// Commands only the service does start it (on `port`) when it doesn't run.
 pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
     let paths = AppPaths::discover()?;
+    if let Command::Test(args) = command {
+        return Ok(test::run(&paths, port, &args).await);
+    }
     if needs_service(&command) {
         let client = crate::service::ensure(&paths, port).await?;
         return match command {
@@ -67,6 +71,8 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Mail(cmd) => mail::run(&client, cmd).await,
             Command::Modules(cmd) => modules::run(&client, cmd).await,
             Command::Pg(cmd) => pg::run(&client, cmd).await,
+            Command::Test(_) => unreachable!("started before the service is asked for"),
+            Command::TestWatch(args) => test::watch(&client, &args).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
             Command::Project(ProjectCommand::RunOdoo(args)) => {
                 odoo_container::run_odoo(&client, &args).await
@@ -118,6 +124,8 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         | Command::Pg(_)
         | Command::OdooContainer(_)
         | Command::Project(ProjectCommand::RunOdoo(_))
+        | Command::Test(_)
+        | Command::TestWatch(_)
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("run through the service")
@@ -138,6 +146,8 @@ fn needs_service(command: &Command) -> bool {
             | Command::Pg(_)
             | Command::OdooContainer(_)
             | Command::Project(ProjectCommand::RunOdoo(_))
+            | Command::Test(_)
+            | Command::TestWatch(_)
             | Command::Update(_)
             | Command::Install(_)
     )

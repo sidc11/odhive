@@ -42,7 +42,13 @@ impl Env {
         fs::create_dir_all(src.join("addons")).expect("mkdir");
         let fixture =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/fake-odoo-bin");
-        fs::copy(fixture, src.join("odoo-bin")).expect("copy fixture");
+        fs::copy(&fixture, src.join("odoo-bin")).expect("copy fixture");
+        // Test runs (`odhive test`) hand over to it.
+        fs::copy(
+            fixture.with_file_name("fake-odoo-test-bin"),
+            src.join("fake-odoo-test-bin"),
+        )
+        .expect("copy fixture");
         fs::set_permissions(src.join("odoo-bin"), fs::Permissions::from_mode(0o755))
             .expect("chmod");
         fs::write(
@@ -1872,4 +1878,200 @@ fn db_create_and_install_run_against_a_real_database() {
     let logs = eventually_logs(&env, "shop#main", "Registry loaded");
     assert!(!logs.contains("Installing module"), "{logs}");
     env.ok(&["stop", "shop#main"]);
+}
+
+/// Sets `[env]` `key` of project `name` (the fake `odoo-bin` reads it).
+fn set_env(env: &Env, name: &str, key: &str, value: &str) {
+    let dir = env.project_dir(name);
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.env.0.insert(key.into(), value.into());
+    p.save(&dir).expect("save");
+}
+
+fn report_schema() -> jsonschema::Validator {
+    let schema: serde_json::Value =
+        serde_json::from_str(odhive_core::testrun::report::REPORT_SCHEMA).expect("schema");
+    jsonschema::validator_for(&schema).expect("valid schema")
+}
+
+/// Checks `xml` is well-formed, and valid against the JUnit schema when
+/// `xmllint` is installed.
+fn check_junit(home: &std::path::Path, xml: &str) {
+    roxmltree::Document::parse(xml).expect("well-formed XML");
+    let xsd = home.join("junit.xsd");
+    let file = home.join("check.xml");
+    fs::write(&xsd, odhive_core::testrun::report::JUNIT_SCHEMA).expect("write");
+    fs::write(&file, xml).expect("write");
+    match Command::new("xmllint")
+        .arg("--noout")
+        .arg("--schema")
+        .arg(&xsd)
+        .arg(&file)
+        .output()
+    {
+        Ok(out) => assert!(
+            out.status.success(),
+            "{}\n{xml}",
+            String::from_utf8_lossy(&out.stderr)
+        ),
+        Err(e) => eprintln!("xmllint not run: {e}"),
+    }
+}
+
+#[test]
+fn test_command_runs_tests_with_exit_codes_json_and_junit() {
+    let Some(pg) = pg::TempPg::start() else {
+        eprintln!("no PostgreSQL server binaries: skipped");
+        return;
+    };
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_921, 18_922, &[])]);
+    let src = env.home.join("odoo-src");
+    manifest(&src.join("odoo/addons/base"), "{}");
+    manifest(&src.join("addons/sale"), "{}");
+    manifest(&dir.join("addons/shop_custom"), "{'depends': ['sale']}");
+    let socket = pg.socket_dir.to_str().expect("utf-8").to_owned();
+    let bin = pg.bin.to_str().expect("utf-8").to_owned();
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    for (k, v) in [
+        ("PGHOST", &socket),
+        ("PGPORT", &"5432".to_owned()),
+        ("FAKE_PG_BIN", &bin),
+        ("FAKE_TEST_MODE", &"pass".to_owned()),
+    ] {
+        p.env.0.insert(k.into(), v.clone());
+    }
+    for (k, v) in [
+        ("db_host", &socket),
+        ("db_port", &"5432".to_owned()),
+        ("pg_path", &bin),
+    ] {
+        p.odoo_options.0.insert(k.into(), v.clone());
+    }
+    p.save(&dir).expect("save");
+    // A developer database the runs must never touch.
+    pg.psql("postgres", "CREATE DATABASE shop_main");
+    pg.psql(
+        "shop_main",
+        "CREATE TABLE mine (v int); INSERT INTO mine VALUES (7)",
+    );
+    assert!(env.run(&["--port", "18920", "serve"]).status.success());
+    let code = |out: &Output| out.status.code().expect("exit code");
+    let schema = report_schema();
+
+    // Watch mode: off by default, switched on and off.
+    assert!(
+        env.ok(&["test-watch", "shop"])
+            .contains("test watch mode of shop is off")
+    );
+    assert!(env.ok(&["test-watch", "shop", "on"]).contains("is on"));
+    assert!(env.ok(&["test-watch", "shop"]).contains("is on"));
+    assert!(env.ok(&["test-watch", "shop", "off"]).contains("is off"));
+    assert!(
+        env.fails(&["test-watch", "shop", "maybe"])
+            .contains("maybe")
+    );
+
+    // Refused before anything runs: exit 2, no run recorded.
+    for (args, needle) in [
+        (&["test", "shop", "-m", "../etc"][..], "module name"),
+        (
+            &["test", "shop", "--tags", "/shop_custom --dev=all"][..],
+            "tag spec",
+        ),
+        (
+            &["test", "shop", "-m", "not_in_addons"][..],
+            "not_in_addons",
+        ),
+        (&["test", "nope", "-m", "shop_custom"][..], "nope"),
+    ] {
+        let out = env.run(args);
+        assert_eq!(code(&out), 2, "{args:?}: {out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains(needle), "{args:?}: {err}");
+    }
+    assert!(
+        !dir.join("test-runs").exists()
+            || fs::read_dir(dir.join("test-runs"))
+                .expect("dir")
+                .next()
+                .is_none()
+    );
+    // Clap's own refusals are exit 2 too.
+    assert_eq!(code(&env.run(&["test", "shop"])), 2);
+
+    // All pass: exit 0, a JSON report valid against its schema on stdout.
+    let out = env.run(&["test", "shop", "-m", "shop_custom", "--json"]);
+    assert_eq!(code(&out), 0, "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON");
+    let errors: Vec<String> = schema.iter_errors(&report).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}\n{report:#}");
+    assert_eq!(report["outcome"], "passed");
+    assert_eq!(report["run"]["status"], "passed");
+    assert_eq!(report["results"]["counts"]["failed"], 0);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("running the tests"));
+
+    // A failure: exit 1, the text outcome, and a JUnit file.
+    set_env(&env, "shop", "FAKE_TEST_MODE", "fail");
+    let junit = env.home.join("reports/junit.xml");
+    fs::create_dir_all(junit.parent().expect("parent")).expect("mkdir");
+    let junit_arg = junit.to_str().expect("utf-8");
+    let out = env.run(&[
+        "test",
+        "shop",
+        "--module",
+        "shop_custom",
+        "--junit",
+        junit_arg,
+    ]);
+    assert_eq!(code(&out), 1, "{out:?}");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(" failed in "), "{stdout}");
+    assert!(
+        stdout.contains("FAIL  shop_custom.TestBasic.test_fail"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("odhive test shop --failed"), "{stdout}");
+    let xml = fs::read_to_string(&junit).expect("junit written");
+    check_junit(&env.home, &xml);
+    assert!(xml.contains("<failure "), "{xml}");
+    assert!(xml.contains("classname=\"shop_custom.TestBasic\""), "{xml}");
+
+    // Re-run only what failed, with the JSON report naming the run it re-ran.
+    let args_file = env.home.join("args.txt");
+    set_env(
+        &env,
+        "shop",
+        "FAKE_ARGS_FILE",
+        args_file.to_str().expect("utf-8"),
+    );
+    let out = env.run(&["test", "shop", "--failed", "--json"]);
+    assert_eq!(code(&out), 1, "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert!(schema.is_valid(&report), "{report:#}");
+    assert_eq!(report["outcome"], "failed");
+    assert_eq!(report["run"]["scope"]["kind"], "failed");
+    let args = fs::read_to_string(&args_file).expect("args");
+    assert!(
+        args.lines()
+            .any(|l| l == "--test-tags=/shop_custom:TestBasic.test_fail"),
+        "{args}"
+    );
+
+    // Odoo crashes: exit 2, the report still printed and valid.
+    set_env(&env, "shop", "FAKE_TEST_MODE", "crash");
+    let out = env.run(&["test", "shop", "-m", "shop_custom", "--json"]);
+    assert_eq!(code(&out), 2, "{out:?}");
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert!(schema.is_valid(&report), "{report:#}");
+    assert_eq!(report["outcome"], "error");
+
+    // The developer's database is untouched and no run copy is left.
+    assert_eq!(pg.psql("shop_main", "SELECT v FROM mine"), ["7"]);
+    let left = pg.psql(
+        "postgres",
+        "SELECT datname FROM pg_database WHERE datname LIKE 'odhive_test_%'",
+    );
+    assert!(left.is_empty(), "{left:?}");
 }
