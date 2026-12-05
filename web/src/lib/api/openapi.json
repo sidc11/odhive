@@ -10742,7 +10742,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Absolute path, as logged. It must be a file inside the project\nfolder, its addons folders or its Odoo sources (after resolving\nsymlinks).",
+            "description": "Absolute path, as logged. It must be a file inside the project\nfolder, its addons folders or its Odoo sources (after resolving\nsymlinks). For a project whose Odoo runs in a container, a container\npath (`/odhive/source/…`, `/odhive/addons/<n>/…`, `/odhive/data/…`)\nis mapped back to the host file first.",
             "example": "/home/me/OdHive/projects/shop/addons/sale_x/models/order.py"
           }
         },

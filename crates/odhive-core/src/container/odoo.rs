@@ -68,6 +68,9 @@ pub const IMAGE_REPO: &str = "localhost/odhive-odoo";
 /// Prefix of Odoo container and volume names.
 pub const NAME_PREFIX: &str = "odhive-odoo-";
 
+/// Parent of every path OdHive mounts into an Odoo container.
+pub const CONTAINER_ROOT: &str = "/odhive";
+
 /// Where the shared Odoo source is mounted (read-only).
 pub const SOURCE_TARGET: &str = "/odhive/source";
 

@@ -17,7 +17,9 @@ use crate::service::Service;
 pub struct OpenFile {
     /// Absolute path, as logged. It must be a file inside the project
     /// folder, its addons folders or its Odoo sources (after resolving
-    /// symlinks).
+    /// symlinks). For a project whose Odoo runs in a container, a container
+    /// path (`/odhive/source/…`, `/odhive/addons/<n>/…`, `/odhive/data/…`)
+    /// is mapped back to the host file first.
     #[schema(example = "/home/me/OdHive/projects/shop/addons/sale_x/models/order.py")]
     pub path: String,
     /// Line number, from 1.
@@ -60,7 +62,12 @@ pub(super) async fn open(
 ) -> ApiResult<StatusCode> {
     let (cfg, project) = svc.project(&name)?;
     let roots = editor::project_roots(&cfg, &project);
-    let file = editor::allowed_file(&roots, &req.path, req.line)?;
+    // A traceback logged inside the project's Odoo container names container
+    // paths (`/odhive/addons/0/…`): map them back to the host file first.
+    let path = editor::container_host_path(&cfg, &project, &req.path)
+        .and_then(|p| p.into_os_string().into_string().ok())
+        .unwrap_or(req.path);
+    let file = editor::allowed_file(&roots, &path, req.line)?;
     Editor::from_env(cfg.editor.as_deref())?.open(&file, req.line)?;
     Ok(StatusCode::NO_CONTENT)
 }
