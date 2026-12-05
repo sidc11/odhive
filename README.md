@@ -63,8 +63,13 @@ missing.
 
 PostgreSQL doesn't have to be installed: OdHive can run it for you in a
 container instead (off by default — see [PostgreSQL in a container](#postgresql-in-a-container)).
-That needs [Podman](https://podman.io/) — rootless, preferred — or Docker,
-with its API socket on this computer. For rootless Podman:
+Neither does a Python that fits your Odoo: a project can run its Odoo in a
+container with the right Python and Odoo's system libraries (see
+[Odoo in a container](#odoo-in-a-container)). With both, **only Docker or
+Podman is needed** — no Python, `uv`, build headers or PostgreSQL on this
+computer; `git` only to download Odoo. That needs
+[Podman](https://podman.io/) — rootless, preferred — or Docker, with its API
+socket on this computer. For rootless Podman:
 
 ```sh
 sudo apt install podman            # Fedora: sudo dnf install podman · Arch: sudo pacman -S podman
@@ -140,6 +145,13 @@ The **Help** page inside OdHive walks through everything below.
   PostgreSQL log work against it. Off until you turn it on, and only ever
   touches containers it made. Also `odhive pg list | create | start | stop |
   remove`.
+- **Odoo in a container** — when this computer's Python can't run Odoo 19 or
+  20, a project runs its Odoo in a container OdHive builds: Python 3.12 / 3.13
+  with Odoo's system libraries and `wkhtmltopdf`, the packages in a volume of
+  the project. Smart Reload, logs, auto-fix, tracebacks that open in your
+  editor and the database tools work as before. Chosen per project in the
+  wizard or under **Run Odoo** on the project page; also `odhive odoo-container
+  list | rebuild | remove`.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -149,7 +161,7 @@ The **Help** page inside OdHive walks through everything below.
   with a fix to try; **Advanced** shows the rest.
 
 Scope: Odoo **19** and **20**, on **Linux** only (x86_64; the CLI also on
-arm64). Odoo runs on your computer, not in a container; only PostgreSQL can.
+arm64). Odoo runs on your computer, or — per project — in a container.
 
 ## Command line
 
@@ -250,6 +262,40 @@ accepts connections. Database tools come from this computer when its
 `psql` is at least the server's version, otherwise from the container (no
 shell, an argument list). Odoo's zip backups need `pg_dump` on this computer.
 
+### Odoo in a container
+
+With containers turned on (see above), choose **Run Odoo: In a container**
+in the New project wizard, press **Run in a container…** under **Run Odoo**
+on a project's page, or from the terminal:
+
+```sh
+odhive project add shop --source odoo-19.0 --odoo-in-container
+odhive project run-odoo shop container   # or: machine; --no-setup to set up later
+odhive odoo-container list               # each project's containers and packages
+odhive odoo-container rebuild shop       # image without cache, packages again
+odhive odoo-container remove shop        # containers and packages; image kept
+```
+
+The project's `odhive.toml` then has:
+
+```toml
+[odoo]
+container = true
+```
+
+OdHive builds the image once per Odoo version from the official
+`python:3.12-slim-bookworm` (Odoo 19) or `python:3.13-slim-bookworm` (Odoo 20) image pinned by
+digest, adds Odoo's system libraries and a checksum-pinned `wkhtmltopdf`, and
+installs Odoo's and your modules' requirements in a volume of the project
+(no `.venv` on this computer). Each Odoo server runs in its own container,
+as your user, published on `127.0.0.1` only, with Odoo's source read-only and
+your module folders and data folder read-write. It reaches an OdHive
+PostgreSQL container over a shared network, or PostgreSQL on this computer
+through the engine's gateway — which then has to listen on more than
+`localhost` (OdHive checks, and never changes PostgreSQL's settings).
+Traceback paths are mapped back to your files. Odoo's zip backups need
+`pg_dump` next to Odoo, which the image lacks: use the `.dump` format.
+
 ### Opening files from tracebacks
 
 `file:line` links in the log viewer open in your editor: `$VISUAL` or
@@ -284,10 +330,12 @@ to be reachable by you alone:
 - **Paths and names checked.** Every path must stay inside the folders the
   project allows; backups are unpacked with zip-slip and zip-bomb checks;
   database names are checked and never put into SQL.
-- **Containers kept apart.** PostgreSQL containers are off by default; once
-  on, OdHive talks to the engine's local unix socket only, acts only on
-  containers and volumes carrying its labels, publishes PostgreSQL on
-  `127.0.0.1` only and refuses to start a container published wider.
+- **Containers kept apart.** Containers are off by default; once on, OdHive
+  talks to the engine's local unix socket only, acts only on containers and
+  volumes carrying its labels, publishes ports on `127.0.0.1` only and
+  refuses to start a container published wider. Odoo containers run as your
+  user, unprivileged, with every capability dropped, a read-only root and no
+  engine socket inside.
 - **Logs are text.** Log lines are never rendered as HTML.
 - **Secrets masked** in the UI, the API, logs and debug bundles; config
   files are `0600`.

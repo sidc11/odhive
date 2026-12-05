@@ -52,6 +52,23 @@ notes of its GitHub release and of the desktop app's update dialog.
   on This machine, start / stop / remove (removing the data needs the name
   typed), `odhive pg list | create | start | stop | remove`, the
   `/containers` API and a Help topic.
+- **Odoo in a container.** When this computer's Python can't run Odoo 19 or
+  20, a project can run its Odoo in a container OdHive builds: the official
+  `python` image (3.12 for Odoo 19, 3.13 for Odoo 20) pinned by digest, Odoo's
+  system libraries and a checksum-pinned `wkhtmltopdf`, with Odoo's and the
+  modules' requirements in a volume of the project. With an OdHive PostgreSQL
+  container, only Docker or Podman is needed. Each Odoo server runs in its own
+  container as your user, published on `127.0.0.1` only, unprivileged, with
+  every capability dropped, a read-only root and no engine socket inside;
+  Odoo's source is mounted read-only. Smart Reload, live logs, dependency
+  auto-fix, tracebacks that open the file on this computer, CPU / RAM and the
+  database tools work as for a project on this machine. Off by default and
+  chosen per project: **Run Odoo** in the New project wizard and on the
+  project page, suggested by the Python check on This machine, an **Odoo in a
+  container** panel there with **Rebuild…** and **Remove…**, `odhive project
+  add … --odoo-in-container`, `odhive project run-odoo`, `odhive
+  odoo-container list | rebuild | remove`, the `/odoo-containers` API and a
+  Help topic.
 - **Module browser.** The project's **Modules** page lists every module its
   Odoo can load — from your module folders, Odoo and Enterprise — with search,
   source / state / category filters and a chip per database: installed,

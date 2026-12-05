@@ -108,6 +108,51 @@ describe('HelpPage', () => {
     }
     const turnOn = screen.getByRole('region', { name: 'Turn it on' })
     expect(within(turnOn).getAllByRole('link', { name: 'This machine' })[0]).toHaveAttribute('href', '/environment')
+    expect(within(turnOn).getByRole('link', { name: 'runs Odoo in a container' })).toHaveAttribute('href', '/help/odoo-container')
+  })
+
+  it('explains running Odoo in a container: choosing it, switching, PostgreSQL, rebuild and the terminal', () => {
+    render(HelpPage, { topic: 'odoo-container' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Run Odoo in a container' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    for (const [name, href] of [
+      ['When to use it', '#when'],
+      ['Switch an existing project', '#switch'],
+      ['Reaching PostgreSQL', '#postgres'],
+      ['Rebuild and remove', '#manage'],
+      ['From the terminal', '#terminal'],
+    ]) {
+      expect(within(contents).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+    // The exact labels of the wizard, the project page, This machine and the backup dialog.
+    for (const label of [
+      'Turn on',
+      'Run Odoo',
+      'In a container',
+      'Run in a container…',
+      'Run on this machine…',
+      'Set it up now',
+      'Odoo in a container',
+      'Rebuild…',
+      'Remove…',
+      'Database only (.dump)',
+    ]) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length, label).toBeGreaterThan(0)
+    }
+    for (const command of [
+      'odhive project add shop --source odoo-19.0 --odoo-in-container',
+      'odhive project run-odoo shop container',
+      'odhive odoo-container list',
+      'odhive odoo-container rebuild shop',
+      'odhive odoo-container remove shop',
+    ]) {
+      expect(screen.getByText(command, { selector: 'code' })).toBeInTheDocument()
+    }
+    const when = screen.getByRole('region', { name: 'When to use it' })
+    expect(within(when).getByText(/only Docker or Podman is needed/)).toBeInTheDocument()
+    expect(within(when).getByRole('link', { name: 'PostgreSQL container' })).toHaveAttribute('href', '/help/postgres-container')
+    const postgres = screen.getByRole('region', { name: 'Reaching PostgreSQL' })
+    expect(within(postgres).getByText("listen_addresses = '*'", { selector: 'code' })).toBeInTheDocument()
   })
 
   it("explains working with a client's database: levels, password, report, start check and the terminal", () => {
@@ -152,6 +197,8 @@ describe('HelpPage', () => {
     render(HelpPage, { topic: 'troubleshooting' })
     const entry = screen.getByRole('region', { name: "OdHive can't reach Docker or Podman" })
     expect(within(entry).getByRole('link', { name: 'PostgreSQL in a container' })).toHaveAttribute('href', '/help/postgres-container')
+    expect(within(entry).getByRole('link', { name: 'Run Odoo in a container' })).toHaveAttribute('href', '/help/odoo-container')
+    expect(within(entry).getByText('Run on this machine…', { selector: 'strong' })).toBeInTheDocument()
     expect(within(entry).getByText('No Docker or Podman socket found', { selector: 'strong' })).toBeInTheDocument()
   })
 
