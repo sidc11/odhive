@@ -466,4 +466,36 @@ mod tests {
         };
         assert!(r.delete_data && r.yes);
     }
+
+    /// Every `odhive …` line in the README's shell blocks is a command this
+    /// CLI accepts, so the README can't drift from the flags.
+    #[test]
+    fn readme_commands_parse() {
+        let readme = include_str!("../../../README.md");
+        let mut in_sh = false;
+        let mut seen = 0;
+        for line in readme.lines() {
+            if line.starts_with("```") {
+                in_sh = line == "```sh";
+                continue;
+            }
+            let command = line.split(" #").next().unwrap_or_default().trim();
+            if !in_sh || !command.starts_with("odhive") {
+                continue;
+            }
+            let args: Vec<&str> = command.split_whitespace().collect();
+            if let Err(e) = Cli::try_parse_from(&args) {
+                panic!("README command `{command}` doesn't parse: {e}");
+            }
+            seen += 1;
+        }
+        assert!(seen > 40, "only {seen} README commands found");
+        for command in [
+            "odhive test shop --module my_module",
+            "odhive test shop --failed",
+            "odhive test-watch shop on",
+        ] {
+            assert!(readme.contains(command), "{command}");
+        }
+    }
 }

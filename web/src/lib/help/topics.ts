@@ -12,6 +12,7 @@ export const HELP_TOPIC_IDS = [
   'update-module',
   'modules',
   'reload',
+  'tests',
   'databases',
   'client-database',
   'mail',
@@ -426,6 +427,83 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Missing Python packages',
         blocks: [
           p('In the same Settings, **When a Python package is missing** says what happens when a module needs a package the project doesn’t have: **Install it for me**, **Ask me first** or **Only tell me**.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'tests',
+    group: 'How to',
+    title: 'Running tests',
+    summary: 'Run your modules’ Odoo tests on a throwaway database and re-run only what failed.',
+    keywords: ['test', 'tests', 'unittest', 'test-tags', 'failed', 'junit', 'ci', 'tour', 'chrome', 'watch'],
+    sections: [
+      {
+        id: 'run',
+        heading: 'Run tests',
+        blocks: [
+          p('Open a project and press **Tests** next to Databases and Modules. OdHive runs Odoo’s own tests (`--test-enable`) of your modules on a throwaway database — never on your own databases.'),
+          steps(
+            'Under **What to test**, choose **One module**, **Several modules** or **Tag spec**.',
+            'Press **Run tests**. The progress shows the step, the module being loaded and how many tests started, failed or raised an error so far. **Cancel** stops the run.',
+            'When it ends, the run opens under **Results**.',
+          ),
+          p('A tag spec is Odoo’s `--test-tags`, for example `/my_module:TestSale.test_confirm` for one test or `/my_module,-at_install` to leave some out. It reaches Odoo’s own modules too.'),
+          tip('Ctrl+K finds **Tests of shop** and **Re-run failed tests of shop**.'),
+        ],
+      },
+      {
+        id: 'database',
+        heading: 'The test database',
+        blocks: [
+          p('The first run builds a template database with the dependencies of the tested modules installed, with demo data. Each run copies it, installs your modules with their tests on the copy and drops the copy at the end. Later runs skip the slow part, so a run takes about as long as your own tests.'),
+          p('Check **Fresh base** to build the template again — after a dependency’s code changed. Test databases never show up in the database list.'),
+        ],
+      },
+      {
+        id: 'results',
+        heading: 'Read the results',
+        blocks: [
+          list(
+            'Tests are grouped by module and class; a group with a failure or an error is open. **Only failures and errors** hides the rest.',
+            'Each failure shows its message and traceback. **Open in editor** opens the line in your test that failed; each `file:line` in the traceback opens too.',
+            'Skipped tests show why. When Odoo’s own count differs from the tests listed, its summary is shown as well.',
+            '**Odoo output** opens the whole log of the run.',
+            'The run history keeps the last 20 runs with their time and counts.',
+          ),
+        ],
+      },
+      {
+        id: 'rerun',
+        heading: 'Re-run what failed',
+        blocks: [
+          p('**Re-run failed** runs only the tests that failed, raised an error or didn’t finish in that run — handy while you fix them one by one.'),
+        ],
+      },
+      {
+        id: 'watch',
+        heading: 'Watch mode',
+        blocks: [
+          p('Turn on **Watch mode** on the Tests page, and after each [Smart Reload](/help/reload) of a module OdHive runs that module’s tests on a test database of its own, kept between runs so it only needs an update. Never on the database your Odoo server uses. It is off by default.'),
+        ],
+      },
+      {
+        id: 'browser',
+        heading: 'Browser (tour) tests',
+        blocks: [
+          p('Tours and other browser tests need Chrome or Chromium on this machine. Without it, Odoo skips them and the run says so. A project that [runs Odoo in a container](/help/odoo-container) always skips them: the image has no Chrome.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal and CI',
+        blocks: [
+          command('odhive test shop --module my_module'),
+          command('odhive test shop --tags /my_module:TestSale'),
+          command('odhive test shop --failed'),
+          command('odhive test shop --module my_module --junit report.xml'),
+          command('odhive test-watch shop on'),
+          p('`--module` can be given more than once. `--json` prints a report for other tools, `--junit` writes JUnit XML that CI can read; `--fresh-base` and `--timeout` (seconds) work as on the page. The exit code is 0 when every test passed, 1 when tests failed and 2 when the run couldn’t run.'),
         ],
       },
     ],

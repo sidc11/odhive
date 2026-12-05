@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it } from 'vitest'
 import { HELP_TOPICS, ISSUES_URL, PROBLEM_HELP } from '../lib/help/topics'
+import { PICKER_KINDS } from '../lib/tests/tests.svelte'
 import HelpPage from './HelpPage.svelte'
 
 
@@ -153,6 +154,59 @@ describe('HelpPage', () => {
     expect(within(when).getByRole('link', { name: 'PostgreSQL container' })).toHaveAttribute('href', '/help/postgres-container')
     const postgres = screen.getByRole('region', { name: 'Reaching PostgreSQL' })
     expect(within(postgres).getByText("listen_addresses = '*'", { selector: 'code' })).toBeInTheDocument()
+  })
+
+  it('explains running tests: scopes, the test database, results, re-run, watch, Chrome and the terminal', () => {
+    render(HelpPage, { topic: 'tests' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Running tests' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    for (const [name, href] of [
+      ['Run tests', '#run'],
+      ['The test database', '#database'],
+      ['Read the results', '#results'],
+      ['Re-run what failed', '#rerun'],
+      ['Watch mode', '#watch'],
+      ['Browser (tour) tests', '#browser'],
+      ['From the terminal and CI', '#terminal'],
+    ]) {
+      expect(within(contents).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+    // The exact labels of the project page, the Tests page and Ctrl+K.
+    for (const label of [
+      'Tests',
+      'What to test',
+      ...PICKER_KINDS.map((kind) => kind.label),
+      'Run tests',
+      'Cancel',
+      'Fresh base',
+      'Results',
+      'Only failures and errors',
+      'Open in editor',
+      'Odoo output',
+      'Re-run failed',
+      'Watch mode',
+      'Tests of shop',
+      'Re-run failed tests of shop',
+    ]) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length, label).toBeGreaterThan(0)
+    }
+    for (const command of [
+      'odhive test shop --module my_module',
+      'odhive test shop --tags /my_module:TestSale',
+      'odhive test shop --failed',
+      'odhive test shop --module my_module --junit report.xml',
+      'odhive test-watch shop on',
+    ]) {
+      expect(screen.getByText(command, { selector: 'code' })).toBeInTheDocument()
+    }
+    const run = screen.getByRole('region', { name: 'Run tests' })
+    expect(within(run).getByText(/never on your own databases/)).toBeInTheDocument()
+    const watch = screen.getByRole('region', { name: 'Watch mode' })
+    expect(within(watch).getByRole('link', { name: 'Smart Reload' })).toHaveAttribute('href', '/help/reload')
+    const browser = screen.getByRole('region', { name: 'Browser (tour) tests' })
+    expect(within(browser).getByRole('link', { name: 'runs Odoo in a container' })).toHaveAttribute('href', '/help/odoo-container')
+    const terminal = screen.getByRole('region', { name: 'From the terminal and CI' })
+    expect(within(terminal).getByText(/0 when every test passed, 1 when tests failed and 2 when the run couldn’t run/)).toBeInTheDocument()
   })
 
   it("explains working with a client's database: levels, password, report, start check and the terminal", () => {
