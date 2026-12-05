@@ -71,6 +71,8 @@ use thiserror::Error;
 
 use crate::names::{self, MAX_DB_NAME_LEN};
 
+pub mod repo;
+
 /// Prefix of the branch OdHive creates for a new feature.
 pub const BRANCH_PREFIX: &str = "feature/";
 
