@@ -315,4 +315,4 @@ pub fn split_exit_code(code: i64) -> (Option<i32>, Option<i32>) {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

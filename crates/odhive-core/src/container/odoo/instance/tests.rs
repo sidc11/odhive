@@ -16,7 +16,7 @@ use crate::container::odoo::{
 };
 
 const ROOT: &str = "/home/dev/odhive";
-const INSPECT: &str = "GET /v1.41/containers/odhive-odoo-shop-main/json";
+pub(crate) const INSPECT: &str = "GET /v1.41/containers/odhive-odoo-shop-main/json";
 
 fn root() -> &'static Path {
     Path::new(ROOT)
@@ -190,7 +190,7 @@ fn file_options_are_mapped_or_refused() {
     }
 }
 
-fn launch() -> LaunchSpec {
+pub(crate) fn launch() -> LaunchSpec {
     let mut s = LaunchSpec::new(
         root().join("shop/.venv/bin/python"),
         root().join("sources/19.0/odoo-bin"),
@@ -246,7 +246,7 @@ fn the_command_refuses_managed_options_and_non_utf8() {
     ));
 }
 
-fn spec() -> OdooContainerSpec {
+pub(crate) fn spec() -> OdooContainerSpec {
     OdooContainerSpec {
         project: "shop".into(),
         instance: Some("main".into()),
@@ -296,7 +296,7 @@ fn exit_codes_of_the_init_split_into_code_or_signal() {
     assert_eq!(split_exit_code(i64::MAX), (None, None));
 }
 
-fn inspected(state: &str) -> String {
+pub(crate) fn inspected(state: &str) -> String {
     let s = spec();
     let body = create_body(&s).unwrap();
     let name = container_name("shop", Some("main")).unwrap();
@@ -314,7 +314,7 @@ fn inspected(state: &str) -> String {
     .to_string()
 }
 
-fn create_steps() -> Vec<(String, String)> {
+pub(crate) fn create_steps() -> Vec<(String, String)> {
     let tag = image_tag(&IMAGES[0], Arch::Amd64);
     let image: Value = json!({ "Config": { "Labels": {
         "io.odhive.managed": "true",
@@ -445,7 +445,7 @@ async fn a_container_that_will_not_start_is_removed_again() {
     assert!(seen.last().unwrap().line.starts_with("DELETE"));
 }
 
-fn log_reply(lines: &[&str]) -> String {
+pub(crate) fn log_reply(lines: &[&str]) -> String {
     let mut body = Vec::new();
     for text in lines {
         let payload = format!("2026-12-05T10:00:00.000000000Z {text}\n");
