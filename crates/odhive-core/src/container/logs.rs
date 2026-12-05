@@ -7,6 +7,8 @@
 //! with the time the engine received it (RFC 3339, UTC). A reader polls with
 //! `since` set to the last time seen and drops lines it already has.
 
+pub mod follow;
+
 use super::exec::parse_frame_header;
 use super::http::Method;
 use super::postgres::get;

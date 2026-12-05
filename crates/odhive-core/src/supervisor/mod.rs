@@ -918,6 +918,13 @@ impl Task {
 
     /// Runs one instance container until it exits; like [`Task::run_process`].
     async fn run_container(&mut self, mut r: container::Running) -> (Status, Option<Requested>) {
+        // Opened before the wait, so the follow reaches the engine first.
+        let (follower, mut lines) = match container::follow(&r).await {
+            Some((f, rx)) => (Some(f), Some(rx)),
+            None => (None, None),
+        };
+        let mut tail = Tail::default();
+        let mut followed = 0usize;
         let engine = r.engine.clone();
         let c = r.container.clone();
         let mut wait = tokio::spawn(async move {
@@ -932,6 +939,13 @@ impl Task {
 
         let exit: Result<i64, String> = loop {
             tokio::select! {
+                line = recv_line(&mut lines), if lines.is_some() => match line {
+                    Some((stream, line)) => {
+                        followed += 1;
+                        self.output((container::stream_of(stream), line), &mut tail);
+                    }
+                    None => lines = None,
+                },
                 res = &mut wait => break match res {
                     Ok(Ok(code)) => Ok(code),
                     Ok(Err(e)) => Err(format!("waiting for the container failed: {e}")),
@@ -980,9 +994,20 @@ impl Task {
                 },
             }
         };
-        let (lines, finish_error) = container::finish(&mut r).await;
-        let mut tail = Tail::default();
-        for line in lines {
+        // The engine ends the follow once the container stopped: read what
+        // is still on its way.
+        if let Some(mut rx) = lines.take() {
+            let drain = async {
+                while let Some((stream, line)) = rx.recv().await {
+                    followed += 1;
+                    self.output((container::stream_of(stream), line), &mut tail);
+                }
+            };
+            let _ = tokio::time::timeout(DRAIN_TIMEOUT, drain).await;
+        }
+        drop(follower);
+        let (last, finish_error) = container::finish(&mut r, followed == 0).await;
+        for line in last {
             // The engine's log merges both streams; Odoo logs to stderr.
             self.output((Stream::Stderr, line), &mut tail);
         }
@@ -1041,6 +1066,16 @@ impl Tail {
 
     fn joined(&self) -> String {
         Vec::from(self.lines.clone()).join("\n")
+    }
+}
+
+/// The next followed log line; pending forever without a follow.
+async fn recv_line(
+    lines: &mut Option<container::LogLines>,
+) -> Option<(crate::container::logs::follow::LogStream, String)> {
+    match lines {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
     }
 }
 
