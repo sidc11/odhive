@@ -66,6 +66,10 @@ pub enum Command {
     /// (Docker / Podman; turned on under This machine in the web UI).
     #[command(subcommand)]
     Pg(PgCommand),
+    /// List projects' Odoo containers and venv volumes (Odoo run in Docker /
+    /// Podman), and remove them for a project.
+    #[command(subcommand)]
+    OdooContainer(OdooContainerCommand),
     /// Save a project's debug bundle (settings, logs, environment; secrets
     /// masked) as a zip.
     DebugBundle(DebugBundleArgs),
@@ -690,5 +694,26 @@ pub struct PgRemoveArgs {
     pub delete_data: bool,
     /// Delete the data without asking to type the name.
     #[arg(short, long, requires = "delete_data")]
+    pub yes: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum OdooContainerCommand {
+    /// List each project's Odoo containers (instances and the tool
+    /// container) and venv volume, with the projects set to run Odoo in a
+    /// container.
+    List,
+    /// Remove a project's Odoo containers and venv volume (refused while one
+    /// of its instances runs). The image stays; `odhive project setup` makes
+    /// the venv again.
+    Remove(OdooContainerRemoveArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct OdooContainerRemoveArgs {
+    /// Project name.
+    pub project: String,
+    /// Remove without asking.
+    #[arg(short, long)]
     pub yes: bool,
 }

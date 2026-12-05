@@ -17,6 +17,7 @@ pub mod instances;
 mod jobs;
 pub mod mail;
 pub mod modules;
+pub mod odoo_containers;
 pub mod options;
 pub mod postgres_log;
 pub mod projects;
@@ -57,7 +58,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "instances", description = "Running Odoo instances"),
         (name = "databases", description = "Odoo databases and the PostgreSQL server they live on"),
         (name = "mail", description = "Mail caught by the projects' mail catchers"),
-        (name = "containers", description = "PostgreSQL servers OdHive runs in Docker / Podman (off by default)"),
+        (name = "containers", description = "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"),
         (name = "jobs", description = "Background work: source clones and project setups"),
         (name = "service", description = "The OdHive service itself"),
     ),
@@ -93,6 +94,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(containers::start))
         .routes(routes!(containers::stop))
         .routes(routes!(containers::remove))
+        .routes(routes!(odoo_containers::list))
+        .routes(routes!(odoo_containers::remove))
         .routes(routes!(databases::health))
         .routes(routes!(databases::activity))
         .routes(routes!(databases::list, databases::create))

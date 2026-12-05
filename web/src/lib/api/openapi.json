@@ -681,6 +681,99 @@
         }
       }
     },
+    "/api/v1/odoo-containers": {
+      "get": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Every project's Odoo containers (instances and the tool container) and\nvenv volume, with the projects set to run Odoo in a container that have\nnothing on the engine yet. While containers are off the engine is not\ncontacted; when it cannot be reached, `problem` says why.",
+        "operationId": "list_odoo_containers",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdooContainers"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Config unreadable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/odoo-containers/{project}": {
+      "delete": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Removes project `project`'s Odoo containers and its venv volume; the\nimage stays (projects of the same Odoo version share it). Refused while\nan instance of the project runs, it is being set up, or one of its\ndatabases is being worked on. The project keeps its setting: the next\nsetup makes the venv again. Nothing to remove is not an error.",
+        "operationId": "remove_odoo_containers",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedOdooContainers"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Containers are off, or the project is in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad project name, or its tool container is at work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "tags": [
@@ -10657,6 +10750,86 @@
         ],
         "description": "Something the manager itself reports, next to the supervisor's events."
       },
+      "OdooContainerView": {
+        "type": "object",
+        "description": "One Odoo container of a project.",
+        "required": [
+          "name",
+          "state",
+          "running",
+          "loopback_only"
+        ],
+        "properties": {
+          "http_port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Odoo's HTTP port on `127.0.0.1`, when published.",
+            "example": 8069,
+            "minimum": 0
+          },
+          "instance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Instance id; `null` for the project's tool container (setup,\ninstalls, database tools).",
+            "example": "main"
+          },
+          "loopback_only": {
+            "type": "boolean",
+            "description": "Every published port is on `127.0.0.1` only."
+          },
+          "name": {
+            "type": "string",
+            "description": "Engine container name.",
+            "example": "odhive-odoo-shop-main"
+          },
+          "running": {
+            "type": "boolean",
+            "description": "Whether it runs."
+          },
+          "state": {
+            "type": "string",
+            "description": "Engine state: `created`, `running`, `exited`, …",
+            "example": "running"
+          }
+        }
+      },
+      "OdooContainers": {
+        "type": "object",
+        "description": "Odoo in a container: whether the feature is on, and every project's\ncontainers and venv volume.",
+        "required": [
+          "enabled",
+          "projects"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Containers are on (`[containers] enabled`). While off, nothing else\nis filled and the engine is never contacted."
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ErrorBody",
+                "description": "Why the engine could not be used; the Environment check has the\nfix."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OdooProjectView"
+            },
+            "description": "Projects with something on the engine or set to a container, by\nname."
+          }
+        }
+      },
       "OdooOption": {
         "allOf": [
           {
@@ -10724,6 +10897,73 @@
           }
         ],
         "description": "One option, merged across all flags that share a config key."
+      },
+      "OdooProjectView": {
+        "type": "object",
+        "description": "One project's Odoo in a container.",
+        "required": [
+          "project",
+          "registered",
+          "in_container",
+          "containers"
+        ],
+        "properties": {
+          "containers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OdooContainerView"
+            },
+            "description": "Instance containers, then the tool container."
+          },
+          "in_container": {
+            "type": "boolean",
+            "description": "The project is set to run its Odoo in a container (`[odoo]\ncontainer`)."
+          },
+          "odoo_major": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Odoo major version.",
+            "example": 19,
+            "minimum": 0
+          },
+          "project": {
+            "type": "string",
+            "description": "Project name.",
+            "example": "shop"
+          },
+          "python": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Python `major.minor` of the venv volume.",
+            "example": "3.12"
+          },
+          "registered": {
+            "type": "boolean",
+            "description": "The project is registered in OdHive."
+          },
+          "venv": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The venv volume, when setup made it.",
+            "example": "odhive-odoo-shop-venv"
+          },
+          "venv_size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes the venv volume uses, when the engine reported it.",
+            "minimum": 0
+          }
+        }
       },
       "OpenFile": {
         "type": "object",
@@ -11718,6 +11958,32 @@
           "name": {
             "type": "string",
             "description": "Name."
+          }
+        }
+      },
+      "RemovedOdooContainers": {
+        "type": "object",
+        "description": "What was removed for a project.",
+        "required": [
+          "project",
+          "containers",
+          "venv_removed"
+        ],
+        "properties": {
+          "containers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Containers removed, by name."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "venv_removed": {
+            "type": "boolean",
+            "description": "Whether the venv volume was removed."
           }
         }
       },
@@ -13531,7 +13797,7 @@
     },
     {
       "name": "containers",
-      "description": "PostgreSQL servers OdHive runs in Docker / Podman (off by default)"
+      "description": "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"
     },
     {
       "name": "jobs",

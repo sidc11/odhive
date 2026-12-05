@@ -121,7 +121,7 @@ pub fn parse_arch(body: &[u8]) -> Result<Arch, ContainerError> {
     })
 }
 
-fn labels_of(v: &Value) -> BTreeMap<String, String> {
+pub(super) fn labels_of(v: &Value) -> BTreeMap<String, String> {
     v.as_object()
         .map(|o| {
             o.iter()
@@ -131,11 +131,11 @@ fn labels_of(v: &Value) -> BTreeMap<String, String> {
         .unwrap_or_default()
 }
 
-fn role_is(labels: &BTreeMap<String, String>, role: &str) -> bool {
+pub(super) fn role_is(labels: &BTreeMap<String, String>, role: &str) -> bool {
     is_ours(labels) && labels.get(LABEL_ROLE).map(String::as_str) == Some(role)
 }
 
-fn read_json(body: &[u8]) -> Result<Value, ContainerError> {
+pub(super) fn read_json(body: &[u8]) -> Result<Value, ContainerError> {
     serde_json::from_slice(body).map_err(|e| ContainerError::BadResponse(e.to_string()))
 }
 
