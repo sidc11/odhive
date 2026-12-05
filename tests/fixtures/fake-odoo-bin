@@ -476,7 +476,6 @@ def main(argv):
     server.db = args.database
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log("INFO", "odoo.service.server", f"HTTP service (werkzeug) running on {socket.gethostname()}:{args.http_port}")
-    log("DEBUG", "odoo.service.server", f"listening on {interface}:{args.http_port}")
 
     if missing:
         tb = traceback_lines(

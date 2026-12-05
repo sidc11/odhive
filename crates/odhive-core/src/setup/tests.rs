@@ -303,6 +303,7 @@ async fn a_container_project_gets_its_venv_in_the_volume() {
             &image_json(),
         ),
         step("GET /v1.41/version", "200 OK", version),
+        crate::container::odoo::tool::tests::info_step(),
     ];
     script.extend(whole_run(&venv_argv(), 0, &[(2, "venv made")]));
     let (dir, _engine, server) = engine_with(script);
@@ -335,7 +336,7 @@ async fn a_container_project_gets_its_venv_in_the_volume() {
             .iter()
             .any(|e| matches!(e, SetupEvent::Collected { count: 0, .. }))
     );
-    assert_eq!(server.await.expect("server").len(), 17);
+    assert_eq!(server.await.expect("server").len(), 18);
     assert!(!p.dir().join(VENV_DIR).exists(), "no host venv");
 }
 
@@ -378,6 +379,7 @@ async fn a_rebuild_removes_the_venv_then_builds_without_the_cache() {
             &image_json(),
         ),
         step("GET /v1.41/version", "200 OK", version),
+        crate::container::odoo::tool::tests::info_step(),
     ];
     script.extend(whole_run(&venv_argv(), 0, &[(2, "venv made")]));
     let (dir, _engine, server) = engine_with(script);

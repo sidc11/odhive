@@ -248,6 +248,7 @@ async fn a_tool_step_runs_in_the_tool_container_and_streams_its_output() {
             &image_json(),
         ),
         step("GET /v1.41/version", "200 OK", VERSION),
+        crate::container::odoo::tool::tests::info_step(),
     ];
     script.extend(live_run(
         &spec,
@@ -271,7 +272,7 @@ async fn a_tool_step_runs_in_the_tool_container_and_streams_its_output() {
     assert_eq!(done.status.code(), Some(1));
     assert_eq!(done.tail, "ERROR boom", "last `tail_lines` kept");
     let seen = server.await.unwrap();
-    assert_eq!(seen.len(), 17, "container removed at the end");
+    assert_eq!(seen.len(), 18, "container removed at the end");
     let create = seen
         .iter()
         .find(|s| s.line.starts_with("POST /v1.41/containers/create"))

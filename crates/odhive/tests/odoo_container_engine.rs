@@ -399,7 +399,7 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
     let mut run = env.start(&["start", PROJECT]);
     run.wait_for(&format!("{PROJECT}#main: smart reload watching"));
     run.wait_for("Using configuration file at /odhive/odoo.conf");
-    run.wait_for("listening on 0.0.0.0:8069");
+    run.wait_for("HTTP service (werkzeug) running on");
     // OdHive's own readiness: an answer from behind the publish.
     run.wait_for(&format!("{PROJECT}#main: running at"));
     let answer = run.answer(&settings);
@@ -427,7 +427,7 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
         line.contains("views/x.xml changed; restarting with -u m1"),
         "{line}"
     );
-    run.wait_for("listening on 0.0.0.0:8069");
+    run.wait_for("HTTP service (werkzeug) running on");
     run.wait_for(&format!("{PROJECT}#main: running at"));
     run.answer(&settings);
     let restarted = inspect_instance(&settings, "main");

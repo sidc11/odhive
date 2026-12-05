@@ -85,6 +85,15 @@ pub(crate) fn image_json() -> String {
     .to_string()
 }
 
+/// `/info` of a rootless engine (a socket the user named says nothing).
+pub(crate) fn info_step() -> (String, String) {
+    step(
+        "GET /v1.41/info",
+        "200 OK",
+        r#"{"Containers":0,"SecurityOptions":["name=seccomp,profile=default","name=rootless"]}"#,
+    )
+}
+
 pub(crate) fn volume_json() -> String {
     json!({ "Name": "odhive-odoo-shop-venv", "Labels": {
         "io.odhive.managed": "true",
@@ -500,4 +509,30 @@ async fn an_empty_plan_needs_no_engine() {
             .await,
         Err(RequirementsError::Container(ContainerError::Disabled))
     ));
+}
+
+/// A socket the user named does not say whether the engine is rootless:
+/// the engine's `/info` decides, so rootless Podman gets `keep-id` (the
+/// container user is the developer, and can read the 0600 `odoo.conf`).
+#[tokio::test]
+async fn prepare_asks_the_engine_whether_it_is_rootless() {
+    let tag = image_tag(&IMAGES[0], Arch::Amd64);
+    let version = r#"{"Version":"4.9.3","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
+    let script = vec![
+        step("GET /v1.41/version", "200 OK", version),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step("GET /v1.41/version", "200 OK", version),
+        info_step(),
+    ];
+    let (_d, engine, server) = engine_with(script);
+    assert_eq!(engine.rootless(), None);
+    let p = env().prepare_with(&engine, false).await.unwrap();
+    assert_eq!(p.user.user, "1000:1000");
+    assert_eq!(p.user.userns_mode, Some("keep-id"));
+    let seen = server.await.unwrap();
+    assert!(seen.iter().any(|s| s.line.starts_with("GET /v1.41/info")));
 }
