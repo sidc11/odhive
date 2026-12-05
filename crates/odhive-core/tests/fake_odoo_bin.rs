@@ -202,3 +202,38 @@ fn log_lines_use_odoo_format() {
     assert_eq!(parts[3], "INFO");
     assert_eq!(parts[4], "?");
 }
+
+/// Like Odoo, the fixture listens on the config file's `http_interface`
+/// (an instance container's `0.0.0.0`), and `--http-interface` wins.
+#[test]
+fn listens_on_the_configured_http_interface() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let conf = dir.path().join("odoo.conf");
+    std::fs::write(&conf, "[options]\nhttp_interface = 127.0.0.2\n").expect("conf");
+    let conf = conf.to_str().expect("utf8").to_owned();
+    for (extra, ip) in [
+        (&[][..], "127.0.0.2"),
+        (&["--http-interface", "127.0.0.3"][..], "127.0.0.3"),
+    ] {
+        let port = free_port();
+        let port_s = port.to_string();
+        let mut args = vec!["-c", conf.as_str(), "--http-port", &port_s];
+        args.extend_from_slice(extra);
+        let mut child = spawn(&args);
+        let (_reader, _) = read_until(&mut child, "HTTP service (werkzeug) running on");
+        assert!(
+            TcpStream::connect((ip, port)).is_ok(),
+            "nothing on {ip}:{port}"
+        );
+        assert!(
+            TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "127.0.0.1:{port} answered"
+        );
+        kill_process(
+            Pid::from_raw(i32::try_from(child.id()).expect("pid")).expect("pid"),
+            Signal::INT,
+        )
+        .expect("SIGINT");
+        assert!(wait_with_timeout(&mut child, Duration::from_secs(10)).success());
+    }
+}

@@ -270,6 +270,36 @@ fn check_safe_refuses_each_broken_rule() {
             "binds",
             Box::new(|b| b["HostConfig"]["Binds"] = json!(["/var/run/docker.sock:/s"])),
         ),
+        (
+            "odd bind",
+            Box::new(|b| b["HostConfig"]["Binds"] = json!([":/s"])),
+        ),
+        (
+            "bind not a string",
+            Box::new(|b| b["HostConfig"]["Binds"] = json!([1])),
+        ),
+        (
+            "volume name with a slash part",
+            Box::new(|b| b["HostConfig"]["Binds"] = json!(["../x:/s"])),
+        ),
+        (
+            "inspect mount",
+            Box::new(|b| {
+                b["Mounts"] = json!([{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/s"}]);
+            }),
+        ),
+        (
+            "podman drop list short",
+            Box::new(|b| b["HostConfig"]["CapDrop"] = json!(["CAP_CHOWN", "CAP_KILL"])),
+        ),
+        (
+            "effective caps",
+            Box::new(|b| b["EffectiveCaps"] = json!(["CAP_NET_RAW"])),
+        ),
+        (
+            "bounding caps",
+            Box::new(|b| b["HostConfig"]["BoundingCaps"] = json!(["CAP_SYS_ADMIN"])),
+        ),
     ];
     for (name, f) in breaks {
         let mut b = good.clone();
@@ -395,4 +425,38 @@ fn names() {
         instance_container_name("shop", "main"),
         "odhive-odoo-shop-main"
     );
+}
+
+/// Podman's compatible inspect of a container created with `CapDrop: ALL`
+/// and `Mounts`: the dropped default capabilities by name, every mount
+/// again as `Binds`, empty capability sets.
+#[test]
+fn check_safe_reads_podmans_inspect() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = create_body(&spec(dir.path())).unwrap();
+    let caps: Vec<String> = crate::container::odoo::PODMAN_DEFAULT_CAPS
+        .iter()
+        .map(|c| format!("CAP_{c}"))
+        .collect();
+    body["HostConfig"]["CapDrop"] = json!(caps);
+    body["HostConfig"]["CapAdd"] = json!([]);
+    let src = dir.path().display().to_string();
+    body["HostConfig"]["Binds"] = json!([
+        format!("{src}:/odhive/data:rw,rprivate,rbind"),
+        "odhive-odoo-shop-venv:/odhive/venv:rw,rprivate,nosuid,nodev,rbind",
+    ]);
+    body["Mounts"] = json!([
+        {"Type": "bind", "Source": src, "Destination": "/odhive/data"},
+        {"Type": "volume", "Name": "odhive-odoo-shop-venv", "Source": "/home/u/.local/share/containers/storage/volumes/x/_data", "Destination": "/odhive/venv"},
+    ]);
+    body["EffectiveCaps"] = json!([]);
+    body["BoundingCaps"] = json!([]);
+    check_safe(&body).unwrap();
+    // Lower case, without the prefix, as other versions may write them.
+    let caps: Vec<String> = crate::container::odoo::PODMAN_DEFAULT_CAPS
+        .iter()
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    body["HostConfig"]["CapDrop"] = json!(caps);
+    check_safe(&body).unwrap();
 }

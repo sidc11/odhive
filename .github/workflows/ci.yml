@@ -106,13 +106,17 @@ jobs:
 
   # PostgreSQL containers (M16) against a real engine: create, start, wait,
   # exec, logs, stop, remove, the loopback-only port and the label checks
-  # (crates/odhive-core/tests/container_engine.rs; skipped elsewhere). Docker
+  # (crates/odhive-core/tests/container_engine.rs; skipped elsewhere). Then a
+  # project with Odoo in a container (M18) through the real `odhive` binary:
+  # image build, venv volume, the fake odoo-bin in its instance container,
+  # Smart Reload, stop and remove (crates/odhive/tests/odoo_container_engine.rs). Docker
   # through its system socket (the runner user is in the docker group);
   # Podman rootless, its API served on a socket in the runner's temp folder.
   engine:
     name: Engine (${{ matrix.engine }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # The Odoo image is built from scratch on every run (apt + wkhtmltopdf).
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +148,11 @@ jobs:
         run: docker version --format '{{.Server.Version}}'
       - name: Container integration tests
         run: cargo nextest run -p odhive-core --test container_engine --locked --no-fail-fast
+        env:
+          ODHIVE_TEST_ENGINE: ${{ matrix.engine }}
+      - name: Odoo in a container (fake odoo-bin)
+        if: ${{ !cancelled() }}
+        run: cargo nextest run -p odhive --test odoo_container_engine --locked --no-fail-fast
         env:
           ODHIVE_TEST_ENGINE: ${{ matrix.engine }}
       - name: Nothing of OdHive's left behind

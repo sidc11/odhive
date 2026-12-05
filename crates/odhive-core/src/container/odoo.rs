@@ -646,14 +646,20 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
     if net == "host" || net.starts_with("container:") {
         return fail("host network");
     }
-    if !host["CapDrop"]
-        .as_array()
-        .is_some_and(|c| c.iter().any(|v| v.as_str() == Some("ALL")))
-    {
+    if !host["CapDrop"].as_array().is_some_and(|c| all_dropped(c)) {
         return fail("capabilities not dropped");
     }
     if host["CapAdd"].as_array().is_some_and(|c| !c.is_empty()) {
         return fail("capabilities added");
+    }
+    // Podman's inspect also says what the container holds.
+    for key in ["EffectiveCaps", "BoundingCaps"] {
+        if [&body[key], &host[key]]
+            .iter()
+            .any(|v| v.as_array().is_some_and(|c| !c.is_empty()))
+        {
+            return fail("capabilities kept");
+        }
     }
     if !host["SecurityOpt"]
         .as_array()
@@ -664,14 +670,34 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
     if host["ReadonlyRootfs"].as_bool() != Some(true) {
         return fail("writable root");
     }
-    for m in host["Mounts"].as_array().into_iter().flatten() {
+    // `HostConfig.Mounts` of a create body (and Docker's inspect), the
+    // inspect's own `Mounts` list (both engines).
+    for m in host["Mounts"]
+        .as_array()
+        .into_iter()
+        .chain(body["Mounts"].as_array())
+        .flatten()
+    {
         if m["Type"].as_str() == Some("bind") {
             let src = m["Source"].as_str().unwrap_or("");
             check_bind_source(Path::new(src)).or_else(|_| fail("refused bind mount"))?;
         }
     }
-    if host["Binds"].as_array().is_some_and(|b| !b.is_empty()) {
-        return fail("bind mounts outside Mounts");
+    // Podman's inspect writes every mount back as `source:target[:options]`
+    // (a named volume's source is its name); OdHive's own bodies never
+    // carry any.
+    for bind in host["Binds"].as_array().into_iter().flatten() {
+        let Some(src) = bind.as_str().and_then(|b| b.split(':').next()) else {
+            return fail("unreadable bind mount");
+        };
+        let ok = if src.starts_with('/') {
+            check_bind_source(Path::new(src)).is_ok()
+        } else {
+            is_volume_name(src)
+        };
+        if !ok {
+            return fail("refused bind mount");
+        }
     }
     for bindings in host["PortBindings"]
         .as_object()
@@ -685,6 +711,47 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
         }
     }
     Ok(())
+}
+
+/// Capabilities Podman gives a container unless told otherwise (its
+/// `containers.conf` default). Podman's inspect reports the dropped ones
+/// from that list as `CapDrop`, not `ALL` as sent.
+pub const PODMAN_DEFAULT_CAPS: &[&str] = &[
+    "CHOWN",
+    "DAC_OVERRIDE",
+    "FOWNER",
+    "FSETID",
+    "KILL",
+    "NET_BIND_SERVICE",
+    "SETFCAP",
+    "SETGID",
+    "SETPCAP",
+    "SETUID",
+    "SYS_CHROOT",
+];
+
+/// `CapDrop` drops everything: `ALL` (as sent, and Docker's inspect), or
+/// every one of [`PODMAN_DEFAULT_CAPS`] (Podman's inspect, `CAP_` names).
+fn all_dropped(list: &[Value]) -> bool {
+    let names: Vec<String> = list
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|c| {
+            let c = c.to_ascii_uppercase();
+            c.strip_prefix("CAP_").map(str::to_owned).unwrap_or(c)
+        })
+        .collect();
+    names.iter().any(|n| n == "ALL")
+        || PODMAN_DEFAULT_CAPS
+            .iter()
+            .all(|cap| names.iter().any(|n| n == cap))
+}
+
+/// A named volume as `Binds` names it: letters, digits, `_`, `.`, `-`.
+fn is_volume_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
 }
 
 /// `no-new-privileges` as engines write it back on inspect (`:true`, `=true`).
