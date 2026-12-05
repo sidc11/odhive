@@ -45,6 +45,18 @@ describe('setupStages', () => {
     expect(states(job([IMAGE], { state: 'failed' }))).toEqual(['done', 'failed', 'pending'])
   })
 
+  it('follows a rebuild of the Odoo container', () => {
+    const REMOVED: JobStep = { job: 'setup', step: 'container_removed', containers: ['odhive-odoo-shop-main'], venv: true }
+    const IMAGE: JobStep = { job: 'setup', step: 'container_image', image: 'localhost/odhive-odoo:19-def', python: '3.12' }
+    const building = setupStages(job([REMOVED]))
+    expect(building.map((s) => s.state)).toEqual(['active', 'pending', 'pending'])
+    expect(building[0]?.detail).toBe('Building the container image again')
+    expect(states(job([REMOVED], { state: 'failed' }))).toEqual(['failed', 'pending', 'pending'])
+    const built = setupStages(job([REMOVED, IMAGE]))
+    expect(built.map((s) => s.state)).toEqual(['done', 'active', 'pending'])
+    expect(built[0]?.detail).toBe('Python 3.12 · container image')
+  })
+
   it('marks where it failed, a kept venv and skipped requirements', () => {
     expect(states(job([PYTHON, VENV_START], { state: 'failed' }))).toEqual(['done', 'failed', 'pending'])
     const kept = setupStages(job([{ job: 'setup', step: 'venv_kept', dir: '/p/.venv' }], { state: 'succeeded' }), false)

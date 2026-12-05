@@ -707,6 +707,20 @@ pub enum OdooContainerCommand {
     /// of its instances runs). The image stays; `odhive project setup` makes
     /// the venv again.
     Remove(OdooContainerRemoveArgs),
+    /// Rebuild a project's Odoo container (refused while one of its
+    /// instances runs): its containers and venv volume are removed, the
+    /// image is built again without the engine's cache, and the venv and
+    /// requirements are installed again.
+    Rebuild(OdooContainerRebuildArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct OdooContainerRebuildArgs {
+    /// Project name.
+    pub project: String,
+    /// Rebuild without asking.
+    #[arg(short, long)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Args)]

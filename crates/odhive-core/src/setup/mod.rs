@@ -15,6 +15,7 @@ use thiserror::Error;
 
 use crate::conf::DATA_DIR;
 use crate::config::{Edition, GlobalConfig, ProjectEntry, SourceEntry};
+use crate::container::odoo::overview::remove_project;
 use crate::fsutil::DIR_MODE;
 use crate::launch::{LoadedProject, has_modules};
 use crate::logs::LOGS_DIR;
@@ -82,6 +83,10 @@ pub enum SetupError {
     /// The venv could not be created.
     #[error(transparent)]
     Venv(#[from] VenvError),
+    /// Rebuilding the Odoo container asked for a project that runs Odoo on
+    /// this machine.
+    #[error("{0} runs Odoo on this machine, not in a container; there is nothing to rebuild")]
+    NotInContainer(String),
     /// The existing venv has no interpreter.
     #[error("{0} is not a working venv; recreate it")]
     BrokenVenv(PathBuf),
@@ -281,6 +286,10 @@ pub struct EnvOptions {
     pub recreate: bool,
     /// Install requirements.
     pub install: bool,
+    /// Odoo in a container only: remove the project's Odoo containers and
+    /// venv volume, build the image again without the engine's cache, then
+    /// make the venv again. Refused for a project that runs Odoo natively.
+    pub rebuild_image: bool,
 }
 
 impl EnvOptions {
@@ -293,6 +302,7 @@ impl EnvOptions {
             discover: DiscoverOptions::from_env(),
             recreate: false,
             install: true,
+            rebuild_image: false,
         }
     }
 }
@@ -343,6 +353,14 @@ pub enum SetupEvent {
         /// Python `major.minor` inside.
         python: String,
     },
+    /// Odoo runs in a container and is being rebuilt: the project's Odoo
+    /// containers and venv volume were removed.
+    ContainerRemoved {
+        /// Containers removed, by name.
+        containers: Vec<String>,
+        /// Whether the venv volume was there and was removed.
+        venv: bool,
+    },
     /// Odoo runs in a container: the venv in the project's venv volume is
     /// ready.
     ContainerVenv {
@@ -379,6 +397,9 @@ pub async fn setup_env(
 ) -> Result<EnvReport, SetupError> {
     if project.config.odoo.container {
         return setup_container_env(cfg, project, opts, on_event).await;
+    }
+    if opts.rebuild_image {
+        return Err(SetupError::NotInContainer(project.config.name.clone()));
     }
     let dir = project.entry.path.clone();
     let (community, enterprise) = project.config.resolve_sources(cfg)?;
@@ -442,7 +463,9 @@ pub async fn setup_env(
 /// [`setup_env`] for a project whose Odoo runs in a container: builds (or
 /// reuses) the project's image, creates the venv in its venv volume through
 /// a tool container and installs the requirements there. Nothing is created
-/// on the host; `opts.python` is refused (the image brings its Python).
+/// on the host; `opts.python` is refused (the image brings its Python). With
+/// `opts.rebuild_image` the project's containers and venv volume are removed
+/// first and the image is built again without the engine's cache.
 async fn setup_container_env(
     cfg: &GlobalConfig,
     project: &LoadedProject,
@@ -463,8 +486,18 @@ async fn setup_container_env(
         None
     };
     let engine = env.connect().await.map_err(RequirementsError::from)?;
+    if opts.rebuild_image {
+        // Containers first: the venv volume can't go while one uses it.
+        let removed = remove_project(&engine, &env.project)
+            .await
+            .map_err(RequirementsError::from)?;
+        on_event(SetupEvent::ContainerRemoved {
+            containers: removed.containers,
+            venv: removed.venv,
+        });
+    }
     let prepared = env
-        .prepare(&engine)
+        .prepare_with(&engine, opts.rebuild_image)
         .await
         .map_err(RequirementsError::from)?;
     on_event(SetupEvent::ContainerImage {

@@ -57,7 +57,7 @@ fn answer(st: &mut Engine, line: &str) -> (u16, Vec<u8>) {
     match req {
         "GET /v1.41/_ping" => (200, b"OK".to_vec()),
         "GET /v1.41/version" => ok(json!({
-            "Version": "5.3.1", "ApiVersion": "1.41",
+            "Version": "5.3.1", "ApiVersion": "1.41", "Arch": "amd64",
             "Components": [{ "Name": "Podman Engine" }]
         })),
         "GET /v1.41/system/df?type=volume" => ok(json!({ "Volumes": [
@@ -206,6 +206,9 @@ async fn off_by_default_and_no_socket_is_touched() {
     let (status, body) = api.call(Method::DELETE, &format!("{URL}/shop"), None).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["error"], "containers_off", "{body}");
+    let (status, body) = api.post(&format!("{URL}/shop/rebuild"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "containers_off", "{body}");
 
     let touched = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(touched.is_err(), "the engine socket was used");
@@ -298,5 +301,55 @@ async fn removing_takes_the_projects_containers_and_venv() {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(lines(&state).len(), before, "refused before the engine");
+    server.abort();
+}
+
+#[tokio::test]
+async fn rebuilding_removes_then_builds_without_the_cache_in_a_setup_job() {
+    let env = Env::new();
+    let (api, state, server) = app_with_engine(&env).await;
+    projects(&env, &api).await;
+
+    // Refused before the engine: a native project, an unknown one, a bad
+    // name.
+    let (status, body) = api.post(&format!("{URL}/blog/rebuild"), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "not_in_container", "{body}");
+    let (status, body) = api.post(&format!("{URL}/nope/rebuild"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = api.post(&format!("{URL}/two%20words/rebuild"), None).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(lines(&state).is_empty(), "{:?}", lines(&state));
+
+    let (status, job) = api.post(&format!("{URL}/shop/rebuild"), None).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "setup", "{job}");
+    assert_eq!(job["project"], "shop", "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    // The fake engine has no `/build`: the job fails there, after the
+    // removal.
+    assert_eq!(done["state"], "failed", "{done}");
+    let steps = done["steps"].as_array().expect("steps");
+    assert!(
+        steps.iter().any(|s| s["step"] == "container_removed"
+            && s["containers"] == json!(["odhive-odoo-shop-main"])
+            && s["venv"] == true),
+        "{done}"
+    );
+    let seen = lines(&state);
+    let at = |prefix: &str| {
+        seen.iter()
+            .position(|l| l.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix}: {seen:?}"))
+    };
+    let container = at("DELETE /v1.41/containers/c0ffee ");
+    let volume = at("DELETE /v1.41/volumes/odhive-odoo-shop-venv ");
+    let build = at("POST /v1.41/build?");
+    assert!(container < volume && volume < build, "{seen:?}");
+    assert!(seen[build].contains("&nocache=1 "), "{seen:?}");
+    assert!(
+        seen.iter().all(|l| !l.contains("f0re1gn")),
+        "a foreign container is never touched: {seen:?}"
+    );
     server.abort();
 }

@@ -21,8 +21,8 @@ use std::time::Duration;
 use serde_json::Value;
 
 use super::{
-    MountPlan, OdooContainerSpec, UserPlan, VENV_TARGET, create, ensure_image, get, remove,
-    remove_venv, start, user_plan, venv_volume_name,
+    MountPlan, OdooContainerSpec, UserPlan, VENV_TARGET, create, ensure_image, get, rebuild_image,
+    remove, remove_venv, start, user_plan, venv_volume_name,
 };
 use crate::container::http::Method;
 use crate::container::logs::{follow, logs_path, parse_body};
@@ -155,7 +155,24 @@ impl ToolEnv {
     /// # Errors
     /// Image or engine errors.
     pub async fn prepare(&self, engine: &Engine) -> Result<Prepared, ContainerError> {
-        let image = ensure_image(engine, self.version).await?;
+        self.prepare_with(engine, false).await
+    }
+
+    /// [`Self::prepare`]; with `rebuild` the image is built again without
+    /// the engine's cache ([`rebuild_image`]).
+    ///
+    /// # Errors
+    /// Image or engine errors.
+    pub async fn prepare_with(
+        &self,
+        engine: &Engine,
+        rebuild: bool,
+    ) -> Result<Prepared, ContainerError> {
+        let image = if rebuild {
+            rebuild_image(engine, self.version).await?
+        } else {
+            ensure_image(engine, self.version).await?
+        };
         let kind = engine.version().await?.kind;
         Ok(Prepared {
             image: image.tag,

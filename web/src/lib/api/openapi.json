@@ -774,6 +774,68 @@
         }
       }
     },
+    "/api/v1/odoo-containers/{project}/rebuild": {
+      "post": {
+        "tags": [
+          "containers"
+        ],
+        "summary": "Starts rebuilding project `project`'s Odoo container as a setup job:\nits Odoo containers and venv volume are removed, the image is built\nagain without the engine's cache (system packages fetched fresh), and\nthe venv and requirements are installed again. Follow it with\n`/jobs/{id}` or the WebSocket. Refused unless the project runs Odoo in a\ncontainer and containers are on, and while one of its instances runs,\nit is being set up, or one of its databases is being worked on. Other\nprojects of the same Odoo version use the new image from their next\nstart.",
+        "operationId": "rebuild_odoo_container",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Rebuild started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Containers are off, the project runs Odoo on this machine, or it is in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad project name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "tags": [
@@ -13017,6 +13079,34 @@
                 "enum": [
                   "container_image"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Odoo runs in a container and is being rebuilt: the project's Odoo\ncontainers and venv volume were removed.",
+            "required": [
+              "containers",
+              "venv",
+              "step"
+            ],
+            "properties": {
+              "containers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Containers removed, by name."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "container_removed"
+                ]
+              },
+              "venv": {
+                "type": "boolean",
+                "description": "Whether the venv volume was there and was removed."
               }
             }
           },

@@ -1,8 +1,8 @@
 //! `odhive odoo-container …`: the projects' Odoo containers and venv
 //! volumes (Odoo run in Docker / Podman, M18), as the OdHive service sees
 //! them (`/odoo-containers`). The service touches only containers and
-//! volumes with OdHive's labels, and refuses to remove a project's while
-//! one of its instances runs. While containers are off it never contacts
+//! volumes with OdHive's labels, and refuses to remove or rebuild a
+//! project's while one of its instances runs. While containers are off it never contacts
 //! Docker / Podman.
 
 use std::process::ExitCode;
@@ -13,10 +13,12 @@ use odhive_core::names::validate_project_name;
 use odhive_server::api::odoo_containers::{
     OdooContainerView, OdooContainers, OdooProjectView, RemovedOdooContainers,
 };
+use odhive_server::jobs::Job;
 
 use super::db::{ask, is_yes, size};
+use super::remote::follow_job;
 use super::{note, say, table};
-use crate::cli::{OdooContainerCommand, OdooContainerRemoveArgs};
+use crate::cli::{OdooContainerCommand, OdooContainerRebuildArgs, OdooContainerRemoveArgs};
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
 /// Shown when containers are off.
@@ -27,6 +29,7 @@ pub async fn run(c: &Client, cmd: OdooContainerCommand) -> anyhow::Result<ExitCo
     match cmd {
         OdooContainerCommand::List => list(c).await,
         OdooContainerCommand::Remove(a) => remove(c, &a).await,
+        OdooContainerCommand::Rebuild(a) => rebuild(c, &a).await,
     }
 }
 
@@ -159,6 +162,46 @@ async fn remove(c: &Client, a: &OdooContainerRemoveArgs) -> anyhow::Result<ExitC
     Ok(ExitCode::SUCCESS)
 }
 
+// --------------------------------------------------------------- rebuild
+
+/// Asked before a rebuild.
+fn rebuild_question(project: &str) -> String {
+    format!(
+        "Rebuild the Odoo container of {project}? Its containers and venv volume are removed, \
+         the image is built again without the cache and every requirement is installed again \
+         (this downloads a lot and can take several minutes). [y/N] "
+    )
+}
+
+async fn rebuild(c: &Client, a: &OdooContainerRebuildArgs) -> anyhow::Result<ExitCode> {
+    let project = &a.project;
+    validate_project_name(project).with_context(|| format!("invalid project name {project:?}"))?;
+    if !a.yes {
+        let answer = ask(&rebuild_question(project)).await?;
+        if !is_yes(&answer) {
+            bail!("not rebuilt");
+        }
+    }
+    let failed = || {
+        format!(
+            "rebuilding the Odoo container of {project} failed; fix the problem and run \
+             `odhive odoo-container rebuild {project}` again"
+        )
+    };
+    let job: Job = c
+        .call(
+            Method::POST,
+            &format!("{API}/odoo-containers/{project}/rebuild"),
+            None::<&()>,
+            SLOW_TIMEOUT,
+        )
+        .await?
+        .json()?;
+    follow_job(c, job).await.with_context(failed)?;
+    say(format!("rebuilt: `odhive start {project}`"));
+    Ok(ExitCode::SUCCESS)
+}
+
 fn removed_line(r: &RemovedOdooContainers) -> String {
     let mut parts = Vec::new();
     match r.containers.len() {
@@ -244,6 +287,15 @@ mod tests {
         assert_eq!(rows[3][0], "blog (runs on this machine)");
         assert_eq!(rows[3][3], "-");
         assert!(rows[3][4].contains("not loopback only"), "{:?}", rows[3]);
+    }
+
+    #[test]
+    fn the_rebuild_question_says_what_goes_and_that_it_takes_a_while() {
+        let q = rebuild_question("shop");
+        assert!(q.starts_with("Rebuild the Odoo container of shop?"), "{q}");
+        assert!(q.contains("venv volume are removed"), "{q}");
+        assert!(q.contains("several minutes"), "{q}");
+        assert!(q.ends_with("[y/N] "), "{q}");
     }
 
     #[test]
