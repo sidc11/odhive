@@ -9,6 +9,19 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Test runner.** A project's **Tests** page runs its modules' Odoo tests
+  (one module, several, or a `--test-tags` spec) on a throwaway copy of a
+  template database that has the dependencies installed once, so a run
+  takes about as long as the tests themselves; your own databases are never
+  touched. Live progress and **Cancel**, results per module, class and test
+  with tracebacks that open in your editor, the last 20 runs, **Re-run
+  failed**, and an opt-in watch mode that tests a module on its own database
+  after each Smart Reload. Works for projects that run Odoo in a container.
+  `odhive test <project> (--module | --tags | --failed)` exits 0, 1 or 2 and
+  writes a JSON report (`--json`) or JUnit XML (`--junit <file>`);
+  `odhive test-watch` turns watch mode on or off. New Help topic "Running
+  tests".
+
 - **Client-safe restores and copies.** After Odoo's neutralization,
   a restored or copied database now also loses its subscription code, gets a
   new database UUID, has its remaining outgoing and incoming mail servers and

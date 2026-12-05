@@ -152,6 +152,12 @@ The **Help** page inside OdHive walks through everything below.
   editor and the database tools work as before. Chosen per project in the
   wizard or under **Run Odoo** on the project page; also `odhive odoo-container
   list | rebuild | remove`.
+- **Test runner** — run your modules' Odoo tests (one module, several, or a
+  `--test-tags` spec) on a throwaway copy of a template database with the
+  dependencies already installed, never on your own databases. Pass, fail and
+  error per test, tracebacks that open in your editor, **Re-run failed**, an
+  opt-in watch mode after each Smart Reload, and `odhive test` with exit codes,
+  a JSON report and JUnit XML for CI.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -295,6 +301,24 @@ through the engine's gateway — which then has to listen on more than
 `localhost` (OdHive checks, and never changes PostgreSQL's settings).
 Traceback paths are mapped back to your files. Odoo's zip backups need
 `pg_dump` next to Odoo, which the image lacks: use the `.dump` format.
+
+### Running tests
+
+```sh
+odhive test shop --module my_module          # -m again for more modules
+odhive test shop --tags /my_module:TestSale  # Odoo's --test-tags spec
+odhive test shop --failed                    # only what failed in the last run
+odhive test shop -m my_module --junit report.xml   # or --json on stdout
+odhive test-watch shop on                    # test a module after each Smart Reload
+```
+
+Each run copies a template database (the tested modules' dependencies with
+demo data, built once; `--fresh-base` builds it again), installs the modules
+with `--test-enable` on the copy and drops it at the end. Results are read
+from Odoo's log; the last 20 runs are kept in `projects/<name>/test-runs/`.
+The exit code is 0 when every test passed, 1 when tests failed and 2 when
+the run couldn't run. Tours need Chrome or Chromium on this computer;
+without it Odoo skips them and the run says so.
 
 ### Opening files from tracebacks
 
