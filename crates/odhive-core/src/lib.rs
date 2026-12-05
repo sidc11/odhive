@@ -43,6 +43,7 @@ pub mod supervisor;
 pub mod syslib;
 #[cfg(test)]
 pub(crate) mod testpg;
+pub mod testrun;
 pub mod token;
 pub mod usage;
 pub mod venv;
