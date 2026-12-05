@@ -8,6 +8,9 @@
   import type { DatabasesStore, Dialog } from './databases.svelte'
   import { modulesProblem, newNameProblem, parseModules } from './databases.svelte'
   import JobProgress from './JobProgress.svelte'
+  import SafetyChoiceField from './SafetyChoice.svelte'
+  import SafetyReportView from './SafetyReportView.svelte'
+  import { safetyBadge, safetyRequest, type SafetyChoice } from './safety'
   import { isDatabaseJob, TITLES } from './progress'
 
   let {
@@ -18,7 +21,9 @@
 
   const showAdvanced = $derived(advanced.shown('databases'))
   /** Dialogs with options only shown in advanced mode. */
-  const hasAdvanced = $derived(dialog.kind === 'restore' || dialog.kind === 'duplicate' || dialog.kind === 'backup')
+  const hasAdvanced = $derived(
+    dialog.kind === 'restore' || dialog.kind === 'duplicate' || dialog.kind === 'backup' || dialog.kind === 'safety',
+  )
 
   const formId = 'database-dialog-form'
   /** A submit was tried: problems of untouched fields show from then on. */
@@ -34,8 +39,10 @@
   let modulesText = $state('')
   // Restore
   let file = $state<File | null>(null)
-  let neutralize = $state(true)
   let copy = $state(true)
+  // Restore, duplicate, make safe
+  let safetyChoice = $state<SafetyChoice>('neutralize')
+  const neutralize = $derived(safetyChoice !== 'none')
   // Delete
   let confirm = $state('')
   let takeSnapshot = $state(true)
@@ -48,7 +55,7 @@
   // svelte-ignore state_referenced_locally
   if (dialog.kind === 'duplicate') {
     name = `${dialog.database.name}_copy`.slice(0, 63)
-    neutralize = false
+    safetyChoice = 'none'
   } else if (dialog.kind === 'delete') {
     // A snapshot name needs room for `__snap_<timestamp>`.
     takeSnapshot = dialog.database.name.length <= 42
@@ -70,6 +77,7 @@
     switch (dialog.kind) {
       case 'duplicate':
       case 'snapshot':
+      case 'safety':
         return store.find(dialog.database.name) ?? dialog.database
       case 'restore_snapshot':
         return store.find(dialog.snapshot.database)
@@ -100,6 +108,8 @@
         return 'Delete restore point'
       case 'delete_backup':
         return 'Delete backup'
+      case 'safety':
+        return 'Client-safe'
       case 'job':
         return job ? TITLES[job.kind] : 'Database job'
     }
@@ -111,6 +121,7 @@
       case 'duplicate':
       case 'backup':
       case 'snapshot':
+      case 'safety':
         return dialog.database.name
       case 'restore_snapshot':
       case 'delete_snapshot':
@@ -155,7 +166,7 @@
         break
       case 'restore':
         if (nameProblem || !file) return
-        await store.restore(file, { name, neutralize, copy })
+        await store.restore(file, { name, copy, ...safetyRequest(safetyChoice) })
         break
       case 'delete':
         if (confirm !== dialog.database.name) return
@@ -163,7 +174,11 @@
         break
       case 'duplicate':
         if (nameProblem) return
-        await store.duplicate(dialog.database.name, { name, neutralize, stop_instances: stopInstances })
+        await store.duplicate(dialog.database.name, { name, stop_instances: stopInstances, ...safetyRequest(safetyChoice) })
+        break
+      case 'safety':
+        if (safetyChoice === 'none') return
+        await store.makeSafe(dialog.database.name, { safety: safetyChoice, stop_instances: stopInstances })
         break
       case 'backup':
         await store.backup(dialog.database.name, format)
@@ -193,6 +208,7 @@
     restore_snapshot: 'Go back to it',
     delete_snapshot: 'Delete restore point',
     delete_backup: 'Delete backup',
+    safety: 'Make safe',
   }
   const danger = $derived(
     dialog.kind === 'delete' ||
@@ -342,6 +358,35 @@
         </label>
       {/if}
 
+      {#if dialog.kind === 'safety'}
+        {@const current = store.safety[dialog.database.name]}
+        {@const badge = current ? safetyBadge(current) : null}
+        <div data-testid="safety-current">
+          {#if !current}
+            <p class="text-sm text-fg-muted">OdHive could not read whether this database is client-safe.</p>
+          {:else if !badge}
+            <p class="text-sm">
+              Not neutralized: its mail servers, scheduled actions and payment providers may still reach the outside.
+            </p>
+          {:else if !current.report}
+            <p class="text-sm">{badge.title}.</p>
+          {/if}
+          {#if current?.note}<p class="mt-1 text-sm text-fg-muted">{current.note}</p>{/if}
+          {#if current?.report}<SafetyReportView report={current.report} />{/if}
+        </div>
+        <p class="text-sm">
+          Saves a restore point of <span class="font-mono">{dialog.database.name}</span> first, then runs Odoo's neutralize
+          and OdHive's steps. Going back to the restore point undoes it. The database must not be in use meanwhile.
+        </p>
+      {/if}
+      {#if dialog.kind === 'restore' || dialog.kind === 'duplicate' || dialog.kind === 'safety'}
+        <SafetyChoiceField
+          bind:choice={safetyChoice}
+          offerNone={dialog.kind === 'duplicate' || (dialog.kind === 'restore' && (showAdvanced || safetyChoice === 'none'))}
+          showSteps={showAdvanced}
+          disabled={store.busy}
+        />
+      {/if}
       {#if hasAdvanced && !showAdvanced}
         <p class={help} data-testid="dialog-defaults">
           {#if dialog.kind === 'backup'}
@@ -350,6 +395,8 @@
           {:else if dialog.kind === 'restore'}
             {neutralize ? 'Links to the outside (mail, scheduled actions) are cut' : 'Links to the outside are kept'} and
             {copy ? 'it gets a new database id, as a copy.' : 'it keeps its database id.'}
+          {:else if dialog.kind === 'safety'}
+            Advanced options list each step of the chosen level.
           {:else}
             {neutralize ? 'Links to the outside (mail, scheduled actions) are cut in the copy.' : 'The copy keeps its links to the outside (mail, scheduled actions).'}
           {/if}
@@ -359,15 +406,6 @@
         <AdvancedToggle section="databases" {advanced} />
       {/if}
 
-      {#if (dialog.kind === 'restore' || dialog.kind === 'duplicate') && showAdvanced}
-        <label class="flex items-start gap-2 text-sm">
-          <input type="checkbox" class={check} bind:checked={neutralize} disabled={store.busy} />
-          <span>
-            <span class="block font-medium" title="Neutralize">Cut links to the outside</span>
-            <span class="block text-fg-muted">Turns off outgoing mail servers, scheduled actions and other links to the outside.</span>
-          </span>
-        </label>
-      {/if}
       {#if dialog.kind === 'restore' && showAdvanced}
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={copy} disabled={store.busy} />
@@ -455,7 +493,7 @@
         <p class="text-sm">This removes the file from the project's backups folder.</p>
       {/if}
 
-      {#if (dialog.kind === 'duplicate' || dialog.kind === 'snapshot' || dialog.kind === 'restore_snapshot') && offerStop}
+      {#if (dialog.kind === 'duplicate' || dialog.kind === 'snapshot' || dialog.kind === 'restore_snapshot' || dialog.kind === 'safety') && offerStop}
         <label class="flex items-start gap-2 text-sm">
           <input type="checkbox" class={check} bind:checked={stopInstances} />
           <span>

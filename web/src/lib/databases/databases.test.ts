@@ -67,6 +67,54 @@ describe('DatabasesStore', () => {
     expect(store.busy).toBe(false)
   })
 
+  it('sends the client-safe level of a restore', async () => {
+    const uploads: Upload[] = []
+    const uploader: Uploader = async (upload) => {
+      uploads.push(upload)
+      return { status: 202, text: JSON.stringify(databaseJob(9, 'restore_database', 'shop_copy')) }
+    }
+    const { store } = setup({}, uploader)
+    store.open({ kind: 'restore' })
+    expect(await store.restore(new Blob(['PK']), { name: 'shop_copy', neutralize: true, copy: true, safety: 'dev-logins' })).toBe(true)
+    expect(uploads[0]?.url).toBe('/api/v1/projects/shop/databases/restore?name=shop_copy&neutralize=true&copy=true&safety=dev-logins')
+  })
+
+  it('reads the client-safe state of each Odoo database it can act on', async () => {
+    const { store, calls } = setup({
+      'GET /projects/shop/databases': [
+        200,
+        databaseList([
+          database('shop_main'),
+          database('shop_safe'),
+          database('plain', { odoo: false }),
+          database('odd name', { valid_name: false }),
+        ]),
+      ],
+      'GET /projects/shop/databases/shop_safe/safety': [200, { database: 'shop_safe', neutralized: true, level: 'neutralize' }],
+      'GET /projects/shop/databases/shop_main/safety': [503, { error: 'postgres_unavailable', message: 'down' }],
+    })
+    await store.load()
+    const asked = calls.filter((c) => c.path.endsWith('/safety')).map((c) => c.path)
+    expect(asked.sort()).toEqual(['/projects/shop/databases/shop_main/safety', '/projects/shop/databases/shop_safe/safety'])
+    // A state that could not be read gives no badge, not an error.
+    expect(Object.keys(store.safety)).toEqual(['shop_safe'])
+    expect(store.safety.shop_safe?.level).toBe('neutralize')
+  })
+
+  it('makes a database safe at a level, a job taking over the dialog', async () => {
+    const { store, calls } = setup({
+      'POST /projects/shop/databases/shop_main/make-safe': [202, databaseJob(4, 'make_database_safe', 'shop_main')],
+    })
+    store.open({ kind: 'safety', database: database('shop_main') })
+    expect(await store.makeSafe('shop_main', { safety: 'anonymize', stop_instances: true })).toBe(true)
+    expect(calls.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/projects/shop/databases/shop_main/make-safe',
+      body: { safety: 'anonymize', stop_instances: true },
+    })
+    expect(store.dialog).toEqual({ kind: 'job', id: 4 })
+  })
+
   it('uploads a restore with its options and reports progress', async () => {
     const uploads: Upload[] = []
     const seen: number[] = []

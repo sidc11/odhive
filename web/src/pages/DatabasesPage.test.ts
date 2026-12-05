@@ -47,11 +47,15 @@ describe('DatabasesPage', () => {
     expect(within(main).queryByRole('button', { name: 'Back up…' })).toBeNull()
 
     await fireEvent.click(screen.getByRole('button', { name: 'Restore a backup…' }))
-    expect(within(dialog()).queryByLabelText(/Cut links to the outside/)).toBeNull()
+    // The level is chosen in both modes; keeping the links is offered only in advanced mode, with each step.
+    expect(within(dialog()).getByRole('radio', { name: /^Neutralize Odoo/ })).toBeChecked()
+    expect(within(dialog()).queryByRole('radio', { name: /Keep its links to the outside/ })).toBeNull()
+    expect(within(dialog()).queryByTestId('safety-steps')).toBeNull()
     expect(within(dialog()).getByText(/An Odoo backup \(.zip\) or a database file/)).toBeInTheDocument()
     expect(within(dialog()).getByTestId('dialog-defaults')).toHaveTextContent('Links to the outside (mail, scheduled actions) are cut')
     await fireEvent.click(within(dialog()).getByRole('switch', { name: 'Show advanced options' }))
-    expect(within(dialog()).getByLabelText(/Cut links to the outside/)).toBeChecked()
+    expect(within(dialog()).getByRole('radio', { name: /Keep its links to the outside/ })).not.toBeChecked()
+    expect(within(dialog()).getByTestId('safety-steps').querySelectorAll('li')).toHaveLength(6)
     expect(within(dialog()).queryByTestId('dialog-defaults')).toBeNull()
     await fireEvent.keyDown(window, { key: 'Escape' })
 
@@ -369,7 +373,55 @@ describe('DatabasesPage', () => {
     const file = new File(['PK'], 'shop prod 2026.zip', { type: 'application/zip' })
     await fireEvent.change(within(dialog()).getByLabelText('Backup file'), { target: { files: [file] } })
     expect(within(dialog()).getByLabelText('Database name')).toHaveValue('shop_prod_2026')
-    expect(within(dialog()).getByLabelText(/Cut links to the outside/)).toBeChecked()
+    expect(within(dialog()).getByRole('radio', { name: /^Neutralize Odoo/ })).toBeChecked()
     expect(within(dialog()).getByLabelText(/It is a copy/)).toBeChecked()
+  })
+
+  it('badges client-safe databases and makes one safe from its report', async () => {
+    const report = { level: 'neutralize', applied_at: '2026-12-05T10:00:00Z', steps: [{ step: 'mail_servers', rows: 2 }] }
+    const { calls } = renderPage({
+      'GET /projects/shop/databases': [200, databaseList([database('shop_main', { instances: ['main'] }), database('shop_copy')])],
+      'GET /projects/shop/databases/shop_main/safety': [200, { database: 'shop_main', neutralized: false }],
+      'GET /projects/shop/databases/shop_copy/safety': [200, { database: 'shop_copy', neutralized: true, level: 'neutralize', report }],
+      'POST /projects/shop/databases/shop_copy/make-safe': [202, databaseJob(5, 'make_database_safe', 'shop_copy')],
+    })
+    const badge = await vi.waitFor(() => within(row('shop_copy')).getByTestId('safety-badge'))
+    expect(badge).toHaveTextContent('Client-safe')
+    expect(badge).toHaveAttribute('title', 'Made client-safe: Neutralize')
+    expect(within(row('shop_main')).queryByTestId('safety-badge')).toBeNull()
+
+    await fireEvent.click(badge)
+    expect(within(dialog()).getByTestId('safety-report')).toHaveTextContent('Outgoing mail servers switched off')
+    expect(within(dialog()).queryByRole('radio', { name: /Keep its links/ })).toBeNull()
+    await fireEvent.click(within(dialog()).getByRole('radio', { name: /^Neutralize \+ dev logins Also/ }))
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Make safe' }))
+    await vi.waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ path: '/projects/shop/databases/shop_copy/make-safe', body: { safety: 'dev-logins', stop_instances: false } }),
+    )
+  })
+
+  it('offers Make safe on a live database in advanced mode and says what is live', async () => {
+    renderPage({ 'GET /projects/shop/databases/shop_main/safety': [200, { database: 'shop_main', neutralized: false }] })
+    const main = await vi.waitFor(() => row('shop_main'))
+    await fireEvent.click(within(main).getByRole('button', { name: 'Make safe…' }))
+    await vi.waitFor(() => expect(within(dialog()).getByTestId('safety-current')).toHaveTextContent('Not neutralized'))
+    // Advanced mode lists the steps; the instance on it can be stopped for the job.
+    expect(within(dialog()).getByTestId('safety-steps').querySelectorAll('li')).toHaveLength(6)
+    expect(within(dialog()).getByLabelText(/Stop the Odoo servers using it/)).toBeInTheDocument()
+    // Not Odoo: nothing to make safe.
+    expect(within(row('shop_test')).queryByRole('button', { name: 'Make safe…' })).toBeNull()
+  })
+
+  it('copies a database at a client-safe level', async () => {
+    const { calls } = renderPage({
+      'POST /projects/shop/databases/shop_main/duplicate': [202, databaseJob(6, 'duplicate_database', 'shop_main_copy')],
+    })
+    await fireEvent.click(within(await vi.waitFor(() => row('shop_main'))).getByRole('button', { name: 'Make a copy' }))
+    expect(within(dialog()).getByRole('radio', { name: /Keep its links to the outside/ })).toBeChecked()
+    await fireEvent.click(within(dialog()).getByRole('radio', { name: /^Neutralize \+ dev logins \+ anonymize/ }))
+    await fireEvent.click(within(dialog()).getByRole('button', { name: 'Make the copy' }))
+    await vi.waitFor(() =>
+      expect(calls.at(-1)?.body).toEqual({ name: 'shop_main_copy', neutralize: true, safety: 'anonymize', stop_instances: false }),
+    )
   })
 })

@@ -8,6 +8,7 @@
   import DatabaseDialog from '../lib/databases/DatabaseDialog.svelte'
   import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import { isDatabaseJob, TITLES } from '../lib/databases/progress'
+  import { safetyBadge } from '../lib/databases/safety'
   import { formatBytes, formatTime } from '../lib/format'
   import ActivityPanel, { type ActivityApi } from '../lib/databases/ActivityPanel.svelte'
   import PostgresLogPanel, { type PostgresLogApi } from '../lib/logs/PostgresLogPanel.svelte'
@@ -159,9 +160,23 @@
               {@const usable = db.valid_name && !busy}
               {@const quick = store.quickBackups[db.name]}
               {@const quickJob = quick?.status === 'job' && busy?.id === quick.id}
+              {@const safety = store.safety[db.name]}
+              {@const badge = safety ? safetyBadge(safety) : null}
               <tr data-database={db.name}>
                 <th scope="row" class="{td} text-left font-medium">
                   <span class="font-mono break-words">{db.name}</span>
+                  {#if badge}
+                    <button
+                      type="button"
+                      class="ml-1 inline-flex items-center rounded-full border px-2 text-xs font-medium {badge.level
+                        ? 'border-state-running/50 text-state-running'
+                        : 'border-line text-fg-muted'}"
+                      title={badge.title}
+                      data-testid="safety-badge"
+                      onclick={() => open({ kind: 'safety', database: db })}
+                      >{badge.label}{#if badge.level}<span class="sr-only">: {badge.title}</span>{/if}</button
+                    >
+                  {/if}
                   {#if busy && isDatabaseJob(busy) && !quickJob}
                     <span class="block text-xs font-normal text-state-starting">{TITLES[busy.kind]}…</span>
                   {:else if !db.valid_name}
@@ -200,6 +215,11 @@
                     {/if}
                     <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'snapshot', database: db })}>Save restore point</button>
                     <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'duplicate', database: db })}>Make a copy</button>
+                    {#if showAdvanced && db.odoo}
+                      <button type="button" class={small} disabled={!usable} onclick={() => open({ kind: 'safety', database: db })}
+                        >Make safe…</button
+                      >
+                    {/if}
                     <button
                       type="button"
                       class="{small} text-state-crashed"

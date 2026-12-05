@@ -1,6 +1,6 @@
 // State of a project's database page: the databases, backups and
 // snapshots, the dialog open on it and the job it started.
-import type { Backup, BackupSettings, Database, DatabaseList, Job, Snapshot } from '../api'
+import type { Backup, BackupSettings, Database, DatabaseList, DatabaseSafety, Job, SafetyLevel, Snapshot } from '../api'
 import { ApiRequestError, type ApiClient, type UploadProgress } from '../api/client'
 import type { Failure } from '../errors/friendly'
 import type { JobsStore } from '../jobs.svelte'
@@ -39,6 +39,8 @@ export type Dialog =
   | { kind: 'restore_snapshot'; snapshot: Snapshot }
   | { kind: 'delete_snapshot'; snapshot: Snapshot }
   | { kind: 'delete_backup'; backup: Backup }
+  /** Its client-safe level and report, and making it safe (again). */
+  | { kind: 'safety'; database: Database }
   /** Progress, then the outcome, of job `id`. */
   | { kind: 'job'; id: number }
 
@@ -69,6 +71,8 @@ export type DatabasesApi = Pick<
   | 'putBackupSettings'
   | 'backupUrl'
   | 'cancelJob'
+  | 'databaseSafety'
+  | 'makeDatabaseSafe'
 >
 
 export class DatabasesStore {
@@ -87,6 +91,12 @@ export class DatabasesStore {
   error = $state<ApiRequestError | null>(null)
   /** Of the restore upload, while it goes. */
   upload = $state<UploadProgress | null>(null)
+
+  /**
+   * The client-safe state of each Odoo database, read after each load. A
+   * database whose state could not be read has none (no badge).
+   */
+  safety = $state<Record<string, DatabaseSafety>>({})
 
   /** One-click backups by database, shown in its row until dismissed. */
   quickBackups = $state<Record<string, QuickBackup>>({})
@@ -148,6 +158,23 @@ export class DatabasesStore {
     this.backups = backups
     this.snapshots = snapshots
     this.retention = retention
+    if (databases.status === 'ready') await this.loadSafety(databases.value, load)
+  }
+
+  /** Reads the stored level of every Odoo database OdHive acts on, at once. */
+  private async loadSafety(list: DatabaseList, load: number): Promise<void> {
+    const names = list.databases.filter((db) => db.odoo && db.valid_name).map((db) => db.name)
+    const read = await Promise.all(
+      names.map(async (name) => {
+        try {
+          return await this.api.databaseSafety(this.project, name)
+        } catch {
+          return null
+        }
+      }),
+    )
+    if (load !== this.loads) return
+    this.safety = Object.fromEntries(read.filter((s): s is DatabaseSafety => s !== null).map((s) => [s.database, s]))
   }
 
   /** Reloads once for each database job of the project that ended. */
@@ -225,7 +252,7 @@ export class DatabasesStore {
     return this.start(() => this.api.createDatabase(this.project, body))
   }
 
-  restore(file: Blob, query: { name: string; neutralize: boolean; copy: boolean }): Promise<boolean> {
+  restore(file: Blob, query: { name: string; neutralize: boolean; copy: boolean; safety?: SafetyLevel }): Promise<boolean> {
     const abort = new AbortController()
     this.uploadAbort = abort
     this.upload = { sent: 0, total: file.size }
@@ -245,8 +272,16 @@ export class DatabasesStore {
     return this.start(() => this.api.deleteDatabase(this.project, database, { confirm, snapshot }))
   }
 
-  duplicate(database: string, body: { name: string; neutralize: boolean; stop_instances: boolean }): Promise<boolean> {
+  duplicate(
+    database: string,
+    body: { name: string; neutralize: boolean; stop_instances: boolean; safety?: SafetyLevel },
+  ): Promise<boolean> {
     return this.start(() => this.api.duplicateDatabase(this.project, database, body))
+  }
+
+  /** Makes `database` client-safe at `safety`, a snapshot first. */
+  makeSafe(database: string, body: { safety: SafetyLevel; stop_instances: boolean }): Promise<boolean> {
+    return this.start(() => this.api.makeDatabaseSafe(this.project, database, body))
   }
 
   backup(database: string, format: 'zip' | 'dump'): Promise<boolean> {
