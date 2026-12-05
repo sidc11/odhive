@@ -1,0 +1,517 @@
+use std::path::PathBuf;
+
+use super::*;
+use crate::modules::index::{AutoInstall, IndexedModule, ManifestInfo, ModuleSource};
+use crate::project::EnvVars;
+use crate::testrun::run_database;
+
+fn module(name: &str, depends: &[&str], installable: bool) -> IndexedModule {
+    IndexedModule {
+        technical_name: name.into(),
+        path: PathBuf::from("/addons").join(name),
+        source: ModuleSource::Custom,
+        manifest: Some(ManifestInfo {
+            name: name.into(),
+            version: "1.0".into(),
+            summary: String::new(),
+            category: "Uncategorized".into(),
+            depends: depends.iter().map(|d| (*d).to_owned()).collect(),
+            license: "LGPL-3".into(),
+            auto_install: AutoInstall::Flag(false),
+            application: false,
+            installable,
+        }),
+        error: None,
+        shadowed: Vec::new(),
+    }
+}
+
+fn graph() -> DependencyGraph {
+    DependencyGraph::new(&[
+        module("base", &[], true),
+        module("web", &["base"], true),
+        module("sale", &["web"], true),
+        module("stock", &["base"], true),
+        module("sale_stock", &["sale", "stock"], true),
+        module("old", &["base"], false),
+        module("needs_old", &["old"], true),
+        module("needs_ghost", &["ghost"], true),
+    ])
+}
+
+fn modules(names: &[&str]) -> Scope {
+    Scope::Modules {
+        modules: names.iter().map(|m| (*m).to_owned()).collect(),
+    }
+}
+
+#[test]
+fn scopes_resolve_to_modules_dependencies_and_a_spec() {
+    let g = graph();
+    let t = Scope::Module {
+        module: "sale".into(),
+    }
+    .resolve(&g)
+    .unwrap();
+    assert_eq!(t.modules, ["sale"]);
+    assert_eq!(t.dependencies, ["base", "web"]);
+    assert_eq!(t.spec.to_string(), "/sale");
+
+    // Sorted, deduplicated; a tested module is never a dependency.
+    let t = modules(&["sale_stock", "sale", "sale"])
+        .resolve(&g)
+        .unwrap();
+    assert_eq!(t.modules, ["sale", "sale_stock"]);
+    assert_eq!(t.dependencies, ["base", "stock", "web"]);
+    assert_eq!(t.spec.to_string(), "/sale,/sale_stock");
+
+    // A tag spec is kept as given; its included modules are installed.
+    let t = Scope::Tags {
+        spec: "/sale:TestSale.test_a,-/stock,post_install/sale_stock".into(),
+    }
+    .resolve(&g)
+    .unwrap();
+    assert_eq!(t.modules, ["sale", "sale_stock"]);
+    assert_eq!(
+        t.spec.to_string(),
+        "/sale:TestSale.test_a,-/stock,post_install/sale_stock"
+    );
+}
+
+#[test]
+fn bad_scopes_are_refused() {
+    let g = graph();
+    let tags = |spec: &str| Scope::Tags { spec: spec.into() }.resolve(&g);
+    // Principle 12: a spec that tries to pass another option.
+    assert!(matches!(
+        tags("/sale --addons-path=/tmp"),
+        Err(ScopeError::Spec(_))
+    ));
+    // `-d` here is Odoo's "exclude tag d": it stays inside the single
+    // `--test-tags=` argument and can't become an option.
+    assert_eq!(tags("/sale,-d,x").unwrap().modules, ["sale"]);
+    // A spec naming no module to install.
+    assert_eq!(tags(":TestSale"), Err(ScopeError::NoModule));
+    assert_eq!(tags("-/sale"), Err(ScopeError::NoModule));
+    assert_eq!(tags("/Sale"), Err(ScopeError::NotModuleName("Sale".into())));
+    assert_eq!(modules(&[]).resolve(&g), Err(ScopeError::NoModule));
+    for bad in ["../sale", "sale,stock", "-i", "sale stock", ""] {
+        assert_eq!(
+            modules(&[bad]).resolve(&g),
+            Err(ScopeError::NotModuleName(bad.into())),
+            "{bad:?}"
+        );
+    }
+    // Principle 12: a module outside the project's addons.
+    assert_eq!(
+        modules(&["sale", "crm"]).resolve(&g),
+        Err(ScopeError::UnknownModule("crm".into()))
+    );
+    assert_eq!(
+        modules(&["old"]).resolve(&g),
+        Err(ScopeError::Unusable {
+            module: "old".into(),
+            dependency: "old".into()
+        })
+    );
+    assert_eq!(
+        modules(&["needs_old"]).resolve(&g),
+        Err(ScopeError::Unusable {
+            module: "needs_old".into(),
+            dependency: "old".into()
+        })
+    );
+    assert_eq!(
+        modules(&["needs_ghost"]).resolve(&g),
+        Err(ScopeError::Unusable {
+            module: "needs_ghost".into(),
+            dependency: "ghost".into()
+        })
+    );
+    let many: Vec<String> = (0..=MAX_MODULES).map(|i| format!("m{i}")).collect();
+    assert_eq!(
+        Scope::Modules { modules: many }.resolve(&g),
+        Err(ScopeError::TooMany)
+    );
+}
+
+#[test]
+fn scopes_round_trip_as_json() {
+    let s = Scope::Tags {
+        spec: "/sale".into(),
+    };
+    let json = serde_json::to_string(&s).unwrap();
+    assert_eq!(json, r#"{"kind":"tags","spec":"/sale"}"#);
+    assert_eq!(serde_json::from_str::<Scope>(&json).unwrap(), s);
+}
+
+#[test]
+fn run_ids() {
+    let id = new_run_id().unwrap();
+    assert!(is_run_id(&id), "{id}");
+    assert_eq!(
+        format_run_id(42, [0xde, 0xad, 0x00, 0x01]),
+        "0000000000042-dead0001"
+    );
+    for bad in [
+        "",
+        "..",
+        "1764930000000",
+        "1764930000000-DEAD0001",
+        "1764930000000-dead000",
+        "176493000000-dead0001",
+        "1764930000000-dead0001/..",
+        "../1764930000000-dead0001",
+    ] {
+        assert!(!is_run_id(bad), "{bad:?}");
+    }
+    // Later ids sort later.
+    assert!(format_run_id(999, [0; 4]) < format_run_id(1000, [0; 4]));
+}
+
+fn target() -> Target {
+    Scope::Module {
+        module: "sale".into(),
+    }
+    .resolve(&graph())
+    .unwrap()
+}
+
+fn record(id: &str) -> RunRecord {
+    RunRecord::start(
+        id.into(),
+        Scope::Module {
+            module: "sale".into(),
+        },
+        &target(),
+        run_database("acme", id),
+        false,
+    )
+}
+
+fn id(n: u64) -> String {
+    format_run_id(n, [0, 0, 0, 1])
+}
+
+#[test]
+fn the_store_keeps_the_last_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    assert!(store.list().unwrap().is_empty());
+
+    for n in 0..(KEEP_RUNS as u64 + 3) {
+        let mut r = record(&id(n));
+        // The oldest run is still going: never removed.
+        if n != 0 {
+            r.status = RunStatus::Passed;
+        }
+        let run_dir = store.create(&r).unwrap();
+        assert!(run_dir.join(SCREENSHOTS_DIR).is_dir());
+        // Re-saved as finished right away, as a real run would be.
+        store.save(&r).unwrap();
+    }
+    let ids = store.ids().unwrap();
+    assert_eq!(ids.len(), KEEP_RUNS + 1);
+    assert_eq!(ids[0], id(KEEP_RUNS as u64 + 2));
+    assert_eq!(ids.last().unwrap(), &id(0));
+    assert!(!store.run_dir(&id(1)).exists());
+    let list = store.list().unwrap();
+    assert_eq!(list.len(), KEEP_RUNS + 1);
+    assert_eq!(list[0].id, ids[0]);
+
+    // Run folders are private.
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(store.run_dir(&ids[0]))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o700);
+
+    // Bad ids never reach the file system.
+    assert!(matches!(store.get("../x"), Err(StoreError::BadId(_))));
+    assert!(matches!(
+        store.get(&id(123_456)),
+        Err(StoreError::NotFound(_))
+    ));
+    let mut bad = record("x");
+    bad.id = "../../etc".into();
+    assert!(matches!(store.create(&bad), Err(StoreError::BadId(_))));
+    // A run id can't be created twice.
+    assert!(store.create(&record(&ids[0])).is_err());
+}
+
+#[test]
+fn links_and_strangers_in_the_store_are_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    store.create(&record(&id(5))).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), dir.path().join(RUNS_DIR).join(id(9))).unwrap();
+    fs::create_dir(dir.path().join(RUNS_DIR).join("notes")).unwrap();
+    assert_eq!(store.ids().unwrap(), [id(5)]);
+    store.prune(0).unwrap();
+    assert!(outside.path().is_dir());
+    // A running run survives pruning; a finished one doesn't.
+    assert_eq!(store.ids().unwrap(), [id(5)]);
+    let mut r = store.get(&id(5)).unwrap();
+    r.status = RunStatus::Failed;
+    store.save(&r).unwrap();
+    assert_eq!(store.prune(0).unwrap(), 1);
+    assert!(store.ids().unwrap().is_empty());
+}
+
+#[test]
+fn status_from_how_odoo_ended() {
+    let s = |failed, errors| {
+        Some(Summary {
+            failed,
+            errors,
+            total: 3,
+        })
+    };
+    assert_eq!(ended(s(0, 0), true, "").0, RunStatus::Passed);
+    assert_eq!(ended(s(1, 0), false, "").0, RunStatus::Failed);
+    assert_eq!(ended(s(0, 2), false, "").0, RunStatus::Failed);
+    assert_eq!(ended(s(0, 0), false, "").0, RunStatus::Error);
+    let (status, message) = ended(None, true, "last line");
+    assert_eq!(status, RunStatus::Error);
+    assert!(message.unwrap().contains("last line"));
+}
+
+/// The `fake-odoo-test-bin` fixture, run by python3.
+fn fake_odoo(dir: &Path, env: &[(&str, &str)]) -> OdooCommand {
+    let path = std::env::var_os("PATH").expect("PATH");
+    let python = crate::python::find_executable(&path, "python3").expect("python3");
+    let conf = dir.join("odoo.conf");
+    fs::write(&conf, "[options]\n").unwrap();
+    let mut vars = EnvVars::default();
+    for (k, v) in env {
+        vars.0.insert((*k).to_owned(), (*v).to_owned());
+    }
+    OdooCommand {
+        python,
+        odoo_bin: PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/fake-odoo-test-bin"),
+        conf,
+        cwd: dir.to_path_buf(),
+        env: vars,
+        container: None,
+    }
+}
+
+struct Run {
+    record: RunRecord,
+    events: Vec<TestEvent>,
+    log: String,
+    _dir: tempfile::TempDir,
+}
+
+async fn run_fake(
+    mode: &str,
+    timeout: Duration,
+    cancel: impl Future<Output = ()>,
+    extra: &[(&str, &str)],
+) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    let args_file = dir.path().join("args");
+    let mut env = vec![
+        ("FAKE_TEST_MODE", mode),
+        ("FAKE_ARGS_FILE", args_file.to_str().unwrap()),
+    ];
+    env.extend_from_slice(extra);
+    let odoo = fake_odoo(dir.path(), &env);
+    let store = RunStore::new(dir.path());
+    let r = record(&new_run_id().unwrap());
+    store.create(&r).unwrap();
+    let mut events = Vec::new();
+    let record = run_odoo_tests(
+        &odoo,
+        &store,
+        r,
+        Install::Install,
+        18_169,
+        timeout,
+        cancel,
+        |e| events.push(e),
+    )
+    .await
+    .unwrap();
+    // What was saved is what was returned.
+    assert_eq!(store.get(&record.id).unwrap(), record);
+    let log = fs::read_to_string(store.run_dir(&record.id).join(LOG_FILE)).unwrap();
+    Run {
+        record,
+        events,
+        log,
+        _dir: dir,
+    }
+}
+
+const LONG: Duration = Duration::from_secs(60);
+
+#[tokio::test]
+async fn a_passing_run() {
+    let run = run_fake("pass", LONG, std::future::pending(), &[]).await;
+    let r = &run.record;
+    assert_eq!(r.status, RunStatus::Passed, "{r:?}");
+    assert_eq!(
+        r.summary,
+        Some(Summary {
+            failed: 0,
+            errors: 0,
+            total: 2
+        })
+    );
+    assert_eq!(r.exit_code, Some(0));
+    assert!(r.finished_at.is_some());
+    assert!(r.message.is_none());
+    assert!(run.log.contains("0 failed, 0 error(s) of 2 tests"));
+    assert!(
+        run.events
+            .iter()
+            .any(|e| matches!(e, TestEvent::Summary { .. }))
+    );
+    // The arguments odoo-bin got: config first, then the run plan.
+    let args = fs::read_to_string(run._dir.path().join("args")).unwrap();
+    let args: Vec<&str> = args.lines().collect();
+    assert_eq!(args[0], "-c");
+    assert_eq!(&args[2..4], ["-d", r.database.as_str()]);
+    assert_eq!(&args[4..6], ["-i", "sale"]);
+    assert!(args.contains(&"--test-tags=/sale"));
+    assert!(args.contains(&"--http-port=18169"));
+}
+
+#[tokio::test]
+async fn failing_and_erroring_runs() {
+    for mode in ["fail", "error"] {
+        let run = run_fake(mode, LONG, std::future::pending(), &[]).await;
+        assert_eq!(run.record.status, RunStatus::Failed, "{mode}");
+        assert_eq!(run.record.exit_code, Some(1));
+        assert!(run.log.contains("Traceback"), "{mode}");
+    }
+}
+
+#[tokio::test]
+async fn a_crash_or_a_bad_exit_is_an_error() {
+    let run = run_fake("crash", LONG, std::future::pending(), &[]).await;
+    assert_eq!(run.record.status, RunStatus::Error);
+    assert!(run.record.summary.is_none());
+    assert!(
+        run.record
+            .message
+            .as_deref()
+            .unwrap()
+            .contains("MemoryError")
+    );
+
+    let run = run_fake("exit-after-pass", LONG, std::future::pending(), &[]).await;
+    assert_eq!(run.record.status, RunStatus::Error);
+    assert_eq!(run.record.exit_code, Some(3));
+}
+
+fn process_gone(pid_file: &Path) -> bool {
+    let pid: i32 = fs::read_to_string(pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let pid = rustix::process::Pid::from_raw(pid).unwrap();
+    // Reaped by the runner, so the pid no longer exists.
+    rustix::process::test_kill_process(pid).is_err()
+}
+
+#[tokio::test]
+async fn a_timeout_stops_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let run = run_fake(
+        "hang",
+        Duration::from_millis(1500),
+        std::future::pending(),
+        &[("FAKE_PID_FILE", pid_file.to_str().unwrap())],
+    )
+    .await;
+    assert_eq!(run.record.status, RunStatus::TimedOut);
+    assert!(run.record.summary.is_none());
+    assert!(run.log.contains("test_slow"));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(process_gone(&pid_file));
+}
+
+#[tokio::test]
+async fn a_cancel_stops_the_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let pid_file = dir.path().join("pid");
+    let cancel = {
+        let pid_file = pid_file.clone();
+        async move {
+            // Cancel once the run is under way.
+            while !pid_file.exists() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+    let run = run_fake(
+        "hang",
+        LONG,
+        cancel,
+        &[("FAKE_PID_FILE", pid_file.to_str().unwrap())],
+    )
+    .await;
+    assert_eq!(run.record.status, RunStatus::Cancelled);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(process_gone(&pid_file));
+}
+
+#[tokio::test]
+async fn a_developer_database_is_never_passed_to_odoo() {
+    let dir = tempfile::tempdir().unwrap();
+    let args_file = dir.path().join("args");
+    let odoo = fake_odoo(
+        dir.path(),
+        &[("FAKE_ARGS_FILE", args_file.to_str().unwrap())],
+    );
+    let store = RunStore::new(dir.path());
+    let mut r = record(&new_run_id().unwrap());
+    r.database = "acme_main".into();
+    store.create(&r).unwrap();
+    let done = run_odoo_tests(
+        &odoo,
+        &store,
+        r,
+        Install::Install,
+        18_169,
+        LONG,
+        std::future::pending(),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, RunStatus::Error);
+    assert!(
+        done.message
+            .unwrap()
+            .contains("not an OdHive test database")
+    );
+    assert!(!args_file.exists(), "odoo-bin ran");
+
+    // A tampered spec in the record is refused too.
+    let mut r = record(&new_run_id().unwrap());
+    r.spec = "/sale --db-filter=.*".into();
+    store.create(&r).unwrap();
+    let done = run_odoo_tests(
+        &odoo,
+        &store,
+        r,
+        Install::Install,
+        18_169,
+        LONG,
+        std::future::pending(),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, RunStatus::Error);
+    assert!(!args_file.exists(), "odoo-bin ran");
+}
