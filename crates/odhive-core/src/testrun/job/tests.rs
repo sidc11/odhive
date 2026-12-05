@@ -647,6 +647,147 @@ async fn a_cancel_stops_the_run() {
     assert!(process_gone(&pid_file));
 }
 
+/// What one fake run is expected to end as: status, exit code, Odoo's
+/// summary (`failed`, `errors`, `total`) and each result as
+/// (method, fixture, status).
+struct Expected {
+    status: RunStatus,
+    exit: Option<i32>,
+    summary: Option<(u32, u32, u32)>,
+    tests: &'static [(&'static str, bool, TestStatus)],
+}
+
+/// Task 19.9: every way a run of Odoo 19 and Odoo 20 can end (pass, fail,
+/// error, setup error, crash mid-run, timeout) gives the right status, and
+/// per-test results whose counts are the ones Odoo printed.
+#[tokio::test]
+async fn every_outcome_on_odoo_19_and_20() {
+    use TestStatus::{Error, Failed, Passed, Unfinished};
+    let cases: [(&str, Expected); 7] = [
+        (
+            "pass",
+            Expected {
+                status: RunStatus::Passed,
+                exit: Some(0),
+                summary: Some((0, 0, 2)),
+                tests: &[("test_ok", false, Passed), ("test_other", false, Passed)],
+            },
+        ),
+        (
+            "fail",
+            Expected {
+                status: RunStatus::Failed,
+                exit: Some(1),
+                summary: Some((1, 0, 2)),
+                tests: &[("test_ok", false, Passed), ("test_fail", false, Failed)],
+            },
+        ),
+        (
+            "error",
+            Expected {
+                status: RunStatus::Failed,
+                exit: Some(1),
+                summary: Some((0, 1, 2)),
+                tests: &[("test_ok", false, Passed), ("test_error", false, Error)],
+            },
+        ),
+        (
+            "setup-error",
+            Expected {
+                status: RunStatus::Failed,
+                exit: Some(1),
+                summary: Some((0, 1, 1)),
+                tests: &[("test_ok", false, Passed), ("setUpClass", true, Error)],
+            },
+        ),
+        (
+            "crash",
+            Expected {
+                status: RunStatus::Error,
+                exit: Some(1),
+                summary: None,
+                tests: &[("test_ok", false, Unfinished)],
+            },
+        ),
+        (
+            "exit-after-pass",
+            Expected {
+                status: RunStatus::Error,
+                exit: Some(3),
+                summary: Some((0, 0, 2)),
+                tests: &[("test_ok", false, Passed), ("test_other", false, Passed)],
+            },
+        ),
+        (
+            "hang",
+            Expected {
+                status: RunStatus::TimedOut,
+                exit: None,
+                summary: None,
+                tests: &[("test_ok", false, Passed), ("test_slow", false, Unfinished)],
+            },
+        ),
+    ];
+    for series in ["19", "20"] {
+        for (mode, want) in &cases {
+            let timeout = if *mode == "hang" {
+                Duration::from_millis(1500)
+            } else {
+                LONG
+            };
+            let run = run_fake(
+                mode,
+                timeout,
+                std::future::pending(),
+                &[("FAKE_ODOO_SERIES", series)],
+            )
+            .await;
+            let at = format!("Odoo {series}, {mode}");
+            let r = &run.record;
+            assert!(
+                run.log.contains(&format!("Odoo version {series}.0")),
+                "{at}"
+            );
+            assert_eq!(r.status, want.status, "{at}: {r:?}");
+            assert_eq!(r.exit_code, want.exit, "{at}: {r:?}");
+            assert!(r.finished_at.is_some(), "{at}");
+            let summary = want.summary.map(|(failed, errors, total)| Summary {
+                failed,
+                errors,
+                total,
+            });
+            assert_eq!(r.summary, summary, "{at}");
+            assert_eq!(run.results.summary, summary, "{at}");
+            // The per-test counts are Odoo's, whenever it printed them.
+            if summary.is_some() {
+                assert_eq!(run.results.matches_summary(), Some(true), "{at}");
+            }
+            let got: Vec<_> = run
+                .results
+                .tests
+                .iter()
+                .map(|t| (t.method.as_str(), t.fixture, t.status))
+                .collect();
+            assert_eq!(got, want.tests, "{at}: {:#?}", run.results);
+            for t in &run.results.tests {
+                // No trailing space of Odoo 19's records leaks into names.
+                assert_eq!(t.module.as_deref(), Some("sale"), "{at}: {t:?}");
+                assert_eq!(t.class.trim(), t.class, "{at}: {t:?}");
+                if matches!(t.status, Failed | Error) {
+                    let f = &t.failures[0];
+                    assert!(f.traceback.contains("Traceback"), "{at}: {f:?}");
+                }
+            }
+            // Only a run that ended badly carries a message.
+            assert_eq!(
+                r.message.is_some(),
+                matches!(want.status, RunStatus::Error | RunStatus::TimedOut),
+                "{at}: {r:?}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_developer_database_is_never_passed_to_odoo() {
     let dir = tempfile::tempdir().unwrap();

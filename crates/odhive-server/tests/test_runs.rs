@@ -147,6 +147,114 @@ async fn test_runs_are_refused_before_anything_runs() {
     assert!(databases(&pg).is_empty());
 }
 
+/// Task 19.9, principle 12: a tag spec that tries to smuggle arguments into
+/// `odoo-bin`, and modules outside the project's addons path (on disk
+/// elsewhere, in another project, or named through a path), are refused
+/// before any job: `odoo-bin` never starts and no database is made.
+#[tokio::test(flavor = "multi_thread")]
+async fn hostile_scopes_never_reach_odoo() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    api.create_project("other", &source).await;
+    let args = tempfile::tempdir().expect("tempdir");
+    let args_file = args.path().join("args");
+    let args_file = args_file.to_str().expect("utf-8").to_owned();
+    set_up(&env, &api, &pg, 18_416, &[("FAKE_ARGS_FILE", &args_file)]).await;
+    // Real modules, but not on `shop`'s addons path: one in `shop`'s folder
+    // outside `addons/`, one in another project's addons, one elsewhere.
+    let manifest = |dir: std::path::PathBuf| {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), "{'depends': ['base']}").expect("manifest");
+    };
+    manifest(env.project_dir("shop").join("stray/shop_stray"));
+    manifest(env.project_dir("other").join("addons/other_custom"));
+    let elsewhere = tempfile::tempdir().expect("tempdir");
+    manifest(elsewhere.path().join("evil_mod"));
+    let evil_path = elsewhere.path().join("evil_mod");
+    let evil_path = evil_path.to_str().expect("utf-8");
+
+    let tags = |spec: &str| json!({ "scope": { "kind": "tags", "spec": spec } });
+    let modules = |m: &[&str]| json!({ "scope": { "kind": "modules", "modules": m } });
+    let long = "a".repeat(300);
+    let mut cases = vec![
+        // Arguments smuggled through the spec.
+        (tags("--load=base,web"), "invalid_tags"),
+        (tags("/shop_custom,--addons-path=/tmp"), "invalid_tags"),
+        (tags("/shop_custom --dev=all"), "invalid_tags"),
+        (tags("/shop_custom\n-d\nshop_main"), "invalid_tags"),
+        (tags("/shop_custom\0--init=all"), "invalid_tags"),
+        (tags("/shop_custom;rm -rf ~"), "invalid_tags"),
+        (tags("/shop_custom$(id)"), "invalid_tags"),
+        (tags("/shop_custom/tests/test_x.py"), "invalid_tags"),
+        (
+            tags(&format!("{evil_path}/tests/test_x.py")),
+            "invalid_tags",
+        ),
+        (tags("/web.test_js[--addons-path=/tmp]"), "invalid_tags"),
+        (tags("/../../etc"), "invalid_tags"),
+        (tags(""), "invalid_tags"),
+        // Modules outside the addons path, through a spec.
+        (tags("/shop_stray"), "unknown_modules"),
+        (tags("/shop_custom,/other_custom"), "unknown_modules"),
+        (tags("/evil_mod:TestEvil"), "unknown_modules"),
+        // ... and as module names.
+        (module_scope("shop_stray"), "unknown_modules"),
+        (module_scope("other_custom"), "unknown_modules"),
+        (module_scope("evil_mod"), "unknown_modules"),
+        (module_scope(evil_path), "invalid_module"),
+        (module_scope("stray/shop_stray"), "invalid_module"),
+        (module_scope("--init=all"), "invalid_module"),
+        (module_scope("-i"), "invalid_module"),
+        (module_scope("sale --dev=all"), "invalid_module"),
+        (module_scope(""), "invalid_module"),
+        (module_scope(&long), "invalid_module"),
+        (modules(&["shop_custom", "--init=all"]), "invalid_module"),
+        (modules(&["shop_custom", "other_custom"]), "unknown_modules"),
+        (modules(&[]), "no_module"),
+        // A re-run of a run that isn't a run id.
+        (
+            json!({ "scope": { "kind": "failed", "run": "../../other/test-runs/x" } }),
+            "invalid_run_id",
+        ),
+    ];
+    let too_many: Vec<String> = (0..201).map(|i| format!("m{i}")).collect();
+    cases.push((
+        json!({ "scope": { "kind": "modules", "modules": too_many } }),
+        "too_many_modules",
+    ));
+    for (req, code) in &cases {
+        let (status, body) = api.post(RUNS, Some(req.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{req}: {body}");
+        assert_eq!(body["error"], *code, "{req}: {body}");
+    }
+
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
+    assert!(
+        !std::path::Path::new(&args_file).exists(),
+        "odoo-bin never ran"
+    );
+    let (status, list) = api.get(RUNS).await;
+    assert_eq!((status, list), (StatusCode::OK, json!([])));
+    assert!(databases(&pg).is_empty());
+    // The same project still runs its own module.
+    let (status, job) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    let ran = std::fs::read_to_string(&args_file).expect("odoo-bin ran");
+    assert!(
+        ran.lines().any(|a| a == "--test-tags=/shop_custom"),
+        "{ran}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_tests_on_a_copy_and_leaves_the_developers_databases_alone() {
     let Some(pg) = TempPg::start() else {
