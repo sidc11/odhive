@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::results::{Counts, ResultParser, TestResults};
 use super::{Install, KEEP_RUNS, RUNS_DIR, RunPlan, SpecError, Summary, TagFilter, TagSpec};
 use crate::db::{MAX_MODULES, OdooCommand, is_module_name};
 use crate::fsutil;
@@ -32,6 +33,12 @@ pub const RECORD_FILE: &str = "run.json";
 
 /// File holding a run's `odoo-bin` output, inside its folder.
 pub const LOG_FILE: &str = "odoo.log";
+
+/// File holding a run's per-test [`TestResults`], inside its folder.
+pub const RESULTS_FILE: &str = "results.json";
+
+/// Largest `results.json` read back.
+const MAX_RESULTS_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Folder of a run's screenshots (failed tours), inside its folder.
 pub const SCREENSHOTS_DIR: &str = "screenshots";
@@ -241,6 +248,10 @@ pub struct RunRecord {
     /// Odoo's summary line, when it printed one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<Summary>,
+    /// Counts of the per-test results read from the log
+    /// ([`RESULTS_FILE`]), once `odoo-bin` ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<Counts>,
     /// `odoo-bin`'s exit code, when it exited.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
@@ -274,6 +285,7 @@ impl RunRecord {
             finished_at: None,
             status: RunStatus::Running,
             summary: None,
+            counts: None,
             exit_code: None,
             message: None,
             chrome,
@@ -475,6 +487,49 @@ impl RunStore {
             });
         }
         Ok(record)
+    }
+
+    /// Writes the per-test results of run `id`.
+    ///
+    /// # Errors
+    /// [`StoreError`].
+    pub fn save_results(&self, id: &str, results: &TestResults) -> Result<(), StoreError> {
+        if !is_run_id(id) {
+            return Err(StoreError::BadId(id.to_owned()));
+        }
+        let path = self.run_dir(id).join(RESULTS_FILE);
+        let text = serde_json::to_vec(results).map_err(|e| StoreError::Record {
+            path: path.clone(),
+            message: e.to_string(),
+        })?;
+        fsutil::write_private_atomic(&path, &text).map_err(|e| StoreError::Io {
+            action: "cannot write",
+            path: e.path,
+            source: e.source,
+        })
+    }
+
+    /// The per-test results of run `id`.
+    ///
+    /// # Errors
+    /// [`StoreError::BadId`], [`StoreError::NotFound`] (no such run, or
+    /// its tests did not run yet) or a read error.
+    pub fn results(&self, id: &str) -> Result<TestResults, StoreError> {
+        if !is_run_id(id) {
+            return Err(StoreError::BadId(id.to_owned()));
+        }
+        let path = self.run_dir(id).join(RESULTS_FILE);
+        let text = fsutil::read_private(&path, MAX_RESULTS_BYTES)
+            .map_err(|e| StoreError::Io {
+                action: "cannot read",
+                path: e.path,
+                source: e.source,
+            })?
+            .ok_or_else(|| StoreError::NotFound(id.to_owned()))?;
+        serde_json::from_str(&text).map_err(|e| StoreError::Record {
+            path,
+            message: e.to_string(),
+        })
     }
 
     /// Opens the `odoo.log` of run `id` (a plain file, never through a
@@ -701,12 +756,14 @@ pub async fn run_odoo_tests(
     };
 
     let mut summary = None;
+    let mut results = ResultParser::new();
     let outcome = {
         let run = odoo.run(&args, &[], None, TAIL_LINES, |line| {
             if let Some(s) = super::parse_summary(&line) {
                 summary = Some(s);
                 on_event(TestEvent::Summary { summary: s });
             }
+            results.push(&line);
             log.line(&line);
             on_event(TestEvent::Output { line });
         });
@@ -719,6 +776,10 @@ pub async fn run_odoo_tests(
     record.summary = summary;
     record.log_truncated = log.truncated;
     drop(log);
+    // Results of the tests that ran, also when the run was stopped.
+    let results = results.finish();
+    record.counts = Some(results.counts);
+    store.save_results(&record.id, &results)?;
     match outcome {
         None => finish(
             &mut record,

@@ -1580,6 +1580,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/test-runs/{run}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The per-test results of a test run, read from Odoo's log: one per test
+         *     (and per failing class or module fixture) with its module, class,
+         *     method, status, time and failures with their tracebacks and source
+         *     locations. `counts` are made like Odoo's summary; when `summary` is
+         *     there they should match it. Written once `odoo-bin` ran (also for a run
+         *     that was stopped); `404 test_run_not_found` before that.
+         */
+        get: operations["get_test_run_results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pythons": {
         parameters: {
             query?: never;
@@ -2060,6 +2084,39 @@ export interface components {
             problem?: components["schemas"]["ErrorBody"] | null;
             /** @description Versions a new container can have. */
             versions: components["schemas"]["PgVersion"][];
+        };
+        /** @description Counts of a run, made like Odoo's summary. */
+        Counts: {
+            /**
+             * Format: int32
+             * @description `ERROR:` blocks, fixtures included (Odoo's `M error(s)`).
+             */
+            errors: number;
+            /**
+             * Format: int32
+             * @description `FAIL:` blocks (Odoo's `N failed`).
+             */
+            failed: number;
+            /**
+             * Format: int32
+             * @description Tests that passed.
+             */
+            passed: number;
+            /**
+             * Format: int32
+             * @description Tests skipped.
+             */
+            skipped: number;
+            /**
+             * Format: int32
+             * @description Tests started (Odoo's `T`).
+             */
+            total: number;
+            /**
+             * Format: int32
+             * @description Tests the run ended during.
+             */
+            unfinished: number;
         };
         /** @description A container to create. */
         CreateContainer: {
@@ -2581,6 +2638,32 @@ export interface components {
              */
             supervisor?: number | null;
         };
+        /** @description One `FAIL:` or `ERROR:` block of a test. */
+        Failure: {
+            /** @description Assertion or error. */
+            kind: components["schemas"]["FailureKind"];
+            /**
+             * @description `File "...", line N` frames of the traceback, in order (paths as
+             *     logged, not checked).
+             */
+            locations: components["schemas"]["Location"][];
+            /** @description The exception line, e.g. `AssertionError: 1 != 2`. */
+            message?: string | null;
+            /** @description The subtest's parameters, e.g. `(i=2)`, for a failing subtest. */
+            subtest?: string | null;
+            /**
+             * @description The traceback as logged (may be empty when the run's traceback
+             *     budget is spent).
+             */
+            traceback: string;
+            /** @description Whether the traceback or its locations were cut. */
+            truncated?: boolean;
+        };
+        /**
+         * @description Whether a failure is an assertion or an error.
+         * @enum {string}
+         */
+        FailureKind: "fail" | "error";
         /** @description What the auto-fix does about a missing module. */
         FixAction: {
             /** @enum {string} */
@@ -4415,6 +4498,7 @@ export interface components {
         RunRecord: {
             /** @description Whether Chrome was found (browser tests skipped otherwise). */
             chrome: boolean;
+            counts?: components["schemas"]["Counts"] | null;
             /** @description The run database. */
             database: string;
             /**
@@ -4980,6 +5064,52 @@ export interface components {
             /** @description The counts. */
             summary: components["schemas"]["Summary"];
         };
+        /** @description One test, or one class / module fixture that failed or was skipped. */
+        TestResult: {
+            /**
+             * @description Test class (qualified name, e.g. `TestSale` or `Outer.Inner`); for a
+             *     module fixture, the Python file's name.
+             */
+            class: string;
+            /**
+             * @description Its `FAIL:` / `ERROR:` blocks, in log order (at most
+             *     [`MAX_FAILURES`]).
+             */
+            failures?: components["schemas"]["Failure"][];
+            /**
+             * @description Whether this is a class or module fixture rather than a test: Odoo
+             *     counts its errors but not it as a test.
+             */
+            fixture?: boolean;
+            /** @description Test method, or the fixture (`setUpClass`, …). */
+            method: string;
+            /** @description Odoo module the test belongs to, when the log names one. */
+            module?: string | null;
+            /** @description Why it was skipped. */
+            reason?: string | null;
+            /** @description How it ended. */
+            status: components["schemas"]["TestStatus"];
+            /**
+             * Format: int64
+             * @description Time from its start to the next test (an estimate), milliseconds.
+             */
+            time_ms?: number | null;
+        };
+        /** @description The results of one run (`results.json`). */
+        TestResults: {
+            /** @description Counts made from the log (past [`MAX_RESULTS`] too). */
+            counts: components["schemas"]["Counts"];
+            summary?: components["schemas"]["Summary"] | null;
+            /** @description Tests and failing fixtures, in the order they started. */
+            tests: components["schemas"]["TestResult"][];
+            /** @description Whether results were left out ([`MAX_RESULTS`]) or tracebacks cut. */
+            truncated?: boolean;
+        };
+        /**
+         * @description How one test ended.
+         * @enum {string}
+         */
+        TestStatus: "passed" | "skipped" | "failed" | "error" | "unfinished";
         /**
          * @description A step of [`run_test_job`].
          * @enum {string}
@@ -9001,6 +9131,49 @@ export interface operations {
                 };
             };
             /** @description No such project, run or log */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_test_run_results: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Run id */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestResults"];
+                };
+            };
+            /** @description Not a run id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, run or results */
             404: {
                 headers: {
                     [name: string]: unknown;

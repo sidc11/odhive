@@ -133,6 +133,9 @@ async fn test_runs_are_refused_before_anything_runs() {
     assert_eq!(body["error"], "test_run_not_found");
     let (status, body) = api.get(&format!("{RUNS}/1764930000000-3fa2c91b/log")).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = api.get(&format!("{RUNS}/..%2Fx/results")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "invalid_run_id");
 
     let (_, jobs) = api.get("/api/v1/jobs").await;
     assert_eq!(jobs, json!([]), "no job was started");
@@ -242,7 +245,7 @@ async fn a_run_tests_on_a_copy_and_leaves_the_developers_databases_alone() {
         "saved as interrupted"
     );
     let (status, one) = api.get(&format!("{RUNS}/{id}")).await;
-    assert_eq!((status, one), (StatusCode::OK, run));
+    assert_eq!((status, one), (StatusCode::OK, run.clone()));
 
     let resp = api
         .respond(axum::http::Method::GET, &format!("{RUNS}/{id}/log"), None)
@@ -255,6 +258,31 @@ async fn a_run_tests_on_a_copy_and_leaves_the_developers_databases_alone() {
         .to_bytes();
     let log = String::from_utf8(body.to_vec()).expect("utf-8");
     assert!(log.contains("1 failed, 0 error(s) of 2 tests"), "{log}");
+
+    // One result per test, counted like Odoo's summary.
+    assert_eq!(
+        run["counts"],
+        json!({ "total": 2, "failed": 1, "errors": 0, "skipped": 0, "passed": 1, "unfinished": 0 })
+    );
+    let (status, results) = api.get(&format!("{RUNS}/{id}/results")).await;
+    assert_eq!(status, StatusCode::OK, "{results}");
+    assert_eq!(results["counts"], run["counts"]);
+    assert_eq!(results["summary"], run["summary"]);
+    let tests = results["tests"].as_array().expect("tests");
+    assert_eq!(tests.len(), 2, "{results}");
+    assert_eq!(tests[0]["status"], "passed");
+    assert_eq!(tests[1]["module"], "shop_custom");
+    assert_eq!(tests[1]["class"], "TestBasic");
+    assert_eq!(tests[1]["method"], "test_fail");
+    assert_eq!(tests[1]["status"], "failed");
+    let failure = &tests[1]["failures"][0];
+    assert_eq!(failure["kind"], "fail");
+    assert_eq!(failure["message"], "AssertionError: 1 != 2");
+    assert_eq!(failure["locations"][0]["line"], 12);
+    // The interrupted run never ran its tests: no results.
+    let (status, body) = api.get(&format!("{RUNS}/{left_id}/results")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "test_run_not_found");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -58,9 +58,12 @@ if mode == "hang":
     sys.exit(0)
 
 failed = errors = 0
+if mode in ("pass", "exit-after-pass"):
+    log("INFO", test_logger, "Starting TestBasic.test_other ...")
 if mode == "fail":
     failed = 1
     log("INFO", test_logger, "Starting TestBasic.test_fail ...")
+    log("INFO", test_logger, "=" * 70)
     log("ERROR", test_logger, "FAIL: TestBasic.test_fail")
     print("Traceback (most recent call last):", flush=True)
     print(f'  File "/addons/{mod}/tests/test_basic.py", line 12, in test_fail', flush=True)
@@ -69,6 +72,7 @@ if mode == "fail":
 if mode == "error":
     errors = 1
     log("INFO", test_logger, "Starting TestBasic.test_error ...")
+    log("INFO", test_logger, "=" * 70)
     log("ERROR", test_logger, "ERROR: TestBasic.test_error")
     print("Traceback (most recent call last):", flush=True)
     print("ZeroDivisionError: division by zero", flush=True)

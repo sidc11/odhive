@@ -51,6 +51,7 @@ use crate::python::find_executable;
 
 mod databases;
 mod job;
+pub mod results;
 
 pub use databases::{
     BaseState, TestDatabases, TestDbError, TestJob, TestStep, chrome_available, free_http_port,
@@ -58,9 +59,13 @@ pub use databases::{
 };
 
 pub use job::{
-    DEFAULT_TIMEOUT, INTERRUPTED, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RunRecord, RunStatus,
-    RunStore, SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent, is_run_id,
-    new_run_id, run_odoo_tests,
+    DEFAULT_TIMEOUT, INTERRUPTED, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RESULTS_FILE, RunRecord,
+    RunStatus, RunStore, SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent,
+    is_run_id, new_run_id, run_odoo_tests,
+};
+
+pub use results::{
+    Counts, Failure, FailureKind, ResultParser, TestResult, TestResults, TestStatus, parse_results,
 };
 
 /// Folder of a project's test runs, inside the project folder.

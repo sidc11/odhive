@@ -325,6 +325,25 @@ fn timestamp_from_unix_millis() {
 }
 
 #[test]
+fn timestamp_to_unix_millis() {
+    for ms in [
+        0,
+        951_782_400_000,
+        1_795_329_461_016,
+        4_107_542_399_999,
+        253_402_300_799_999,
+    ] {
+        assert_eq!(Timestamp::from_unix_millis(ms).to_unix_millis(), ms);
+    }
+    let parsed = |s| Timestamp::parse(s).expect("timestamp").to_unix_millis();
+    assert_eq!(parsed("2026-11-22 06:37:41,016"), 1_795_329_461_016);
+    // Before the epoch (and year 0) is 0, never a panic.
+    assert_eq!(parsed("1969-12-31 23:59:59,999"), 0);
+    assert_eq!(parsed("0000-01-01 00:00:00,000"), 0);
+    assert_eq!(parsed("0000-03-01 00:00:00,000"), 0);
+}
+
+#[test]
 fn serializes_flat_json() {
     let entry = one(&format!(
         "{LINE_20}\nTraceback (most recent call last):\n  File \"/a.py\", line 4, in f\nKeyError: 'x'"

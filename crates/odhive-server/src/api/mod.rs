@@ -133,6 +133,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(test_runs::list, test_runs::start))
         .routes(routes!(test_runs::get))
         .routes(routes!(test_runs::log))
+        .routes(routes!(test_runs::results))
         .routes(routes!(jobs::list))
         .routes(routes!(jobs::get))
         .routes(routes!(jobs::cancel))
