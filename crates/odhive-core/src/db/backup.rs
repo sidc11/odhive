@@ -194,6 +194,13 @@ pub enum BackupError {
         /// The container's PostgreSQL major version (`?` when unknown).
         major: String,
     },
+    /// An Odoo zip backup of a project whose Odoo runs in a container: Odoo
+    /// runs `pg_dump` for it, and OdHive's Odoo image has no PostgreSQL
+    /// client tools (their version must match the server's).
+    #[error(
+        "an Odoo zip backup runs pg_dump next to Odoo, and this project's Odoo runs in a container without PostgreSQL client tools: choose the dump format"
+    )]
+    ZipNeedsHostOdoo,
     /// The project's OdHive PostgreSQL container's tools could not be used.
     #[error(transparent)]
     Container(#[from] crate::container::ContainerError),
@@ -351,6 +358,7 @@ pub async fn backup(
 ) -> Result<Backup, BackupError> {
     names::validate_db_name(&req.database)?;
     check_backup_client(req.format, client)?;
+    check_backup_odoo(req.format, odoo)?;
     let conn = postgres::connect(target, timeout)
         .await
         .map_err(|e| BackupError::Server(postgres::failure_check(target, e, None, None).summary))?;
@@ -459,6 +467,19 @@ pub fn check_backup_client(format: BackupFormat, client: &PgClient) -> Result<()
                 .map_or_else(|| "?".to_owned(), |m| m.to_string()),
         }),
         _ => Ok(()),
+    }
+}
+
+/// Refuses an Odoo zip backup when the project's Odoo runs in a container:
+/// its image has no `pg_dump`.
+///
+/// # Errors
+/// [`BackupError::ZipNeedsHostOdoo`].
+pub fn check_backup_odoo(format: BackupFormat, odoo: &OdooCommand) -> Result<(), BackupError> {
+    if format == BackupFormat::Zip && odoo.in_a_container() {
+        Err(BackupError::ZipNeedsHostOdoo)
+    } else {
+        Ok(())
     }
 }
 

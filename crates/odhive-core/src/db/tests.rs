@@ -347,6 +347,7 @@ fn fake_odoo(pg: &TempPg, dir: &std::path::Path, extra: &[(&str, &str)]) -> Odoo
         conf,
         cwd: dir.to_path_buf(),
         env,
+        container: None,
     }
 }
 

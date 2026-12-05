@@ -1236,6 +1236,34 @@ async fn backup_db(api: &common::Api, db: &str, body: Value) -> (StatusCode, Val
 }
 
 #[tokio::test]
+async fn an_odoo_in_a_container_project_needs_no_host_venv_but_refuses_zip_backups() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let dir = env.project_dir("shop");
+    let mut config = ProjectConfig::load(&dir).expect("load");
+    config.odoo.container = true;
+    config.python = None;
+    config.save(&dir).expect("save");
+
+    // Odoo's zip backup runs pg_dump next to Odoo; the image has none.
+    let (status, body) = backup_db(&api, "shop_main", json!({ "format": "zip" })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "zip_needs_host_odoo");
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("dump format")),
+        "{body}"
+    );
+    // The dump format goes on: no host venv is asked for.
+    let (_, body) = backup_db(&api, "shop_main", json!({ "format": "dump" })).await;
+    assert_ne!(body["error"], "no_venv", "{body}");
+    assert_ne!(body["error"], "zip_needs_host_odoo", "{body}");
+}
+
+#[tokio::test]
 async fn backups_are_refused_before_anything_runs() {
     let env = Env::new();
     let api = env.app();

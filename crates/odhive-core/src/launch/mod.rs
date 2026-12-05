@@ -25,6 +25,7 @@ use crate::container::odoo::reach::{check_host_postgres, pg_plan};
 use crate::container::odoo::tool::VENV_PYTHON;
 use crate::container::odoo::{OdooContainerSpec, ToolEnv, has_venv};
 use crate::db::PgTarget;
+use crate::db::{ODOO_TOOL_TIMEOUT, OdooInContainer};
 use crate::fsutil::DIR_MODE;
 use crate::logs::LOGS_DIR;
 use crate::manager::{AutoFix, InstancePlan, ManagerError, Reload};
@@ -277,6 +278,10 @@ pub struct Prepared {
     /// Odoo in a container: a line for the user about how PostgreSQL on this
     /// machine is reached (see [`crate::container::odoo::reach::HostListen::note`]).
     pub container_note: Option<String>,
+    /// Odoo in a container: where the database tools run `odoo-bin` (the
+    /// project's tool container, with [`CONTAINER_CONF_FILE`] mounted and
+    /// the instances' PostgreSQL network); `None` on this machine.
+    pub odoo_tools: Option<OdooInContainer>,
 }
 
 /// The tool container environment of `project` (Odoo in a container): the
@@ -487,6 +492,9 @@ pub async fn prepare(
         skipped_addons,
         trusted_error,
         container_conf: container.as_ref().map(|c| c.conf.clone()),
+        odoo_tools: container
+            .as_ref()
+            .map(|c| c.odoo_tools(cfg, project, community, enterprise)),
         container_note: container.and_then(|c| c.note),
     })
 }
@@ -505,6 +513,23 @@ struct PreparedContainer {
 }
 
 impl PreparedContainer {
+    /// Where the database tools run `odoo-bin` for this project.
+    fn odoo_tools(
+        &self,
+        cfg: &GlobalConfig,
+        project: &LoadedProject,
+        community: &SourceEntry,
+        enterprise: Option<&SourceEntry>,
+    ) -> OdooInContainer {
+        let mut tool = tool_env(cfg, project, community, enterprise);
+        tool.mounts.conf = Some(self.conf.clone());
+        OdooInContainer {
+            tool,
+            network: self.spec.network.clone(),
+            timeout: ODOO_TOOL_TIMEOUT,
+        }
+    }
+
     fn for_instance(&self, instance: &str) -> ContainerLaunch {
         let mut spec = self.spec.clone();
         spec.instance = Some(instance.to_owned());

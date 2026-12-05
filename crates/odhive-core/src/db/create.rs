@@ -33,6 +33,8 @@ use crate::names::{self, NameError};
 use crate::proc::{self, RunError};
 use crate::project::EnvVars;
 
+use super::odoo_run::OdooInContainer;
+
 /// Language when none is asked.
 pub const DEFAULT_LANGUAGE: &str = "en_US";
 /// Admin login when none is asked.
@@ -345,6 +347,9 @@ pub struct OdooCommand {
     pub cwd: PathBuf,
     /// The project's `[env]`.
     pub env: EnvVars,
+    /// Set when the project's Odoo runs in a container: `odoo-bin` then
+    /// runs in its tool container ([`OdooCommand::in_container`]).
+    pub container: Option<OdooInContainer>,
 }
 
 impl OdooCommand {
@@ -551,7 +556,8 @@ async fn run_steps(
     run_step(
         odoo,
         CreateStep::Initialize,
-        odoo.command(&new.init_args(&odoo.conf)),
+        &new.init_args(&odoo.conf),
+        &[],
         None,
         on_event,
     )
@@ -560,25 +566,25 @@ async fn run_steps(
         run_step(
             odoo,
             CreateStep::InstallModules,
-            odoo.command(&new.install_args(&odoo.conf)),
+            &new.install_args(&odoo.conf),
+            &[],
             None,
             on_event,
         )
         .await?;
     }
-    let mut cmd = odoo.command(&[
-        "shell".into(),
-        "-c".into(),
-        odoo.conf.display().to_string(),
-        "-d".into(),
-        new.name.clone(),
-        "--no-http".into(),
-    ]);
-    cmd.envs(new.finalize_env());
     let lines = run_step(
         odoo,
         CreateStep::Finalize,
-        cmd,
+        &[
+            "shell".into(),
+            "-c".into(),
+            odoo.conf.display().to_string(),
+            "-d".into(),
+            new.name.clone(),
+            "--no-http".into(),
+        ],
+        &new.finalize_env(),
         Some(FINALIZE_SCRIPT.as_bytes().to_vec()),
         on_event,
     )
@@ -601,33 +607,35 @@ struct StepOutput {
 async fn run_step(
     odoo: &OdooCommand,
     step: CreateStep,
-    cmd: Command,
+    args: &[String],
+    env: &[(&str, String)],
     input: Option<Vec<u8>>,
     on_event: &mut impl FnMut(CreateEvent),
 ) -> Result<StepOutput, CreateError> {
     on_event(CreateEvent::Step { step });
     let mut ready = false;
-    let done = proc::run_streaming_with_input(cmd, input, TAIL_LINES, |line| {
-        if line.trim() == READY_MARKER {
-            ready = true;
-        }
-        if let Some(event) = module_progress(&line) {
-            on_event(event);
-        }
-        on_event(CreateEvent::Output { line });
-    })
-    .await
-    .map_err(|e| match e {
-        RunError::Spawn(source) => CreateError::Spawn {
-            program: odoo.python.clone(),
-            source,
-        },
-        RunError::Io(e) => CreateError::Failed {
-            step,
-            code: None,
-            tail: e.to_string(),
-        },
-    })?;
+    let done = odoo
+        .run(args, env, input, TAIL_LINES, |line| {
+            if line.trim() == READY_MARKER {
+                ready = true;
+            }
+            if let Some(event) = module_progress(&line) {
+                on_event(event);
+            }
+            on_event(CreateEvent::Output { line });
+        })
+        .await
+        .map_err(|e| match e {
+            RunError::Spawn(source) => CreateError::Spawn {
+                program: odoo.python.clone(),
+                source,
+            },
+            RunError::Io(e) => CreateError::Failed {
+                step,
+                code: None,
+                tail: e.to_string(),
+            },
+        })?;
     if !done.status.success() {
         return Err(CreateError::Failed {
             step,
@@ -662,14 +670,15 @@ pub(super) async fn drop_database(
     name: &str,
     on_line: impl FnMut(String),
 ) -> Result<(), String> {
-    let cmd = odoo.command(&[
+    let args = [
         "db".into(),
         "-c".into(),
         odoo.conf.display().to_string(),
         "drop".into(),
         name.to_owned(),
-    ]);
-    let done = proc::run_streaming(cmd, TAIL_LINES, on_line)
+    ];
+    let done = odoo
+        .run(&args, &[], None, TAIL_LINES, on_line)
         .await
         .map_err(|e| format!("{e:?}"))?;
     if done.status.success() {

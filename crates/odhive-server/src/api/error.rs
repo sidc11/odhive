@@ -409,6 +409,7 @@ impl From<BackupError> for ApiError {
             BackupError::ZipNeedsLocalClient { .. } => {
                 Self::conflict("zip_needs_local_client", msg)
             }
+            BackupError::ZipNeedsHostOdoo => Self::conflict("zip_needs_host_odoo", msg),
             BackupError::Server(_) | BackupError::Container(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "postgres_unavailable", msg)
             }
