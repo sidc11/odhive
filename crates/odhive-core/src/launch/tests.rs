@@ -295,3 +295,188 @@ fn auto_fix_installs_in_the_tool_container_for_odoo_in_a_container() {
     assert_eq!(env.mounts.data, f.project.dir().join("data"));
     assert_eq!(env.mounts.conf, None);
 }
+
+/// The engine calls of a container project's prepare: connect, the image
+/// (reused), the engine kind, then the venv volume (`volume` answers it).
+fn container_prepare_script(volume: (&str, String)) -> Vec<(String, String)> {
+    use crate::container::fake::step;
+    use crate::container::odoo::tool::tests::image_json;
+    use crate::container::odoo::{Arch, IMAGES, image_tag};
+    let tag = image_tag(&IMAGES[0], Arch::Amd64);
+    let version = r#"{"Version":"5.4.0","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
+    vec![
+        step("GET /v1.41/_ping", "200 OK", "OK"),
+        step("GET /v1.41/version", "200 OK", version),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step("GET /v1.41/version", "200 OK", version),
+        step(
+            "GET /v1.41/volumes/odhive-odoo-shop-venv",
+            volume.0,
+            &volume.1,
+        ),
+    ]
+}
+
+fn container_fixture(f: &mut Fixture, socket: &Path) {
+    f.project.config.odoo.container = true;
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(socket.to_path_buf());
+}
+
+#[tokio::test]
+async fn a_container_project_with_containers_off_touches_no_engine_and_needs_no_host_venv() {
+    let mut f = fixture();
+    f.project.config.odoo.container = true;
+    assert!(!f.cfg.containers.enabled);
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let e = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect_err("containers are off");
+    assert!(
+        matches!(e, LaunchError::Container(ContainerError::Disabled)),
+        "{e}"
+    );
+    assert!(!f.project.dir().join(CONTAINER_CONF_FILE).exists());
+}
+
+#[tokio::test]
+async fn a_container_project_starts_its_instances_in_containers() {
+    use crate::container::odoo::tool::tests::volume_json;
+    use crate::container::odoo::{
+        Arch, CONF_TARGET, DATA_TARGET, IMAGES, SOURCE_TARGET, image_tag,
+    };
+
+    let (dir, _engine, server) =
+        crate::container::fake::engine_with(container_prepare_script(("200 OK", volume_json())));
+    let mut f = fixture();
+    container_fixture(&mut f, &dir.path().join("engine.sock"));
+    // Another machine: never connected to from here.
+    f.project
+        .config
+        .odoo_options
+        .0
+        .insert("db_host".into(), "db.example.org".into());
+    f.project
+        .config
+        .instances
+        .push(crate::project::Instance::new("test"));
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    assert_eq!(server.await.expect("server").len(), 5);
+    assert!(!f.project.dir().join(VENV_DIR).exists(), "no host venv");
+
+    // The project's own odoo.conf keeps host paths.
+    let native = fs::read_to_string(&prepared.conf).expect("conf");
+    assert!(native.contains(&*f.base.join("custom").to_string_lossy()));
+    assert!(native.contains("http_interface = 127.0.0.1"), "{native}");
+
+    // The container's has container paths only.
+    let path = f.project.dir().join(CONTAINER_CONF_FILE);
+    assert_eq!(prepared.container_conf.as_deref(), Some(path.as_path()));
+    assert_eq!(prepared.container_note, None);
+    let inside = fs::read_to_string(&path).expect("container conf");
+    assert!(!inside.contains(&*f.base.to_string_lossy()), "{inside}");
+    let addons = inside
+        .lines()
+        .find(|l| l.starts_with("addons_path"))
+        .expect("addons_path");
+    assert!(
+        addons.contains(&format!("{SOURCE_TARGET}/addons")),
+        "{addons}"
+    );
+    assert!(addons.contains("/odhive/addons/0"), "{addons}");
+    assert!(
+        inside.contains(&format!("data_dir = {DATA_TARGET}")),
+        "{inside}"
+    );
+    assert!(inside.contains("http_interface = 0.0.0.0"), "{inside}");
+    assert!(inside.contains("db_host = db.example.org"), "{inside}");
+    let mode = fs::metadata(&path).expect("meta").permissions();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode) & 0o777,
+        0o600
+    );
+
+    assert_eq!(prepared.plans.len(), 2);
+    for (plan, id) in prepared.plans.iter().zip(["main", "test"]) {
+        assert_eq!(plan.spec.python, PathBuf::from(VENV_PYTHON));
+        assert_eq!(plan.spec.conf.as_deref(), Some(path.as_path()));
+        let c = plan.spec.container.as_ref().expect("container launch");
+        assert_eq!(c.spec.project, "shop");
+        assert_eq!(c.spec.instance.as_deref(), Some(id));
+        assert_eq!(c.spec.image, image_tag(&IMAGES[0], Arch::Amd64));
+        assert_eq!(c.spec.odoo_major, 19);
+        assert_eq!(c.spec.network, None, "PostgreSQL elsewhere: default bridge");
+        assert_eq!(c.spec.mounts.conf.as_deref(), Some(path.as_path()));
+        assert_eq!(
+            c.spec.mounts.path_map().to_container(&path),
+            Some(PathBuf::from(CONF_TARGET))
+        );
+        assert_eq!(c.spec.mounts.addons, vec![f.base.join("custom")]);
+        assert_eq!(c.spec.ports, None, "filled in by each start");
+        assert!(c.spec.cmd.is_empty(), "filled in by each start");
+        // Auto-fix installs through the tool container.
+        let fix = plan.autofix.as_ref().expect("autofix");
+        assert!(matches!(fix.install, Installer::Container { .. }));
+    }
+}
+
+#[tokio::test]
+async fn a_container_project_without_its_venv_volume_is_told_to_run_setup() {
+    let (dir, _engine, server) = crate::container::fake::engine_with(container_prepare_script((
+        "404 Not Found",
+        r#"{"message":"no such volume"}"#.into(),
+    )));
+    let mut f = fixture();
+    container_fixture(&mut f, &dir.path().join("engine.sock"));
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let e = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect_err("no venv volume");
+    assert!(
+        matches!(e, LaunchError::NoContainerVenv(ref p) if p == "shop"),
+        "{e}"
+    );
+    assert!(e.to_string().contains("odhive project setup shop"), "{e}");
+    assert_eq!(server.await.expect("server").len(), 5);
+    assert!(!f.project.dir().join(CONTAINER_CONF_FILE).exists());
+}
+
+#[tokio::test]
+async fn postgres_on_this_machine_is_checked_before_a_container_start() {
+    use crate::container::odoo::tool::tests::volume_json;
+
+    let (dir, _engine, server) =
+        crate::container::fake::engine_with(container_prepare_script(("200 OK", volume_json())));
+    let mut f = fixture();
+    container_fixture(&mut f, &dir.path().join("engine.sock"));
+    // A loopback PostgreSQL that does not answer: checked, not refused.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind")
+        .local_addr()
+        .expect("addr")
+        .port();
+    let o = &mut f.project.config.odoo_options.0;
+    o.insert("db_host".into(), "127.0.0.1".into());
+    o.insert("db_port".into(), port.to_string());
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    server.await.expect("server");
+    let note = prepared.container_note.expect("a note");
+    assert!(note.contains("could not check"), "{note}");
+    let inside =
+        fs::read_to_string(f.project.dir().join(CONTAINER_CONF_FILE)).expect("container conf");
+    assert!(
+        inside.contains(&format!("db_host = {}", crate::container::odoo::HOST_ALIAS)),
+        "{inside}"
+    );
+    assert!(inside.contains(&format!("db_port = {port}")), "{inside}");
+}

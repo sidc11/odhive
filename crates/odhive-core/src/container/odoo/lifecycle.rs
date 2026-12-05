@@ -478,6 +478,33 @@ fn check_venv(
     Ok(())
 }
 
+/// Whether the project's venv volume exists (made by setup, see
+/// [`super::tool::ToolEnv::ensure_venv`]); one that exists must be OdHive's,
+/// this project's and for `python`.
+///
+/// # Errors
+/// A volume of that name that is not OdHive's or holds another Python, or
+/// engine errors.
+pub async fn has_venv(
+    engine: &Engine,
+    project: &str,
+    python: &str,
+) -> Result<bool, ContainerError> {
+    let vname = venv_volume_name(project);
+    match engine
+        .call(Method::Get, &format!("/volumes/{vname}"), None)
+        .await
+    {
+        Ok(r) => {
+            let v = read_json(&r.body)?;
+            check_venv(&vname, &labels_of(&v["Labels"]), project, python)?;
+            Ok(true)
+        }
+        Err(ContainerError::Api { status: 404, .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// Creates the project's venv volume, or reuses it when it is OdHive's, this
 /// project's and for the same Python; `true` when it was created now.
 async fn ensure_venv_volume(
