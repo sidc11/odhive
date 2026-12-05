@@ -22,6 +22,14 @@
 //! [tests]                   # test runner, see TestSettings
 //! watch = true              # run a module's tests after its Smart Reload
 //!
+//! [[features]]            # feature branches, see feature::Feature
+//! name = "invoice-qr"
+//! branch = "feature/invoice-qr"
+//! base = "19.0"
+//! instance = "main"
+//! database = "acme_invoice-qr"
+//! repos = ["addons"]
+//!
 //! [[instances]]
 //! id = "main"
 //! http_port = 8069
@@ -45,6 +53,7 @@ use thiserror::Error;
 
 use crate::conf::{self, ConfError, OdooOptions};
 use crate::config::{Edition, GlobalConfig, SourceEntry};
+use crate::feature::{self, Feature, FeatureError};
 use crate::fsutil;
 use crate::logs::LogSettings;
 use crate::mail::MailSettings;
@@ -197,6 +206,9 @@ pub enum ProjectError {
         "python is set, but [odoo] container runs Odoo with the container's own Python; remove python"
     )]
     PythonInContainer,
+    /// A `[[features]]` entry is invalid.
+    #[error("[[features]]: {0}")]
+    Feature(#[from] FeatureError),
     /// A relative addons path leaves the project folder.
     #[error("addons path {0:?} must be absolute or stay inside the project folder")]
     BadAddonsPath(PathBuf),
@@ -521,6 +533,9 @@ pub struct ProjectConfig {
     /// Test runner settings.
     #[serde(default, skip_serializing_if = "TestSettings::is_default")]
     pub tests: TestSettings,
+    /// Feature branches, each with its own database (M20).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<Feature>,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -548,6 +563,7 @@ impl ProjectConfig {
             postgres: PostgresSettings::default(),
             odoo: OdooRuntime::default(),
             tests: TestSettings::default(),
+            features: Vec::new(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -581,7 +597,14 @@ impl ProjectConfig {
         if let Some(log) = &self.postgres_log {
             crate::pglog::validate_log_path(log)?;
         }
-        self.validate_instances()
+        self.validate_instances()?;
+        let instances: Vec<(String, String)> = self
+            .instances
+            .iter()
+            .map(|i| (i.id.clone(), i.db_name(&self.name)))
+            .collect();
+        feature::validate_features(&self.features, &instances, &self.addons_paths)?;
+        Ok(())
     }
 
     fn validate_instances(&self) -> Result<(), ProjectError> {
@@ -902,6 +925,38 @@ mod tests {
         assert_eq!(p.instances[0].http_port, Some(8069));
         assert_eq!(p.sources.enterprise.as_deref(), Some("enterprise-19.0"));
         assert!(p.tests.watch);
+        assert_eq!(p.features[0].database, "acme_invoice-qr");
+    }
+
+    #[test]
+    fn features_are_written_only_when_present_and_checked() {
+        let mut p = ProjectConfig::new("acme", "odoo-19.0");
+        assert!(!p.to_toml().expect("toml").contains("[[features]]"));
+        p.features.push(Feature {
+            name: "invoice-qr".into(),
+            branch: "feature/invoice-qr".into(),
+            base: "main".into(),
+            instance: "main".into(),
+            database: "acme_main_invoice-qr".into(),
+            repos: vec![PathBuf::from("addons")],
+        });
+        let text = p.to_toml().expect("toml");
+        assert!(text.contains("[[features]]"), "{text}");
+        assert_eq!(
+            ProjectConfig::from_toml(&text, Path::new("t")).expect("parse"),
+            p
+        );
+        p.features[0].database = "acme_main".into();
+        assert!(matches!(
+            err(&p),
+            ProjectError::Feature(FeatureError::InstanceDatabase { .. })
+        ));
+        p.features[0].database = "acme_main_invoice-qr".into();
+        p.features[0].branch = "--force".into();
+        assert!(matches!(
+            err(&p),
+            ProjectError::Feature(FeatureError::Branch(_))
+        ));
     }
 
     #[test]
