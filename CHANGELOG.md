@@ -9,17 +9,25 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
-- **Client-safe restores and copies (API).** After Odoo's neutralization,
+- **Client-safe restores and copies.** After Odoo's neutralization,
   a restored or copied database now also loses its subscription code, gets a
   new database UUID, has its remaining outgoing and incoming mail servers and
   webhook automation rules switched off, and points `web.base.url` at
-  `localhost`. Two higher levels can be asked for with `safety`:
+  `localhost`. Two higher levels can be chosen under **Make it client-safe**
+  in the restore and copy dialogs, or with `--safety` / the API's `safety`:
   `dev-logins` (one development password for every active user, shown once
-  in the job result; two-factor off; API keys removed) and `anonymize`
-  (partner emails, phones, street lines and bank account numbers replaced or
-  cleared; names kept). All steps run in one transaction: if one fails,
-  nothing is changed and the new database is removed. The job result lists
-  each step with the rows it changed or why it was skipped.
+  under the job and never kept by OdHive; two-factor off; API keys removed)
+  and `anonymize` (partner emails, phones, street lines and bank account
+  numbers replaced or cleared; names kept). All steps run in one
+  transaction: if one fails, nothing is changed and the new database is
+  removed. The report of each step is stored in the database and shown from
+  its **Client-safe** badge. Before an Odoo server starts on a database that
+  isn't neutralized and still has live mail servers, payment providers or a
+  production URL, OdHive lists them and offers **Make safe now** (restore
+  point first), **Start anyway** or **Cancel** (`odhive start --anyway` from
+  the terminal). `odhive db make-safe` and **Make safe…** do the same for a
+  database OdHive already has. New Help topic "Working with a client's
+  database".
 
 - **Create databases and install modules from the terminal.** `odhive db
   create <project> <name>` makes an Odoo database like the web UI does

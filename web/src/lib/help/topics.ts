@@ -13,6 +13,7 @@ export const HELP_TOPIC_IDS = [
   'modules',
   'reload',
   'databases',
+  'client-database',
   'mail',
   'postgres-container',
   'logs',
@@ -473,6 +474,97 @@ export const HELP_TOPICS: HelpTopic[] = [
           p('A restored backup has its links to the outside cut by default: outgoing mail servers and scheduled actions are switched off, so a copy of a live database can’t send mail to real customers.'),
           p('Both dialogs have **Make it client-safe**: Neutralize (the restore default), + dev logins (one development password for every active user, shown once) or + anonymize (partner emails, phones, street lines and bank account numbers replaced). **Make a copy** keeps the links of the database it copies unless you pick a level; a restore offers to keep them only with Advanced on, which also lists each step.'),
           p('A database made client-safe has a **Client-safe** badge on the Databases page; click it for the report of each step, or to make it safe again at another level (a restore point is saved first).'),
+          tip('Bringing in a client’s production database? See [Working with a client’s database](/help/client-database).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'client-database',
+    group: 'How to',
+    title: 'Working with a client’s database',
+    summary: 'Restore a copy of a live database so it can’t email customers, charge cards or reach the client’s systems.',
+    keywords: ['client', 'production', 'neutralize', 'client-safe', 'safety', 'anonymize', 'dev password', 'make safe', 'gdpr', 'personal data'],
+    sections: [
+      {
+        id: 'why',
+        heading: 'Why it matters',
+        blocks: [
+          p('A backup of a client’s live database still holds everything that talks to the outside: outgoing mail servers, payment providers, scheduled actions, webhooks, the subscription code and the real website address. Started as it is, Odoo on your computer can email real customers, charge real cards or update the client’s other systems.'),
+          p('OdHive cuts those links when the database comes in, and tells you exactly what it changed.'),
+        ],
+      },
+      {
+        id: 'levels',
+        heading: 'Choose how safe',
+        blocks: [
+          p('**Restore a backup…** and **Make a copy** on the [Databases page](/help/databases) both have **Make it client-safe**. Each level does everything the one above it does:'),
+          list(
+            '**Neutralize** — Odoo’s own neutralize (mail servers, scheduled actions, payment providers, delivery carriers and other connectors switched off), then OdHive clears the subscription code, gives the database a new UUID, switches off the remaining mail servers and webhook rules, and points `web.base.url` at this computer. The restore default.',
+            '**Neutralize + dev logins** — also gives every active user one development password, turns two-factor off and removes API keys, so you can log in as anyone to reproduce a problem.',
+            '**Neutralize + dev logins + anonymize** — also replaces partner emails with `partner-<id>@example.invalid`, clears phones and street lines and replaces bank account numbers. Names are kept, so the data still makes sense.',
+          ),
+          tip('Pick the highest level you can work with. With Advanced on, the dialog lists every step of the chosen level.'),
+          p('All of OdHive’s steps run in one go: if one fails, none of them is kept and the new database is removed, so you never get a half-safe database marked as safe.'),
+        ],
+      },
+      {
+        id: 'password',
+        heading: 'The development password',
+        blocks: [
+          p('With dev logins, the finished job shows a **Development password** under it. Every active user now logs in with their own login and that password. Use **Show** or **Copy** and note it: OdHive keeps no copy, and it isn’t shown again once the job is gone.'),
+          p('Lost it? Make the database safe again at a dev logins level (below): that sets a new one.'),
+        ],
+      },
+      {
+        id: 'report',
+        heading: 'What changed: the report',
+        blocks: [
+          p('When the job is done it lists each step and how many rows it changed. A step for a module the database doesn’t have is skipped, and the report says why.'),
+          p('The report is kept inside the database itself. On the Databases page, a database made client-safe has a **Client-safe** badge; click it to read the report again. A database only Odoo neutralized shows **Neutralized**.'),
+        ],
+      },
+      {
+        id: 'start-check',
+        heading: 'The check before Odoo starts',
+        blocks: [
+          p('Before an Odoo server starts on a database that hasn’t been neutralized, OdHive looks for what still reaches the outside: mail servers that aren’t on this computer, live payment providers and a `web.base.url` that isn’t local. If it finds any, it lists them and asks first:'),
+          list(
+            '**Make safe now** — saves a restore point, makes the database safe, then starts the server.',
+            '**Start anyway** — starts it as it is. Only for a database you know is not a client’s.',
+            '**Cancel** — starts nothing. Nothing in the database has changed.',
+          ),
+          p('From the terminal, `odhive start` and `odhive restart` stop with the same list; `--anyway` starts regardless.'),
+        ],
+      },
+      {
+        id: 'make-safe',
+        heading: 'Make an existing database safe',
+        blocks: [
+          p('For a database OdHive already has, click its **Client-safe** badge, or use **Make safe…** on its row with Advanced on, choose a level and press **Make safe**. OdHive saves a restore point first: go back to it under **Restore points** to undo.'),
+          tip('Making a database safe also switches its scheduled actions off again. Its Odoo servers must be stopped; tick **Stop Odoo servers using it** to have OdHive stop and restart them.'),
+        ],
+      },
+      {
+        id: 'not-touched',
+        heading: 'What OdHive doesn’t change',
+        blocks: [
+          list(
+            'Message bodies, notes and attachments: they may still hold personal data.',
+            'Names, user logins and VAT numbers, and the passwords of inactive users.',
+            'Custom or community modules that talk to other systems and ship no neutralize step of their own, such as job queues or connectors. Check their settings before you start.',
+          ),
+          p('Mail a client-safe database tries to send goes nowhere: Odoo’s neutralize leaves a placeholder mail server that can’t deliver.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive db restore shop client.zip --name shop_client --safety dev-logins'),
+          command('odhive db duplicate shop shop_client shop_test --safety anonymize'),
+          command('odhive db make-safe shop shop_client --safety anonymize'),
+          p('`--safety` takes `neutralize`, `dev-logins` or `anonymize`. The report and any development password are printed when the job ends. `make-safe` takes `--stop-instances`.'),
         ],
       },
     ],
