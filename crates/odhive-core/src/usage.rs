@@ -3,12 +3,19 @@
 //! An instance is its `odoo-bin` process and every process below it (Odoo's
 //! workers, its gevent process). CPU use is measured between two samples, so
 //! the first sample of a process reports 0 %.
+//!
+//! An instance whose Odoo runs in a container has no host process tree of
+//! its own here: its figures come from the engine's samples
+//! ([`crate::container::odoo::stats`]) through
+//! [`UsageMonitor::containers`], with CPU use worked out the same way.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+use crate::container::odoo::stats::ContainerSample;
 
 /// Samples closer together than this reuse the previous one: CPU use over a
 /// very short window says little, and many clients may ask at once.
@@ -33,6 +40,21 @@ pub struct Usage {
 pub struct UsageMonitor {
     system: Option<System>,
     sampled: Option<Instant>,
+    /// Per container id: the sample CPU use is measured from, and the CPU
+    /// use reported last.
+    containers: HashMap<String, (ContainerSample, f32)>,
+}
+
+/// Percent of one core used between `from` and `to` (0 when no time
+/// passed or the counter went back).
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn cpu_percent(from: &ContainerSample, to: &ContainerSample) -> f32 {
+    let wall = to.read_nanos.saturating_sub(from.read_nanos);
+    if wall == 0 {
+        return 0.0;
+    }
+    let used = to.cpu_total_nanos.saturating_sub(from.cpu_total_nanos);
+    (used as f64 / wall as f64 * 100.0) as f32
 }
 
 impl Default for UsageMonitor {
@@ -48,7 +70,49 @@ impl UsageMonitor {
         Self {
             system: None,
             sampled: None,
+            containers: HashMap::new(),
         }
+    }
+
+    /// Use of instance containers from one engine sample each, keyed as
+    /// given. CPU use is measured from the previous sample of the same
+    /// container id (0 on the first); a sample less than
+    /// [`MIN_SAMPLE_INTERVAL`] after it reports the previous figure and keeps
+    /// the older sample to measure from. Containers missing from `samples`
+    /// are forgotten.
+    pub fn containers<K: Eq + std::hash::Hash>(
+        &mut self,
+        samples: HashMap<K, ContainerSample>,
+    ) -> HashMap<K, Usage> {
+        let mut kept = HashMap::with_capacity(samples.len());
+        let mut out = HashMap::with_capacity(samples.len());
+        for (key, sample) in samples {
+            let (base, cpu) = match self.containers.remove(&sample.id) {
+                Some((prev, last))
+                    if sample.read_nanos.saturating_sub(prev.read_nanos)
+                        < MIN_SAMPLE_INTERVAL.as_nanos() =>
+                {
+                    (prev, last)
+                }
+                Some((prev, _)) => {
+                    let cpu = cpu_percent(&prev, &sample);
+                    (sample.clone(), cpu)
+                }
+                None => (sample.clone(), 0.0),
+            };
+            out.insert(
+                key,
+                Usage {
+                    cpu_percent: cpu,
+                    memory_bytes: sample.memory_bytes,
+                    processes: sample.processes,
+                    started_at: sample.started_at,
+                },
+            );
+            kept.insert(sample.id, (base, cpu));
+        }
+        self.containers = kept;
+        out
     }
 
     /// Use of the process trees rooted at `roots`, keyed by root pid. A root
@@ -171,6 +235,70 @@ mod tests {
         assert!(!out.contains_key(&(u32::MAX - 1)));
         child.kill().unwrap();
         child.wait().unwrap();
+    }
+
+    fn sample(id: &str, read_secs: u64, cpu_secs: u64) -> ContainerSample {
+        ContainerSample {
+            id: id.to_owned(),
+            read_nanos: u128::from(read_secs) * 1_000_000_000,
+            cpu_total_nanos: cpu_secs * 1_000_000_000,
+            memory_bytes: 300 << 20,
+            processes: 3,
+            started_at: 1_700_000_000,
+        }
+    }
+
+    #[test]
+    fn container_cpu_is_measured_between_samples() {
+        let mut monitor = UsageMonitor::new();
+        let first = monitor.containers(HashMap::from([("main", sample("c0ffee", 100, 50))]));
+        assert_eq!(
+            first["main"],
+            Usage {
+                cpu_percent: 0.0,
+                memory_bytes: 300 << 20,
+                processes: 3,
+                started_at: 1_700_000_000,
+            }
+        );
+        // 3 s of CPU in 2 s: 150 % of one core.
+        let second = monitor.containers(HashMap::from([("main", sample("c0ffee", 102, 53))]));
+        assert!(
+            (second["main"].cpu_percent - 150.0).abs() < 0.01,
+            "{second:?}"
+        );
+        // Half a second later: the same figure, measured from the older sample.
+        let soon = monitor.containers(HashMap::from([(
+            "main",
+            ContainerSample {
+                read_nanos: 102_500_000_000,
+                cpu_total_nanos: 60_000_000_000,
+                ..sample("c0ffee", 0, 0)
+            },
+        )]));
+        assert!((soon["main"].cpu_percent - 150.0).abs() < 0.01, "{soon:?}");
+        // 1 s of CPU in 4 s since the kept sample (102 s, 53 s).
+        let later = monitor.containers(HashMap::from([("main", sample("c0ffee", 106, 54))]));
+        assert!((later["main"].cpu_percent - 25.0).abs() < 0.01, "{later:?}");
+    }
+
+    #[test]
+    fn a_new_container_starts_again_and_gone_ones_are_forgotten() {
+        let mut monitor = UsageMonitor::new();
+        monitor.containers(HashMap::from([
+            ("main", sample("c0ffee", 100, 50)),
+            ("test", sample("beef", 100, 10)),
+        ]));
+        // `main` was restarted (new id, counter from 0); `test` stopped.
+        let out = monitor.containers(HashMap::from([("main", sample("d00d", 105, 1))]));
+        assert_eq!(out["main"].cpu_percent, 0.0);
+        assert_eq!(out.len(), 1);
+        assert_eq!(monitor.containers.len(), 1);
+        assert!(monitor.containers.contains_key("d00d"));
+        // A counter that went back (or no time passed) is 0, never negative.
+        let mut back = monitor;
+        let out = back.containers(HashMap::from([("main", sample("d00d", 110, 0))]));
+        assert_eq!(out["main"].cpu_percent, 0.0);
     }
 
     #[test]

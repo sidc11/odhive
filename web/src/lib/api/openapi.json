@@ -530,7 +530,7 @@
         "tags": [
           "instances"
         ],
-        "summary": "CPU and memory use of every running instance, including those run\noutside this service. CPU use is measured since the previous call (0 on\nthe first); calls less than a second apart get the same sample.",
+        "summary": "CPU and memory use of every running instance, including those run\noutside this service. CPU use is measured since the previous call (0 on\nthe first); calls less than a second apart get the same sample. An\ninstance whose Odoo runs in a container is listed with `pid` 0 and the\nengine's figures for its container (left out when the engine cannot be\nreached).",
         "operationId": "instance_usage",
         "responses": {
           "200": {
@@ -7979,13 +7979,13 @@
               "pid": {
                 "type": "integer",
                 "format": "int32",
-                "description": "Process id of `odoo-bin`.",
+                "description": "Process id of `odoo-bin`; 0 when Odoo runs in a container.",
                 "minimum": 0
               }
             }
           }
         ],
-        "description": "CPU and memory use of one running instance: its `odoo-bin` process and\nthe processes below it."
+        "description": "CPU and memory use of one running instance: its `odoo-bin` process and\nthe processes below it, or, when its Odoo runs in a container (`pid` 0),\nthe container as the engine reports it."
       },
       "InstanceView": {
         "type": "object",

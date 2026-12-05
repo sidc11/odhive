@@ -251,7 +251,10 @@ export interface paths {
         /**
          * CPU and memory use of every running instance, including those run
          *     outside this service. CPU use is measured since the previous call (0 on
-         *     the first); calls less than a second apart get the same sample.
+         *     the first); calls less than a second apart get the same sample. An
+         *     instance whose Odoo runs in a container is listed with `pid` 0 and the
+         *     engine's figures for its container (left out when the engine cannot be
+         *     reached).
          */
         get: operations["instance_usage"];
         put?: never;
@@ -2682,12 +2685,13 @@ export interface components {
         };
         /**
          * @description CPU and memory use of one running instance: its `odoo-bin` process and
-         *     the processes below it.
+         *     the processes below it, or, when its Odoo runs in a container (`pid` 0),
+         *     the container as the engine reports it.
          */
         InstanceUsage: components["schemas"]["PortOwner"] & components["schemas"]["Usage"] & {
             /**
              * Format: int32
-             * @description Process id of `odoo-bin`.
+             * @description Process id of `odoo-bin`; 0 when Odoo runs in a container.
              */
             pid: number;
         };

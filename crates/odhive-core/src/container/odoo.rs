@@ -710,5 +710,7 @@ pub mod instance;
 pub mod reach;
 pub use reach::PgPlan;
 
+pub mod stats;
+
 #[cfg(test)]
 mod tests;

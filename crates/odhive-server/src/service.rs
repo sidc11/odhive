@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
+use odhive_core::container::Engine;
+use odhive_core::container::odoo::stats as container_stats;
 use odhive_core::container::postgres::PgConnection;
 use odhive_core::db::{self, PgTarget};
 use odhive_core::envcheck::CheckOptions;
@@ -676,6 +678,52 @@ impl Service {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         monitor.sample(pids)
+    }
+
+    /// Instances this service runs whose Odoo runs in a container (pid 0
+    /// while starting, running or stopping).
+    pub(crate) fn container_instances(&self) -> Vec<PortOwner> {
+        self.inner
+            .manager
+            .list()
+            .into_iter()
+            .filter(|i| i.status.pid() == Some(0))
+            .map(|i| i.owner)
+            .collect()
+    }
+
+    /// CPU and memory use of [`Service::container_instances`], from one
+    /// engine sample each. Touches no socket when there is none of them;
+    /// an engine that is off or cannot be reached gives no figures (logged),
+    /// not an error.
+    pub(crate) async fn container_usage(&self) -> ApiResult<Vec<(PortOwner, Usage)>> {
+        let owners = self.container_instances();
+        if owners.is_empty() {
+            return Ok(Vec::new());
+        }
+        let cfg = self.config()?;
+        let engine = match Engine::connect(&cfg.containers).await {
+            Ok(e) => e,
+            Err(e) => {
+                tracing::debug!("container usage: {e}");
+                return Ok(Vec::new());
+            }
+        };
+        let keys: Vec<(String, String)> = owners
+            .into_iter()
+            .map(|o| (o.project, o.instance))
+            .collect();
+        let samples = container_stats::sample_instances(&engine, &keys).await;
+        let usage = self
+            .inner
+            .usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .containers(samples);
+        Ok(usage
+            .into_iter()
+            .map(|((project, instance), u)| (PortOwner::new(project, instance), u))
+            .collect())
     }
 
     /// The running process of `owner` if another OdHive (or none) runs it.

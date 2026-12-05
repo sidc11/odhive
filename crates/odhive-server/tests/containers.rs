@@ -433,3 +433,41 @@ async fn a_container_is_created_in_a_job() {
     assert!(pw.is_file(), "password stored");
     server.abort();
 }
+
+#[tokio::test]
+async fn usage_of_native_instances_never_touches_the_engine() {
+    let env = Env::new();
+    let api = env.app();
+    let socket = env.home.join("engine.sock");
+    let listener = UnixListener::bind(&socket).expect("bind");
+    // On, with an engine to hand: still not asked about native instances.
+    configure(&env, &socket, true);
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable("shop", 19_330, 19_331);
+
+    let (status, info) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let usage = loop {
+        let (status, usage) = api.get("/api/v1/instances/usage").await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        if usage.as_array().is_some_and(|u| !u.is_empty()) {
+            break usage;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "never listed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(usage[0]["instance"], "main", "{usage}");
+    assert!(usage[0]["pid"].as_u64().is_some_and(|p| p > 0), "{usage}");
+    assert_eq!(usage.as_array().map(Vec::len), Some(1), "{usage}");
+
+    let touched = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(touched.is_err(), "the engine socket was used");
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
