@@ -38,6 +38,7 @@ fn spec(instance: Option<&str>) -> OdooContainerSpec {
             "-c".into(),
             CONF_TARGET.into(),
         ],
+        env: BTreeMap::new(),
     }
 }
 

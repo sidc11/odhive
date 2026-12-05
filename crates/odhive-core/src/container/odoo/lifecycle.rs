@@ -621,14 +621,27 @@ pub async fn stop(
     project: &str,
     instance: Option<&str>,
 ) -> Result<OdooContainer, ContainerError> {
+    stop_within(engine, project, instance, STOP_GRACE_SECS).await
+}
+
+/// [`stop`] with a kill after `grace_secs` seconds.
+///
+/// # Errors
+/// See [`stop`].
+pub async fn stop_within(
+    engine: &Engine,
+    project: &str,
+    instance: Option<&str>,
+    grace_secs: u64,
+) -> Result<OdooContainer, ContainerError> {
     let c = get(engine, project, instance).await?;
     accept_not_modified(
         engine
             .call_with_timeout(
                 Method::Post,
-                &format!("/containers/{}/stop?t={STOP_GRACE_SECS}", c.id),
+                &format!("/containers/{}/stop?t={grace_secs}", c.id),
                 None,
-                Duration::from_secs(STOP_GRACE_SECS + 30),
+                Duration::from_secs(grace_secs + 30),
             )
             .await,
     )?;
