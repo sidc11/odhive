@@ -108,7 +108,13 @@ fn python_is_judged_per_requirement() {
         ..Discovery::default()
     };
 
-    let none = python_check(&found(vec![]), &reqs, Some(PackageManager::Apt), false);
+    let none = python_check(
+        &found(vec![]),
+        &reqs,
+        Some(PackageManager::Apt),
+        false,
+        false,
+    );
     assert_eq!(none.status, Status::Error);
     let fix = none.fix.expect("fix");
     assert!(fix.commands[0].contains("python3-venv"), "{fix:?}");
@@ -119,6 +125,7 @@ fn python_is_judged_per_requirement() {
         &reqs,
         None,
         true,
+        false,
     );
     assert_eq!(some.status, Status::Warning);
     assert!(some.summary.contains("Odoo 20.0"), "{}", some.summary);
@@ -134,6 +141,7 @@ fn python_is_judged_per_requirement() {
         &reqs,
         None,
         false,
+        false,
     );
     assert_eq!(all.status, Status::Ok, "{all:?}");
     assert!(all.fix.is_none());
@@ -145,11 +153,130 @@ fn python_is_judged_per_requirement() {
         &reqs,
         Some(PackageManager::Dnf),
         false,
+        false,
     );
     assert_eq!(new.status, Status::Error);
     let fix = new.fix.expect("fix");
     assert!(fix.text.contains("Newer versions"), "{fix:?}");
     assert_eq!(fix.commands, ["sudo dnf install python3"]);
+}
+
+#[test]
+fn python_offers_a_container_only_while_the_engine_is_on() {
+    let reqs = Requirement::builtin();
+    let found = Discovery {
+        interpreters: vec![interpreter("/usr/bin/python3.11", 11, "cpython")],
+        ..Discovery::default()
+    };
+
+    // Engine off: no container talk at all.
+    let off = python_check(&found, &reqs, None, true, false);
+    assert!(off.container_options.is_empty());
+    assert!(!off.details.iter().any(|d| d.contains("container")));
+    assert!(!off.fix.expect("fix").text.contains("container"));
+
+    // Engine on: only the series nothing here fits is offered, with the
+    // image's Python.
+    let on = python_check(&found, &reqs, None, true, true);
+    assert_eq!(on.status, Status::Warning);
+    assert_eq!(
+        on.container_options,
+        [ContainerOption {
+            label: "Odoo 20.0".into(),
+            odoo_major: 20,
+            python: "3.13".into(),
+        }]
+    );
+    assert!(
+        on.details
+            .contains(&"Odoo 20.0: can run in a container with Python 3.13 instead".to_owned()),
+        "{:?}",
+        on.details
+    );
+    let fix = on.fix.expect("fix");
+    assert!(fix.text.contains("Run Odoo in a container"), "{fix:?}");
+    assert_eq!(fix.commands, ["uv python install 3.14"]);
+
+    // Every series fits: nothing to offer, even with the engine on.
+    let fits = Discovery {
+        interpreters: vec![interpreter("/usr/bin/python3.12", 12, "cpython")],
+        ..Discovery::default()
+    };
+    let all = python_check(&fits, &reqs, None, false, true);
+    assert_eq!(all.status, Status::Ok);
+    assert!(all.container_options.is_empty());
+
+    // No Python at all: both series.
+    let none = python_check(&Discovery::default(), &reqs, None, false, true);
+    let pythons: Vec<(u8, &str)> = none
+        .container_options
+        .iter()
+        .map(|o| (o.odoo_major, o.python.as_str()))
+        .collect();
+    assert_eq!(pythons, [(19, "3.12"), (20, "3.13")]);
+}
+
+#[test]
+fn a_container_is_not_offered_when_its_python_is_outside_the_sources_range() {
+    // A source whose release.py only accepts 3.14: the 3.12 image doesn't fit.
+    let mut req = Requirement::builtin().remove(0);
+    req.python = PySupport {
+        min: (3, 14),
+        max: (3, 14),
+    };
+    let c = python_check(&Discovery::default(), &[req], None, false, true);
+    assert_eq!(c.status, Status::Error);
+    assert!(c.container_options.is_empty());
+    assert!(!c.fix.expect("fix").text.contains("container"));
+}
+
+#[test]
+fn requirements_carry_their_series() {
+    let majors: Vec<u8> = Requirement::builtin()
+        .iter()
+        .map(|r| r.version.major)
+        .collect();
+    assert_eq!(majors, [19, 20]);
+    let dir = tempfile::tempdir().expect("tmp");
+    let r = Requirement::for_source("odoo-19.0", dir.path(), v(19));
+    assert_eq!(r.version, v(19));
+}
+
+#[tokio::test]
+async fn a_turned_off_engine_never_offers_a_container() {
+    // No Python, containers off (the default): nothing about containers.
+    let report = run(&empty_options()).await;
+    let py = by_id(&report, CheckId::Python);
+    assert_eq!(py.status, Status::Error);
+    assert!(py.container_options.is_empty());
+}
+
+#[tokio::test]
+async fn a_running_engine_offers_a_container_in_the_report() {
+    use tokio::net::UnixListener;
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("podman.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let server = tokio::spawn(super::containers::tests::fake_podman(listener));
+    let mut opts = empty_options();
+    opts.containers = crate::container::ContainerSettings {
+        enabled: true,
+        engine: crate::container::EngineChoice::Auto,
+        socket: Some(path.clone()),
+    };
+    let report = run(&opts).await;
+    server.await.expect("engine");
+    assert_eq!(by_id(&report, CheckId::Containers).status, Status::Ok);
+    let py = by_id(&report, CheckId::Python);
+    assert_eq!(py.container_options.len(), 2, "{py:?}");
+    // Other checks never carry options.
+    assert!(
+        report
+            .checks
+            .iter()
+            .filter(|c| c.id != CheckId::Python)
+            .all(|c| c.container_options.is_empty())
+    );
 }
 
 #[tokio::test]

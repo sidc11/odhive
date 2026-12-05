@@ -2246,6 +2246,12 @@ export interface components {
         };
         /** @description The result of one check. */
         EnvCheck: {
+            /**
+             * @description Odoo series this machine's Python can't run that could run in a
+             *     container OdHive builds instead. Only filled by the Python check, and
+             *     only while the container engine is turned on and answering.
+             */
+            container_options: components["schemas"]["EnvContainerOption"][];
             /** @description Further findings, one per line. */
             details: string[];
             fix?: components["schemas"]["EnvFix"] | null;
@@ -2270,6 +2276,18 @@ export interface components {
             /** @description The checks: PostgreSQL, Python, wkhtmltopdf, git, uv, containers. */
             checks: components["schemas"]["EnvCheck"][];
             package_manager?: components["schemas"]["PackageManager"] | null;
+        };
+        /** @description An Odoo series that could run in a container instead of on this machine. */
+        EnvContainerOption: {
+            /** @description The requirement's label, e.g. `Odoo 20.0 (odoo-20.0)`. */
+            label: string;
+            /**
+             * Format: int32
+             * @description Odoo major version, e.g. `20`.
+             */
+            odoo_major: number;
+            /** @description Python in the container's image, e.g. `3.13`. */
+            python: string;
         };
         /** @description How to fix a check: advice and commands for the user to run. */
         EnvFix: {

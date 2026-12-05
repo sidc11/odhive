@@ -29,6 +29,7 @@
   $effect(() => () => clearTimeout(timer))
 
   const headingId = $derived(`env-${check.id}`)
+  const containerId = $derived(`env-${check.id}-container`)
 </script>
 
 <article
@@ -96,5 +97,20 @@
         >
       {/if}
     </div>
+  {/if}
+
+  {#if check.container_options.length > 0}
+    <section class="flex flex-col gap-1.5 rounded-md border border-line bg-surface p-3 text-sm" aria-labelledby={containerId}>
+      <h3 id={containerId} class="font-medium">Run Odoo in a container</h3>
+      <p class="text-fg-muted">
+        Your container engine is on. OdHive can build a container with a Python that fits and run the project’s Odoo in
+        it, so nothing needs installing here.
+      </p>
+      <ul class="flex flex-col gap-0.5" aria-label="Odoo versions that can run in a container">
+        {#each check.container_options as option (option.label)}
+          <li>{option.label}: Python <span class="tabular-nums">{option.python}</span> in the container</li>
+        {/each}
+      </ul>
+    </section>
   {/if}
 </article>

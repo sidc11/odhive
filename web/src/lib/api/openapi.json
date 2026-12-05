@@ -6838,9 +6838,17 @@
           "id",
           "status",
           "summary",
-          "details"
+          "details",
+          "container_options"
         ],
         "properties": {
+          "container_options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnvContainerOption"
+            },
+            "description": "Odoo series this machine's Python can't run that could run in a\ncontainer OdHive builds instead. Only filled by the Python check, and\nonly while the container engine is turned on and answering."
+          },
           "details": {
             "type": "array",
             "items": {
@@ -6923,6 +6931,31 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "EnvContainerOption": {
+        "type": "object",
+        "description": "An Odoo series that could run in a container instead of on this machine.",
+        "required": [
+          "label",
+          "odoo_major",
+          "python"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "The requirement's label, e.g. `Odoo 20.0 (odoo-20.0)`."
+          },
+          "odoo_major": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Odoo major version, e.g. `20`.",
+            "minimum": 0
+          },
+          "python": {
+            "type": "string",
+            "description": "Python in the container's image, e.g. `3.13`."
           }
         }
       },

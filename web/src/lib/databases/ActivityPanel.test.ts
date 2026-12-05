@@ -66,6 +66,7 @@ describe('ActivityPanel', () => {
           summary: 'PostgreSQL is not running',
           details: ['nothing listens on 127.0.0.1:5432'],
           fix: { text: 'Start the PostgreSQL server.', commands: [] },
+          container_options: [],
         },
       }),
     )

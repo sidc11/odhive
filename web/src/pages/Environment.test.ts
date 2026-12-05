@@ -44,6 +44,35 @@ async function announced(text: string): Promise<void> {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('Environment', () => {
+  it('offers running Odoo in a container when the Python check has options', async () => {
+    renderPage(
+      envReport({
+        python: {
+          status: 'warning',
+          summary: 'No fitting Python for Odoo 20.0',
+          fix: { text: 'Install a standard CPython. Or run Odoo in a container.', commands: [], url: null },
+          container_options: [{ label: 'Odoo 20.0', odoo_major: 20, python: '3.13' }],
+        },
+        containers: { status: 'ok', summary: 'Podman 5.3.1 (rootless)' },
+      }),
+    )
+    const py = await screen.findByRole('article', { name: /Python/ })
+    const offer = within(py).getByRole('region', { name: 'Run Odoo in a container' })
+    const items = within(offer).getByRole('list', { name: 'Odoo versions that can run in a container' })
+    expect(within(items).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Odoo 20.0: Python 3.13 in the container',
+    ])
+    // Other checks carry no offer.
+    const pg = screen.getByRole('article', { name: /PostgreSQL/ })
+    expect(within(pg).queryByRole('region', { name: 'Run Odoo in a container' })).toBeNull()
+  })
+
+  it('shows no container offer without options', async () => {
+    renderPage()
+    await announced('1 problem needs fixing before Odoo can run.')
+    expect(screen.queryByRole('region', { name: 'Run Odoo in a container' })).toBeNull()
+  })
+
   it('runs the check on open and shows each result with its fix', async () => {
     const { calls } = renderPage()
     await announced('1 problem needs fixing before Odoo can run.')
