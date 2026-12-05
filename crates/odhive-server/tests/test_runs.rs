@@ -336,3 +336,101 @@ async fn one_run_per_project_and_a_cancel_drops_the_copy() {
     assert_eq!(list[0]["status"], "cancelled", "{list}");
     assert_eq!(list[0]["message"], "cancelled");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn re_run_failed_runs_only_the_failed_tests() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let args = env.project_dir("shop").join("fake-args.txt");
+    let args_file = args.to_str().expect("utf-8").to_owned();
+    set_up(
+        &env,
+        &api,
+        &pg,
+        18_410,
+        &[("FAKE_TEST_MODE", "fail"), ("FAKE_ARGS_FILE", &args_file)],
+    )
+    .await;
+    let failed = json!({ "scope": { "kind": "failed" } });
+    let tags = || {
+        std::fs::read_to_string(&args)
+            .expect("args")
+            .lines()
+            .filter_map(|l| l.strip_prefix("--test-tags=").map(str::to_owned))
+            .collect::<Vec<_>>()
+    };
+
+    // Nothing ran yet: nothing to re-run, no job started.
+    let (status, body) = api.post(RUNS, Some(failed.clone())).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "no_test_run");
+    let (status, body) = api
+        .post(
+            RUNS,
+            Some(json!({ "scope": { "kind": "failed", "run": "../x" } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "invalid_run_id");
+
+    let (status, job) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    let first = done["result"]["run"].clone();
+    assert_eq!(first["status"], "failed", "{done}");
+    assert_eq!(tags(), ["/shop_custom"]);
+
+    // Only TestBasic.test_fail runs again (test_ok passed).
+    let (status, job) = api.post(RUNS, Some(failed.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    let rerun = done["result"]["run"].clone();
+    assert_eq!(tags(), ["/shop_custom:TestBasic.test_fail"]);
+    assert_eq!(rerun["spec"], "/shop_custom:TestBasic.test_fail");
+    assert_eq!(rerun["modules"], json!(["shop_custom"]));
+    assert_eq!(
+        rerun["scope"],
+        json!({ "kind": "failed", "run": first["id"] }),
+        "the record keeps the run it re-ran"
+    );
+
+    // Fixed: the re-run of the re-run passes, then nothing is left.
+    let dir = env.project_dir("shop");
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.env.0.insert("FAKE_TEST_MODE".into(), "pass".into());
+    p.save(&dir).expect("save");
+    let (status, job) = api.post(RUNS, Some(failed.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["result"]["run"]["status"], "passed", "{done}");
+    assert_eq!(
+        done["result"]["run"]["scope"]["run"], rerun["id"],
+        "the newest run with results"
+    );
+    let (status, body) = api.post(RUNS, Some(failed)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "nothing_failed");
+
+    // An older run can still be named.
+    let (status, job) = api
+        .post(
+            RUNS,
+            Some(json!({ "scope": { "kind": "failed", "run": first["id"] } })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(tags(), ["/shop_custom:TestBasic.test_fail"]);
+
+    // The developer's databases were never touched: only the template.
+    let dbs = databases(&pg);
+    assert_eq!(dbs.len(), 1, "{dbs:?}");
+    assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
+}

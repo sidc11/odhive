@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::modules::index::{AutoInstall, IndexedModule, ManifestInfo, ModuleSource};
 use crate::project::EnvVars;
-use crate::testrun::{FailureKind, TestStatus, run_database};
+use crate::testrun::{FailureKind, RerunError, TestResult, TestStatus, run_database};
 
 fn module(name: &str, depends: &[&str], installable: bool) -> IndexedModule {
     IndexedModule {
@@ -238,6 +238,148 @@ fn the_store_keeps_the_last_runs() {
     assert!(matches!(store.create(&bad), Err(StoreError::BadId(_))));
     // A run id can't be created twice.
     assert!(store.create(&record(&ids[0])).is_err());
+}
+
+fn finished(store: &RunStore, n: u64, status: RunStatus, tests: Option<Vec<TestResult>>) -> String {
+    let rid = id(n);
+    let mut r = record(&rid);
+    store.create(&r).unwrap();
+    r.status = status;
+    store.save(&r).unwrap();
+    if let Some(tests) = tests {
+        let results = TestResults {
+            tests,
+            ..TestResults::default()
+        };
+        store.save_results(&rid, &results).unwrap();
+    }
+    rid
+}
+
+fn test(module: &str, class: &str, method: &str, status: TestStatus) -> TestResult {
+    TestResult {
+        module: Some(module.into()),
+        class: class.into(),
+        method: method.into(),
+        fixture: false,
+        status,
+        time_ms: None,
+        reason: None,
+        failures: Vec::new(),
+    }
+}
+
+#[test]
+fn a_failed_scope_reruns_an_earlier_runs_failures() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    let g = graph();
+    let failed = Scope::Failed { run: None };
+    // A failed scope can't be resolved without the runs.
+    assert_eq!(failed.resolve(&g), Err(ScopeError::NeedsRun));
+    assert!(matches!(
+        failed.resolve_with(&g, &store),
+        Err(ResolveError::NoRun)
+    ));
+
+    let first = finished(
+        &store,
+        1000,
+        RunStatus::Failed,
+        Some(vec![
+            test("sale", "TestSale", "test_ok", TestStatus::Passed),
+            test("sale", "TestSale", "test_bad", TestStatus::Failed),
+            test("sale_stock", "TestFlow", "test_err", TestStatus::Error),
+        ]),
+    );
+    // Newer runs without results (the base failed to build) and an
+    // interrupted one are passed over.
+    finished(&store, 2000, RunStatus::Error, None);
+    finished(&store, 3000, RunStatus::Running, None);
+
+    let (scope, t) = failed.resolve_with(&g, &store).unwrap();
+    assert_eq!(
+        scope,
+        Scope::Failed {
+            run: Some(first.clone())
+        },
+        "the record keeps the run it re-ran"
+    );
+    assert_eq!(
+        t.spec.to_string(),
+        "/sale:TestSale.test_bad,/sale_stock:TestFlow.test_err"
+    );
+    assert_eq!(t.modules, ["sale", "sale_stock"]);
+    assert_eq!(t.dependencies, ["base", "stock", "web"]);
+
+    // A newer passing run: nothing to re-run there, but the older one can
+    // still be named.
+    let passed = finished(
+        &store,
+        4000,
+        RunStatus::Passed,
+        Some(vec![test(
+            "sale",
+            "TestSale",
+            "test_ok",
+            TestStatus::Passed,
+        )]),
+    );
+    match failed.resolve_with(&g, &store) {
+        Err(ResolveError::Rerun { run, error }) => {
+            assert_eq!(run, passed);
+            assert_eq!(error, RerunError::NothingFailed);
+        }
+        other => panic!("{other:?}"),
+    }
+    let named = Scope::Failed {
+        run: Some(first.clone()),
+    };
+    assert_eq!(
+        named.resolve_with(&g, &store).unwrap().1.modules,
+        ["sale", "sale_stock"]
+    );
+
+    // A run without results, a bad id, and failures of a module the
+    // project no longer has.
+    let none = Scope::Failed {
+        run: Some(id(2000)),
+    };
+    assert!(matches!(
+        none.resolve_with(&g, &store),
+        Err(ResolveError::Store(StoreError::NotFound(_)))
+    ));
+    let bad = Scope::Failed {
+        run: Some("../x".into()),
+    };
+    assert!(matches!(
+        bad.resolve_with(&g, &store),
+        Err(ResolveError::Store(StoreError::BadId(_)))
+    ));
+    let gone = finished(
+        &store,
+        5000,
+        RunStatus::Failed,
+        Some(vec![test("ghost", "T", "test_a", TestStatus::Failed)]),
+    );
+    let gone = Scope::Failed { run: Some(gone) };
+    assert!(matches!(
+        gone.resolve_with(&g, &store),
+        Err(ResolveError::Scope(ScopeError::UnknownModule(m))) if m == "ghost"
+    ));
+
+    // Other scopes resolve as before.
+    let module = Scope::Module {
+        module: "sale".into(),
+    };
+    assert_eq!(
+        module.resolve_with(&g, &store).unwrap(),
+        (module.clone(), target())
+    );
+    assert_eq!(
+        serde_json::from_str::<Scope>(r#"{"kind":"failed"}"#).unwrap(),
+        Scope::Failed { run: None }
+    );
 }
 
 #[test]

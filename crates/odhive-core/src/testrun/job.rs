@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use super::rerun::{RerunError, failed_spec};
 use super::results::{Counts, ResultParser, TestResults};
 use super::{Install, KEEP_RUNS, RUNS_DIR, RunPlan, SpecError, Summary, TagFilter, TagSpec};
 use crate::db::{MAX_MODULES, OdooCommand, is_module_name};
@@ -83,6 +84,14 @@ pub enum Scope {
         /// The spec, checked by [`TagSpec::parse`].
         spec: String,
     },
+    /// The tests that failed, raised an error or did not finish in an
+    /// earlier run of the project ([`super::rerun::failed_spec`]).
+    Failed {
+        /// That run's id; `None` for the newest run that has results. The
+        /// run record keeps the id it was resolved to.
+        #[serde(default)]
+        run: Option<String>,
+    },
 }
 
 /// A scope was refused.
@@ -103,6 +112,10 @@ pub enum ScopeError {
     /// Not a module of the project's addons path.
     #[error("{0:?} is not a module of this project's addons path")]
     UnknownModule(String),
+    /// A [`Scope::Failed`] needs the earlier run's results
+    /// ([`Scope::resolve_with`]).
+    #[error("re-running failed tests needs the earlier run's results")]
+    NeedsRun,
     /// A tested module or one of its dependencies can't be installed.
     #[error(
         "{module:?} can't be installed: {dependency:?} is missing, unreadable or not installable"
@@ -138,6 +151,7 @@ impl Scope {
         let (names, spec): (Vec<String>, Option<TagSpec>) = match self {
             Self::Module { module } => (vec![module.clone()], None),
             Self::Modules { modules } => (modules.clone(), None),
+            Self::Failed { .. } => return Err(ScopeError::NeedsRun),
             Self::Tags { spec } => {
                 let spec = TagSpec::parse(spec)?;
                 let names = spec
@@ -192,6 +206,76 @@ impl Scope {
             spec,
         })
     }
+}
+
+/// A scope could not be resolved against the project's runs.
+#[derive(Debug, Error)]
+pub enum ResolveError {
+    /// The scope itself was refused.
+    #[error(transparent)]
+    Scope(#[from] ScopeError),
+    /// The earlier run or its results could not be read.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// No earlier run has results to re-run.
+    #[error("no earlier test run with results: run the tests once first")]
+    NoRun,
+    /// The earlier run has nothing that can be re-run.
+    #[error("test run {run}: {error}")]
+    Rerun {
+        /// The run.
+        run: String,
+        /// Why.
+        #[source]
+        error: RerunError,
+    },
+}
+
+impl Scope {
+    /// Like [`Scope::resolve`], and a [`Scope::Failed`] becomes the failed
+    /// tests of that run in `store` (or of the newest run with results).
+    /// Gives the scope to record, with the run id filled in.
+    ///
+    /// # Errors
+    /// [`ResolveError`].
+    pub fn resolve_with(
+        &self,
+        graph: &DependencyGraph,
+        store: &RunStore,
+    ) -> Result<(Self, Target), ResolveError> {
+        let Self::Failed { run } = self else {
+            return Ok((self.clone(), self.resolve(graph)?));
+        };
+        let (run, results) = match run {
+            Some(id) => (id.clone(), store.results(id)?),
+            None => newest_results(store)?.ok_or(ResolveError::NoRun)?,
+        };
+        let spec = failed_spec(&results).map_err(|error| ResolveError::Rerun {
+            run: run.clone(),
+            error,
+        })?;
+        let target = Self::Tags {
+            spec: spec.to_string(),
+        }
+        .resolve(graph)?;
+        Ok((Self::Failed { run: Some(run) }, target))
+    }
+}
+
+/// The newest finished run of `store` that has results, with them.
+fn newest_results(store: &RunStore) -> Result<Option<(String, TestResults)>, StoreError> {
+    for id in store.ids()? {
+        if store.get(&id).is_ok_and(|r| r.status == RunStatus::Running) {
+            continue;
+        }
+        match store.results(&id) {
+            Ok(results) => return Ok(Some((id, results))),
+            // Runs that ended before their tests ran have none.
+            Err(StoreError::NotFound(_) | StoreError::Record { .. }) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
 }
 
 /// Adds every dependency of `name`, direct or not, to `out`.

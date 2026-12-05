@@ -5053,7 +5053,7 @@
         "tags": [
           "tests"
         ],
-        "summary": "Starts running the project's Odoo tests: `scope` names the modules (all\nin the project's addons path, installable, with their dependencies) and\nwhich of their tests run. The run never uses one of the project's\ndatabases: it builds (or reuses) a template database with the\ndependencies, copies it to a run database, installs the tested modules\nthere with `--test-enable`, and drops the copy afterwards. Runs left\nrunning by an OdHive that stopped are cleaned up first (their database\ndropped, recorded as `error`). One run per project at a time\n(`409 job_running`). Follow the job with `/jobs/{id}` or the WebSocket;\nits result is the run record, also kept in `/test-runs`. Cancelling the\njob stops `odoo-bin` and drops the copy.",
+        "summary": "Starts running the project's Odoo tests: `scope` names the modules (all\nin the project's addons path, installable, with their dependencies) and\nwhich of their tests run. Scope `failed` re-runs only the tests that\nfailed, raised an error or did not finish in the newest run with\nresults (or the run named by `run`), as a tag spec of those tests\n(`/module:Class.method`; a failing class set-up re-runs its class, a\nmodule set-up its module); the record keeps the run it re-ran\n(`409 no_test_run` without an earlier run, `409 nothing_failed` when\nnothing failed there). The run never uses one of the project's\ndatabases: it builds (or reuses) a template database with the\ndependencies, copies it to a run database, installs the tested modules\nthere with `--test-enable`, and drops the copy afterwards. Runs left\nrunning by an OdHive that stopped are cleaned up first (their database\ndropped, recorded as `error`). One run per project at a time\n(`409 job_running`). Follow the job with `/jobs/{id}` or the WebSocket;\nits result is the run record, also kept in `/test-runs`. Cancelling the\njob stops `odoo-bin` and drops the copy.",
         "operationId": "start_test_run",
         "parameters": [
           {
@@ -5108,7 +5108,7 @@
             }
           },
           "409": {
-            "description": "A test run of the project goes, it is being set up, or it has no venv",
+            "description": "A test run of the project goes, it is being set up or has no venv, or there is nothing to re-run",
             "content": {
               "application/json": {
                 "schema": {
@@ -13238,6 +13238,28 @@
                 "description": "The spec, checked by [`TagSpec::parse`]."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The tests that failed, raised an error or did not finish in an\nearlier run of the project ([`super::rerun::failed_spec`]).",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "failed"
+                ]
+              },
+              "run": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "That run's id; `None` for the newest run that has results. The\nrun record keeps the id it was resolved to."
+              }
+            }
           }
         ],
         "description": "What a run tests, as asked by the UI, the CLI or a tool."
@@ -14219,7 +14241,7 @@
           },
           "scope": {
             "$ref": "#/components/schemas/Scope",
-            "description": "What to test: one module, several, or a tag spec naming its modules."
+            "description": "What to test: one module, several, a tag spec naming its modules, or\nthe tests that failed in an earlier run (`{\"kind\": \"failed\"}`, or\nwith `\"run\"` set to that run's id)."
           },
           "timeout_secs": {
             "type": [

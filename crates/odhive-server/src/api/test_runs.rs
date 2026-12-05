@@ -34,7 +34,9 @@ pub const MAX_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartTestRun {
-    /// What to test: one module, several, or a tag spec naming its modules.
+    /// What to test: one module, several, a tag spec naming its modules, or
+    /// the tests that failed in an earlier run (`{"kind": "failed"}`, or
+    /// with `"run"` set to that run's id).
     pub scope: Scope,
     /// Build the template database again even when one with the same
     /// dependencies is ready (after a dependency's code changed).
@@ -47,7 +49,13 @@ pub struct StartTestRun {
 
 /// Starts running the project's Odoo tests: `scope` names the modules (all
 /// in the project's addons path, installable, with their dependencies) and
-/// which of their tests run. The run never uses one of the project's
+/// which of their tests run. Scope `failed` re-runs only the tests that
+/// failed, raised an error or did not finish in the newest run with
+/// results (or the run named by `run`), as a tag spec of those tests
+/// (`/module:Class.method`; a failing class set-up re-runs its class, a
+/// module set-up its module); the record keeps the run it re-ran
+/// (`409 no_test_run` without an earlier run, `409 nothing_failed` when
+/// nothing failed there). The run never uses one of the project's
 /// databases: it builds (or reuses) a template database with the
 /// dependencies, copies it to a run database, installs the tested modules
 /// there with `--test-enable`, and drops the copy afterwards. Runs left
@@ -63,7 +71,7 @@ pub struct StartTestRun {
         (status = ACCEPTED, description = "Run started", body = Job),
         (status = BAD_REQUEST, description = "Invalid scope, tag spec, module or timeout", body = ErrorBody),
         (status = NOT_FOUND, description = "No such project", body = ErrorBody),
-        (status = CONFLICT, description = "A test run of the project goes, it is being set up, or it has no venv", body = ErrorBody),
+        (status = CONFLICT, description = "A test run of the project goes, it is being set up or has no venv, or there is nothing to re-run", body = ErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "PostgreSQL cannot be used", body = ErrorBody),
     ))]
 pub(super) async fn start(
@@ -93,15 +101,17 @@ pub(super) async fn start(
         ));
     }
     let index = svc.module_scan(&name).await?;
-    let scope = req.scope;
-    let target = {
-        let scope = scope.clone();
-        tokio::task::spawn_blocking(move || scope.resolve(&DependencyGraph::new(&index)))
-            .await
-            .map_err(|e| ApiError::internal(format!("test scope: {e}")))??
-    };
     let config = &project.config;
     let dir = project.dir();
+    let store = RunStore::new(dir);
+    let (scope, target) = {
+        let (scope, store) = (req.scope, store.clone());
+        tokio::task::spawn_blocking(move || {
+            scope.resolve_with(&DependencyGraph::new(&index), &store)
+        })
+        .await
+        .map_err(|e| ApiError::internal(format!("test scope: {e}")))??
+    };
     let (community, _) = config.resolve_sources(&cfg)?;
     let odoo_version = community.odoo_version.to_string();
     let python = host_python(config, dir)?;
@@ -110,7 +120,6 @@ pub(super) async fn start(
     let databases = TestDatabases {
         server: project_snapshots(&svc, &cfg, true, config, dir, svc.env_options().timeout).await?,
     };
-    let store = RunStore::new(dir);
     let chrome = testrun::chrome_available(&odoo);
     let http_port = testrun::free_http_port()
         .map_err(|e| ApiError::internal(format!("no free port for the test server: {e}")))?;
