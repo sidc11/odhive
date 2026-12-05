@@ -1526,7 +1526,13 @@ export interface paths {
         /**
          * Starts running the project's Odoo tests: `scope` names the modules (all
          *     in the project's addons path, installable, with their dependencies) and
-         *     which of their tests run. The run never uses one of the project's
+         *     which of their tests run. Scope `failed` re-runs only the tests that
+         *     failed, raised an error or did not finish in the newest run with
+         *     results (or the run named by `run`), as a tag spec of those tests
+         *     (`/module:Class.method`; a failing class set-up re-runs its class, a
+         *     module set-up its module); the record keeps the run it re-ran
+         *     (`409 no_test_run` without an earlier run, `409 nothing_failed` when
+         *     nothing failed there). The run never uses one of the project's
          *     databases: it builds (or reuses) a template database with the
          *     dependencies, copies it to a run database, installs the tested modules
          *     there with `--test-enable`, and drops the copy afterwards. Runs left
@@ -4605,6 +4611,14 @@ export interface components {
             kind: "tags";
             /** @description The spec, checked by [`TagSpec::parse`]. */
             spec: string;
+        } | {
+            /** @enum {string} */
+            kind: "failed";
+            /**
+             * @description That run's id; `None` for the newest run that has results. The
+             *     run record keeps the id it was resolved to.
+             */
+            run?: string | null;
         };
         /** @description What the server says about itself and the role once logged in. */
         ServerFacts: {
@@ -4951,7 +4965,11 @@ export interface components {
              *     dependencies is ready (after a dependency's code changed).
              */
             fresh_base?: boolean;
-            /** @description What to test: one module, several, or a tag spec naming its modules. */
+            /**
+             * @description What to test: one module, several, a tag spec naming its modules, or
+             *     the tests that failed in an earlier run (`{"kind": "failed"}`, or
+             *     with `"run"` set to that run's id).
+             */
             scope: components["schemas"]["Scope"];
             /**
              * Format: int64
@@ -9035,7 +9053,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A test run of the project goes, it is being set up, or it has no venv */
+            /** @description A test run of the project goes, it is being set up or has no venv, or there is nothing to re-run */
             409: {
                 headers: {
                     [name: string]: unknown;

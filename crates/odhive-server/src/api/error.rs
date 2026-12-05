@@ -20,7 +20,7 @@ use odhive_core::requirements::RequirementsError;
 use odhive_core::schema::SchemaError;
 use odhive_core::setup::SetupError;
 use odhive_core::sources::SourceError;
-use odhive_core::testrun::{ScopeError, StoreError};
+use odhive_core::testrun::{RerunError, ResolveError, ScopeError, StoreError};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -480,6 +480,23 @@ impl From<ScopeError> for ApiError {
             ScopeError::NotModuleName(_) => Self::bad_request("invalid_module", msg),
             ScopeError::UnknownModule(_) => Self::bad_request("unknown_modules", msg),
             ScopeError::Unusable { .. } => Self::bad_request("module_unusable", msg),
+            ScopeError::NeedsRun => Self::bad_request("invalid_scope", msg),
+        }
+    }
+}
+
+impl From<ResolveError> for ApiError {
+    fn from(e: ResolveError) -> Self {
+        let msg = e.to_string();
+        match e {
+            ResolveError::Scope(e) => e.into(),
+            ResolveError::Store(e) => e.into(),
+            ResolveError::NoRun => Self::conflict("no_test_run", msg),
+            ResolveError::Rerun {
+                error: RerunError::NothingFailed,
+                ..
+            } => Self::conflict("nothing_failed", msg),
+            ResolveError::Rerun { .. } => Self::conflict("nothing_to_rerun", msg),
         }
     }
 }

@@ -51,6 +51,7 @@ use crate::python::find_executable;
 
 mod databases;
 mod job;
+pub mod rerun;
 pub mod results;
 
 pub use databases::{
@@ -59,10 +60,12 @@ pub use databases::{
 };
 
 pub use job::{
-    DEFAULT_TIMEOUT, INTERRUPTED, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RESULTS_FILE, RunRecord,
-    RunStatus, RunStore, SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent,
-    is_run_id, new_run_id, run_odoo_tests,
+    DEFAULT_TIMEOUT, INTERRUPTED, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RESULTS_FILE, ResolveError,
+    RunRecord, RunStatus, RunStore, SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target,
+    TestEvent, is_run_id, new_run_id, run_odoo_tests,
 };
+
+pub use rerun::{RerunError, failed_spec};
 
 pub use results::{
     Counts, Failure, FailureKind, ResultParser, TestResult, TestResults, TestStatus, parse_results,
