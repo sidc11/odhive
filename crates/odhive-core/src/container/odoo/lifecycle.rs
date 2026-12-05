@@ -417,7 +417,7 @@ pub async fn list_project(
 
 /// Reads the container and its raw inspect body; refuses one that is not
 /// this project's (and instance's) OdHive Odoo container.
-async fn inspect(
+pub(super) async fn inspect(
     engine: &Engine,
     project: &str,
     instance: Option<&str>,

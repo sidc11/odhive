@@ -67,13 +67,14 @@ pub struct LogPage {
 }
 
 /// CPU and memory use of one running instance: its `odoo-bin` process and
-/// the processes below it.
+/// the processes below it, or, when its Odoo runs in a container (`pid` 0),
+/// the container as the engine reports it.
 #[derive(Debug, Clone, Serialize, serde::Deserialize, ToSchema)]
 pub struct InstanceUsage {
     /// The instance.
     #[serde(flatten)]
     pub owner: PortOwner,
-    /// Process id of `odoo-bin`.
+    /// Process id of `odoo-bin`; 0 when Odoo runs in a container.
     pub pid: u32,
     /// Its use.
     #[serde(flatten)]
@@ -100,7 +101,10 @@ pub(super) async fn list(State(svc): State<Service>) -> Json<Vec<InstanceInfo>> 
 
 /// CPU and memory use of every running instance, including those run
 /// outside this service. CPU use is measured since the previous call (0 on
-/// the first); calls less than a second apart get the same sample.
+/// the first); calls less than a second apart get the same sample. An
+/// instance whose Odoo runs in a container is listed with `pid` 0 and the
+/// engine's figures for its container (left out when the engine cannot be
+/// reached).
 #[utoipa::path(operation_id = "instance_usage", get, path = "/instances/usage", tag = "instances",
     responses((status = OK, description = "Success", body = Vec<InstanceUsage>)))]
 pub(super) async fn usage(State(svc): State<Service>) -> ApiResult<Json<Vec<InstanceUsage>>> {
@@ -110,7 +114,7 @@ pub(super) async fn usage(State(svc): State<Service>) -> ApiResult<Json<Vec<Inst
     let sampled = tokio::task::spawn_blocking(move || sampler.sample_usage(&pids))
         .await
         .map_err(|e| ApiError::internal(format!("usage sample failed: {e}")))?;
-    let out = running
+    let mut out: Vec<InstanceUsage> = running
         .into_iter()
         .filter_map(|(owner, pid)| {
             sampled.get(&pid).map(|usage| InstanceUsage {
@@ -120,6 +124,20 @@ pub(super) async fn usage(State(svc): State<Service>) -> ApiResult<Json<Vec<Inst
             })
         })
         .collect();
+    let mut in_containers: Vec<InstanceUsage> = svc
+        .container_usage()
+        .await?
+        .into_iter()
+        .map(|(owner, usage)| InstanceUsage {
+            owner,
+            pid: 0,
+            usage,
+        })
+        .collect();
+    in_containers.sort_by(|a, b| {
+        (&a.owner.project, &a.owner.instance).cmp(&(&b.owner.project, &b.owner.instance))
+    });
+    out.extend(in_containers);
     Ok(Json(out))
 }
 
