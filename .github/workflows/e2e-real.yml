@@ -3,7 +3,9 @@ name: E2E on real Odoo
 # Nightly and on demand: the real `odhive` binary sets up, runs and stops
 # projects on a fresh shallow clone of Odoo Community 19.0 and 20.0 against
 # the runner's PostgreSQL, through the API (web/e2e/real/: a minimal project
-# and a client-like one on Sales and Inventory, sharing the clone). The
+# and a client-like one on Sales and Inventory, sharing the clone), and runs
+# a test addon's Odoo tests through OdHive's test runner (M19:
+# web/e2e/real/test-runner.spec.ts, its results against Odoo's summary). The
 # `container` job runs a project of each series on an OdHive PostgreSQL
 # container instead (rootless Podman for 19.0, Docker for 20.0), with no
 # PostgreSQL server on the runner started (web/e2e/real/container.spec.ts).
@@ -30,7 +32,7 @@ jobs:
   odoo:
     name: Odoo ${{ matrix.series }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
