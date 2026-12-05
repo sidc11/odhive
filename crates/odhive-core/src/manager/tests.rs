@@ -268,6 +268,7 @@ fn reload_notices_serialize() {
         },
         files: vec!["/a/m1/views/x.xml".into()],
         file_count: 1,
+        modules: vec!["m1".into()],
     };
     assert_eq!(
         serde_json::to_value(&n).expect("json"),
@@ -276,6 +277,7 @@ fn reload_notices_serialize() {
             "action": {"kind": "update", "modules": ["m1"]},
             "files": ["/a/m1/views/x.xml"],
             "file_count": 1,
+            "modules": ["m1"],
         })
     );
     let n = Notice::ModuleAdded {

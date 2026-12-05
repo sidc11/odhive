@@ -19,6 +19,9 @@
 //! [mail]                    # mail catcher, see mail::MailSettings
 //! catch = true
 //!
+//! [tests]                   # test runner, see TestSettings
+//! watch = true              # run a module's tests after its Smart Reload
+//!
 //! [[instances]]
 //! id = "main"
 //! http_port = 8069
@@ -387,6 +390,25 @@ impl BackupSettings {
     }
 }
 
+/// The `[tests]` section: the test runner's project settings (M19).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TestSettings {
+    /// Watch mode: after a Smart Reload of a module, run that module's
+    /// tests on a test database of its own (never the instance's). Off by
+    /// default.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watch: bool,
+}
+
+impl TestSettings {
+    /// Whether every value is the default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Odoo options an OdHive PostgreSQL container provides; a project using
 /// one may not set them itself.
 pub const CONTAINER_DB_OPTIONS: [&str; 4] = ["db_host", "db_port", "db_user", "db_password"];
@@ -496,6 +518,9 @@ pub struct ProjectConfig {
     /// Where Odoo runs: this machine (default) or an OdHive container.
     #[serde(default, skip_serializing_if = "OdooRuntime::is_default")]
     pub odoo: OdooRuntime,
+    /// Test runner settings.
+    #[serde(default, skip_serializing_if = "TestSettings::is_default")]
+    pub tests: TestSettings,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -522,6 +547,7 @@ impl ProjectConfig {
             mail: MailSettings::default(),
             postgres: PostgresSettings::default(),
             odoo: OdooRuntime::default(),
+            tests: TestSettings::default(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -875,6 +901,23 @@ mod tests {
         let p = ProjectConfig::from_toml(&doc, Path::new("doc")).expect("doc example");
         assert_eq!(p.instances[0].http_port, Some(8069));
         assert_eq!(p.sources.enterprise.as_deref(), Some("enterprise-19.0"));
+        assert!(p.tests.watch);
+    }
+
+    #[test]
+    fn test_watch_is_off_by_default_and_written_only_when_on() {
+        let mut p = ProjectConfig::new("acme", "odoo-19.0");
+        assert!(!p.tests.watch);
+        assert!(!p.to_toml().expect("toml").contains("[tests]"));
+        p.tests.watch = true;
+        let text = p.to_toml().expect("toml");
+        assert!(text.contains("[tests]\nwatch = true"), "{text}");
+        assert_eq!(
+            ProjectConfig::from_toml(&text, Path::new("t")).expect("parse"),
+            p
+        );
+        let bad = text.replace("watch = true", "watch = true\nshell = \"rm\"");
+        assert!(ProjectConfig::from_toml(&bad, Path::new("t")).is_err());
     }
 
     #[test]

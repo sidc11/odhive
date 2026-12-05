@@ -9,16 +9,16 @@ use crate::testrun::job::RECORD_FILE;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
-struct Setup {
+pub(in crate::testrun) struct Setup {
     _dir: tempfile::TempDir,
-    root: PathBuf,
-    odoo: OdooCommand,
-    dbs: TestDatabases,
-    store: RunStore,
+    pub root: PathBuf,
+    pub odoo: OdooCommand,
+    pub dbs: TestDatabases,
+    pub store: RunStore,
 }
 
 impl Setup {
-    async fn new(pg: &TempPg, extra: &[(&str, &str)]) -> Self {
+    pub async fn new(pg: &TempPg, extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().to_path_buf();
         let path = std::env::var_os("PATH").unwrap();
@@ -74,7 +74,7 @@ impl Setup {
         }
     }
 
-    fn job(&self, target: Target, fresh_base: bool) -> TestJob<'_> {
+    pub fn job(&self, target: Target, fresh_base: bool) -> TestJob<'_> {
         TestJob {
             odoo: &self.odoo,
             databases: &self.dbs,
@@ -93,7 +93,7 @@ impl Setup {
     }
 }
 
-fn target(module: &str, deps: &[&str]) -> Target {
+pub(in crate::testrun) fn target(module: &str, deps: &[&str]) -> Target {
     Target {
         modules: vec![module.to_owned()],
         dependencies: deps.iter().map(|d| (*d).to_owned()).collect(),
@@ -104,7 +104,7 @@ fn target(module: &str, deps: &[&str]) -> Target {
     }
 }
 
-async fn query(pg: &TempPg, db: &str, sql: &str) -> Vec<String> {
+pub(in crate::testrun) async fn query(pg: &TempPg, db: &str, sql: &str) -> Vec<String> {
     let (client, conn) = tokio_postgres::Config::new()
         .host_path(&pg.socket_dir)
         .port(5432)
@@ -122,7 +122,7 @@ async fn query(pg: &TempPg, db: &str, sql: &str) -> Vec<String> {
         .collect()
 }
 
-async fn databases(pg: &TempPg) -> Vec<String> {
+pub(in crate::testrun) async fn databases(pg: &TempPg) -> Vec<String> {
     query(
         pg,
         "postgres",
@@ -145,7 +145,7 @@ async fn flags(pg: &TempPg, db: &str) -> String {
     .concat()
 }
 
-fn no_events() -> impl FnMut(TestEvent) {
+pub(in crate::testrun) fn no_events() -> impl FnMut(TestEvent) {
     |_| {}
 }
 

@@ -35,6 +35,9 @@
 //!   missing; Odoo then skips browser tests itself, and they are reported
 //!   as skipped with that reason. Container projects have no Chrome in the
 //!   image, so their browser tests are always skipped.
+//! - **Watch mode** (opt-in): after a Smart Reload, a module's tests run
+//!   on a test database of its own that is kept and updated (`-u`) on each
+//!   run ([`watch_database`], [`run_watch_job`]).
 //! - **Runs:** stored in `projects/<p>/test-runs/` ([`RUNS_DIR`]), the last
 //!   [`KEEP_RUNS`] kept.
 
@@ -53,6 +56,7 @@ mod databases;
 mod job;
 pub mod rerun;
 pub mod results;
+mod watch;
 
 pub use databases::{
     BaseState, TestDatabases, TestDbError, TestJob, TestStep, chrome_available, free_http_port,
@@ -66,6 +70,11 @@ pub use job::{
 };
 
 pub use rerun::{RerunError, failed_spec};
+
+pub use watch::{
+    MAX_WATCH_DATABASES, WATCH_FILE, WatchDatabase, WatchState, WatchStore, drop_watch_databases,
+    run_watch_job, watch_database,
+};
 
 pub use results::{
     Counts, Failure, FailureKind, ResultParser, TestResult, TestResults, TestStatus, parse_results,

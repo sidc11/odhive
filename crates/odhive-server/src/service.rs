@@ -381,6 +381,13 @@ impl Service {
         }
     }
 
+    /// Starts test watch mode for every project that turns it on: after a
+    /// Smart Reload, the changed modules' tests run on test databases of
+    /// their own ([`crate::api::test_watch`]). Runs until the service ends.
+    pub fn start_test_watch(&self) {
+        crate::api::test_watch::spawn(self.clone());
+    }
+
     /// Stops every mail catcher (the service is ending).
     pub async fn stop_mail_catchers(&self) {
         self.inner.mail.stop_all().await;

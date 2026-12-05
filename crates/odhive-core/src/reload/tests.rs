@@ -223,6 +223,29 @@ fn new_removed_and_lost_events() {
 }
 
 #[test]
+fn changed_modules_leave_out_static_new_and_removed_ones() {
+    use FileKind::{Data, Manifest, Python, Static};
+    let mut b = batch(&[
+        ("a_py", Python),
+        ("b_xml", Data),
+        ("c_static", Static),
+        ("d_manifest", Manifest),
+        ("e_both", Static),
+        ("e_both", Python),
+        ("f_new", Python),
+        ("g_gone", Data),
+    ]);
+    b.new_modules.insert("f_new".into());
+    b.removed_modules.insert("g_gone".into());
+    assert_eq!(
+        changed_modules(&b),
+        modules(&["a_py", "b_xml", "d_manifest", "e_both"])
+    );
+    assert!(changed_modules(&batch(&[("x", Static)])).is_empty());
+    assert!(changed_modules(&Batch::default()).is_empty());
+}
+
+#[test]
 fn action_args() {
     let a = Action::Update {
         modules: modules(&["m1", "m2"]),

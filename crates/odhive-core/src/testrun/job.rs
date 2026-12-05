@@ -347,6 +347,10 @@ pub struct RunRecord {
     /// Whether `odoo.log` was cut at [`MAX_LOG_BYTES`].
     #[serde(default)]
     pub log_truncated: bool,
+    /// A watch mode run (after a Smart Reload): it ran on the module's kept
+    /// watch database ([`super::watch_database`]), not on a fresh copy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub watch: bool,
 }
 
 impl RunRecord {
@@ -374,6 +378,7 @@ impl RunRecord {
             message: None,
             chrome,
             log_truncated: false,
+            watch: false,
         }
     }
 

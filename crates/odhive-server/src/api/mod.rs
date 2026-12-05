@@ -25,6 +25,7 @@ pub mod pythons;
 pub mod settings;
 pub mod sources;
 pub mod test_runs;
+pub mod test_watch;
 pub mod ws;
 
 use axum::extract::{FromRequest, FromRequestParts, Request};
@@ -134,6 +135,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(test_runs::get))
         .routes(routes!(test_runs::log))
         .routes(routes!(test_runs::results))
+        .routes(routes!(test_watch::get, test_watch::put))
         .routes(routes!(jobs::list))
         .routes(routes!(jobs::get))
         .routes(routes!(jobs::cancel))
