@@ -110,6 +110,44 @@ describe('HelpPage', () => {
     expect(within(turnOn).getAllByRole('link', { name: 'This machine' })[0]).toHaveAttribute('href', '/environment')
   })
 
+  it("explains working with a client's database: levels, password, report, start check and the terminal", () => {
+    render(HelpPage, { topic: 'client-database' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Working with a client’s database' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    expect(within(contents).getByRole('link', { name: 'Choose how safe' })).toHaveAttribute('href', '#levels')
+    expect(within(contents).getByRole('link', { name: 'The check before Odoo starts' })).toHaveAttribute('href', '#start-check')
+    for (const label of [
+      'Make it client-safe',
+      'Neutralize',
+      'Neutralize + dev logins',
+      'Neutralize + dev logins + anonymize',
+      'Development password',
+      'Client-safe',
+      'Make safe now',
+      'Start anyway',
+      'Make safe…',
+    ]) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length, label).toBeGreaterThan(0)
+    }
+    for (const command of [
+      'db restore shop client.zip --name shop_client --safety dev-logins',
+      'db make-safe shop shop_client --safety anonymize',
+    ]) {
+      expect(screen.getByText(`odhive ${command}`, { selector: 'code' })).toBeInTheDocument()
+    }
+    const levels = screen.getByRole('region', { name: 'Choose how safe' })
+    expect(within(levels).getByRole('link', { name: 'Databases page' })).toHaveAttribute('href', '/help/databases')
+  })
+
+  it('the databases topic links the client database topic', () => {
+    render(HelpPage, { topic: 'databases' })
+    const copies = screen.getByRole('region', { name: 'Copies and restored backups' })
+    expect(within(copies).getByRole('link', { name: 'Working with a client’s database' })).toHaveAttribute(
+      'href',
+      '/help/client-database',
+    )
+  })
+
   it('troubleshooting explains an unreachable engine and links the container topic', () => {
     render(HelpPage, { topic: 'troubleshooting' })
     const entry = screen.getByRole('region', { name: "OdHive can't reach Docker or Podman" })

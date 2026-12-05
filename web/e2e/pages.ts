@@ -58,6 +58,7 @@ export const appPages: AppPage[] = [
   { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
   { name: 'help', path: '/help', heading: 'Help' },
   { name: 'help topic', path: '/help/getting-started', heading: 'Getting started' },
+  { name: 'help client database', path: '/help/client-database', heading: 'Working with a client’s database' },
   { name: 'help mail', path: '/help/mail', heading: 'Mail' },
   { name: 'help modules', path: '/help/modules', heading: 'Modules' },
   { name: 'help postgres container', path: '/help/postgres-container', heading: 'PostgreSQL in a container' },

@@ -113,6 +113,16 @@ The **Help** page inside OdHive walks through everything below.
 - **Databases** — create, copy, delete, back up and restore (Odoo's zip with
   the filestore, or a `pg_dump` archive), plus quick restore points before
   risky changes.
+- **Client-safe restores** — a client's production database restored or
+  copied into OdHive can't email customers, charge cards or reach their
+  systems: after Odoo's neutralize, OdHive clears the subscription code,
+  gives it a new UUID, switches off the remaining mail servers and webhook
+  rules and points `web.base.url` here. Two higher levels give every active
+  user one development password (shown once, two-factor off, API keys
+  removed) and anonymize partner emails, phones, addresses and bank
+  accounts. A report of every step is kept in the database, a check warns
+  before Odoo starts on a database that still looks live, and **Make safe
+  now** fixes one OdHive already has (restore point first).
 - **Mail catcher** — the mail a project's Odoo sends lands in an inbox in
   OdHive instead of reaching real people: a small SMTP listener on
   `127.0.0.1` that never relays, text view by default, HTML in a locked-down
