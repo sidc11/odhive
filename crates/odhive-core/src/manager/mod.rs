@@ -359,6 +359,11 @@ pub enum Notice {
         files: Vec<PathBuf>,
         /// Number of changed files.
         file_count: usize,
+        /// Modules whose code, data or manifest changed
+        /// ([`crate::reload::changed_modules`]); empty when only static
+        /// files changed or none can be named (lost events).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        modules: Vec<String>,
     },
     /// A new module appeared in an addons folder. It is not installed
     /// automatically; it needs a restart with `-i <module>` or the Apps menu

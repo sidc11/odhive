@@ -12,9 +12,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use odhive_core::config::GlobalConfig;
+use odhive_core::db::OdooCommand;
+use odhive_core::launch::LoadedProject;
 use odhive_core::modules::deps::DependencyGraph;
 use odhive_core::testrun::{
-    self, DEFAULT_TIMEOUT, RunRecord, RunStatus, RunStore, Scope, TestDatabases, TestEvent,
+    self, DEFAULT_TIMEOUT, RunRecord, RunStatus, RunStore, Scope, Target, TestDatabases, TestEvent,
     TestJob, TestResults,
 };
 use serde::Deserialize;
@@ -101,9 +104,7 @@ pub(super) async fn start(
         ));
     }
     let index = svc.module_scan(&name).await?;
-    let config = &project.config;
-    let dir = project.dir();
-    let store = RunStore::new(dir);
+    let store = RunStore::new(project.dir());
     let (scope, target) = {
         let (scope, store) = (req.scope, store.clone());
         tokio::task::spawn_blocking(move || {
@@ -112,38 +113,20 @@ pub(super) async fn start(
         .await
         .map_err(|e| ApiError::internal(format!("test scope: {e}")))??
     };
-    let (community, _) = config.resolve_sources(&cfg)?;
-    let odoo_version = community.odoo_version.to_string();
-    let python = host_python(config, dir)?;
-    let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
-    let databases = TestDatabases {
-        server: project_snapshots(&svc, &cfg, true, config, dir, svc.env_options().timeout).await?,
-    };
-    let chrome = testrun::chrome_available(&odoo);
-    let http_port = testrun::free_http_port()
-        .map_err(|e| ApiError::internal(format!("no free port for the test server: {e}")))?;
+    let setup = RunSetup::new(&svc, &cfg, &project).await?;
     let fresh_base = req.fresh_base;
     let project_name = name;
     let job = svc.jobs().spawn_graceful(kind, move |report, cancel| {
         Box::pin(async move {
             let mut on_event = |e: TestEvent| report.step(JobStep::TestRun(e));
-            if let Err(e) = databases.clean_interrupted(&store, &mut on_event).await {
+            if let Err(e) = setup
+                .databases
+                .clean_interrupted(&store, &mut on_event)
+                .await
+            {
                 return Some(Err(e.into()));
             }
-            let job = TestJob {
-                odoo: &odoo,
-                databases: &databases,
-                store: &store,
-                project: &project_name,
-                odoo_version: &odoo_version,
-                scope,
-                target,
-                fresh_base,
-                chrome,
-                http_port,
-                timeout,
-            };
+            let job = setup.job(&store, &project_name, scope, target, fresh_base, timeout);
             match testrun::run_test_job(job, cancel.cancelled(), &mut on_event).await {
                 Ok(run) if run.status == RunStatus::Cancelled => None,
                 Ok(run) => Some(Ok(JobResult::TestRun { run })),
@@ -154,8 +137,75 @@ pub(super) async fn start(
     Ok((StatusCode::ACCEPTED, Json(job)))
 }
 
+/// What every test run of a project needs, checked before its job starts:
+/// the venv (host Python, or the tool container for an Odoo-in-a-container
+/// project), the project's prepared `odoo-bin`, its PostgreSQL ready (a
+/// stopped OdHive PostgreSQL container is started), the Chrome lookup and a
+/// free port.
+pub(super) struct RunSetup {
+    pub odoo: OdooCommand,
+    pub databases: TestDatabases,
+    pub odoo_version: String,
+    pub chrome: bool,
+    pub http_port: u16,
+}
+
+impl RunSetup {
+    pub async fn new(
+        svc: &Service,
+        cfg: &GlobalConfig,
+        project: &LoadedProject,
+    ) -> ApiResult<Self> {
+        let config = &project.config;
+        let dir = project.dir();
+        let (community, _) = config.resolve_sources(cfg)?;
+        let odoo_version = community.odoo_version.to_string();
+        let python = host_python(config, dir)?;
+        let prepared = svc.prepare(cfg, project, &[]).await?;
+        let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
+        let databases = TestDatabases {
+            server: project_snapshots(svc, cfg, true, config, dir, svc.env_options().timeout)
+                .await?,
+        };
+        let chrome = testrun::chrome_available(&odoo);
+        let http_port = testrun::free_http_port()
+            .map_err(|e| ApiError::internal(format!("no free port for the test server: {e}")))?;
+        Ok(Self {
+            odoo,
+            databases,
+            odoo_version,
+            chrome,
+            http_port,
+        })
+    }
+
+    pub fn job<'a>(
+        &'a self,
+        store: &'a RunStore,
+        project: &'a str,
+        scope: Scope,
+        target: Target,
+        fresh_base: bool,
+        timeout: Duration,
+    ) -> TestJob<'a> {
+        TestJob {
+            odoo: &self.odoo,
+            databases: &self.databases,
+            store,
+            project,
+            odoo_version: &self.odoo_version,
+            scope,
+            target,
+            fresh_base,
+            chrome: self.chrome,
+            http_port: self.http_port,
+            timeout,
+        }
+    }
+}
+
 /// Whether a test run of project `name` goes now.
-fn running(svc: &Service, name: &str) -> bool {
+pub(super) fn running(svc: &Service, name: &str) -> bool {
     svc.jobs()
         .running(&JobKind::TestRun {
             project: name.to_owned(),

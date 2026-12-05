@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use odhive_core::manager::Notice;
+use odhive_core::ports::PortOwner;
 use odhive_core::project::ProjectConfig;
+use odhive_core::reload::Action;
 use odhive_core::testrun::{RunRecord, RunStore, Scope, TagSpec, Target, run_database};
 use serde_json::{Value, json};
 
@@ -433,4 +436,162 @@ async fn re_run_failed_runs_only_the_failed_tests() {
     let dbs = databases(&pg);
     assert_eq!(dbs.len(), 1, "{dbs:?}");
     assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
+}
+
+/// Waits for a job of `kind` other than those in `seen` and for it to end.
+async fn next_job(api: &common::Api, seen: &[u64]) -> Value {
+    let deadline = std::time::Instant::now() + common::JOB_WAIT;
+    loop {
+        let (_, jobs) = api.get("/api/v1/jobs").await;
+        if let Some(id) = jobs
+            .as_array()
+            .expect("jobs")
+            .iter()
+            .filter(|j| j["kind"] == "test_run")
+            .filter_map(|j| j["id"].as_u64())
+            .find(|id| !seen.contains(id))
+        {
+            return api.wait_job(id).await;
+        }
+        assert!(std::time::Instant::now() < deadline, "no watch run: {jobs}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn reload(modules: &[&str]) -> Notice {
+    Notice::Reload {
+        action: Action::Update {
+            modules: modules.iter().map(|m| (*m).to_owned()).collect(),
+        },
+        files: Vec::new(),
+        file_count: 1,
+        modules: modules.iter().map(|m| (*m).to_owned()).collect(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watch_mode_tests_a_reloaded_module_on_its_own_database() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let args = env.project_dir("shop").join("fake-args.txt");
+    let args_file = args.to_str().expect("utf-8").to_owned();
+    set_up(
+        &env,
+        &api,
+        &pg,
+        18_413,
+        &[("FAKE_TEST_MODE", "fail"), ("FAKE_ARGS_FILE", &args_file)],
+    )
+    .await;
+    pg.psql("postgres", "CREATE DATABASE shop_main");
+    pg.psql(
+        "shop_main",
+        "CREATE TABLE marker (n int); INSERT INTO marker VALUES (1)",
+    );
+    api.service.start_test_watch();
+    let owner = PortOwner::new("shop", "main");
+    const WATCH: &str = "/api/v1/projects/shop/test-watch";
+
+    // Off by default: a reload runs nothing.
+    let (status, info) = api.get(WATCH).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info, json!({ "enabled": false, "databases": [] }));
+    api.service
+        .manager()
+        .report(&owner, reload(&["shop_custom"]));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "watch mode is off");
+    for bad in [
+        json!({ "enabled": "yes" }),
+        json!({ "enabled": true, "x": 1 }),
+    ] {
+        let (status, body) = api.put(WATCH, bad.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+    }
+
+    let (status, info) = api.put(WATCH, json!({ "enabled": true })).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["enabled"], true);
+    let toml = std::fs::read_to_string(env.project_dir("shop").join("odhive.toml")).expect("toml");
+    assert!(toml.contains("[tests]\nwatch = true"), "{toml}");
+
+    // A module outside the addons path is never tested; the custom one is,
+    // installed with its tests on its own database.
+    api.service
+        .manager()
+        .report(&owner, reload(&["shop_custom", "stock"]));
+    let first = next_job(&api, &[]).await;
+    assert_eq!(first["state"], "succeeded", "{first}");
+    assert_eq!(
+        steps(&first),
+        ["build_base", "copy_base", "run_tests"],
+        "{first}"
+    );
+    let runs = first["result"]["runs"].as_array().expect("runs");
+    assert_eq!(runs.len(), 1, "{first}");
+    let run = &runs[0];
+    assert_eq!(run["watch"], true);
+    assert_eq!(run["status"], "failed");
+    assert_eq!(run["modules"], json!(["shop_custom"]));
+    let db = run["database"].as_str().expect("database").to_owned();
+    assert!(db.starts_with("odhive_test_"), "{db}");
+    let argv = std::fs::read_to_string(&args).expect("args");
+    assert!(
+        argv.contains(&format!("-d\n{db}\n-i\nshop_custom\n")),
+        "{argv}"
+    );
+    let dbs = databases(&pg);
+    assert_eq!(
+        dbs.len(),
+        3,
+        "template, watch database, developer's: {dbs:?}"
+    );
+    assert!(dbs.contains(&db) && dbs.contains(&"shop_main".to_owned()));
+
+    // The next reload only updates it there.
+    api.service
+        .manager()
+        .report(&owner, reload(&["shop_custom"]));
+    let second = next_job(&api, &[first["id"].as_u64().expect("id")]).await;
+    assert_eq!(second["state"], "succeeded", "{second}");
+    assert_eq!(steps(&second), ["run_tests"], "{second}");
+    assert_eq!(second["result"]["runs"][0]["database"], db);
+    let argv = std::fs::read_to_string(&args).expect("args");
+    assert!(
+        argv.contains(&format!("-d\n{db}\n-u\nshop_custom\n")),
+        "{argv}"
+    );
+    assert!(!argv.contains("shop_main"), "{argv}");
+    let (_, list) = api.get(RUNS).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(2), "{list}");
+    let (_, info) = api.get(WATCH).await;
+    assert_eq!(info["databases"][0]["database"], db, "{info}");
+    assert_eq!(info["databases"][0]["ready"], true, "{info}");
+
+    // Never the developer's database.
+    assert_eq!(pg.psql("shop_main", "SELECT n FROM marker"), ["1"]);
+    let (_, listed) = api.get("/api/v1/projects/shop/databases").await;
+    let names: Vec<&str> = listed["databases"]
+        .as_array()
+        .expect("databases")
+        .iter()
+        .filter_map(|d| d["name"].as_str())
+        .collect();
+    assert_eq!(names, ["shop_main"], "{listed}");
+
+    // Off: its database is dropped, the template and shop_main stay.
+    let (status, info) = api.put(WATCH, json!({ "enabled": false })).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info, json!({ "enabled": false, "databases": [] }));
+    let dbs = databases(&pg);
+    assert_eq!(dbs.len(), 2, "{dbs:?}");
+    assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
+    assert_eq!(dbs[1], "shop_main");
 }

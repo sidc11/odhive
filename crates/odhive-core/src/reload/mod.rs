@@ -228,6 +228,23 @@ impl Batch {
     }
 }
 
+/// Modules whose code, data or manifest changed in `batch` (static files
+/// alone don't count), sorted; modules that appeared or went away in it are
+/// left out. What watch mode runs the tests of after the reload.
+#[must_use]
+pub fn changed_modules(batch: &Batch) -> Vec<String> {
+    batch
+        .modules
+        .iter()
+        .filter(|(m, kinds)| {
+            !batch.new_modules.contains(*m)
+                && !batch.removed_modules.contains(*m)
+                && kinds.iter().any(|k| *k != FileKind::Static)
+        })
+        .map(|(m, _)| m.clone())
+        .collect()
+}
+
 /// The action for `batch` in `mode`. `None` = nothing to do (mode off, or
 /// only a new module appeared).
 ///

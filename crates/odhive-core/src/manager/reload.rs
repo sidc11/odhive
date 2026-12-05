@@ -284,6 +284,11 @@ async fn apply(
             action: action.clone(),
             files: batch.files.clone(),
             file_count: batch.file_count,
+            modules: if batch.rescan {
+                Vec::new()
+            } else {
+                reload::changed_modules(batch)
+            },
         },
     );
     if action.restarts() {

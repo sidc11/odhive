@@ -105,6 +105,19 @@ impl TestDatabases {
         })
     }
 
+    /// Whether test database `name` exists.
+    ///
+    /// # Errors
+    /// [`TestDbError`] when `name` is not a test database or the server
+    /// can't be used.
+    pub async fn exists(&self, name: &str) -> Result<bool, TestDbError> {
+        if !is_test_database(name) {
+            return Err(TestDbError::NotTestDatabase(name.to_owned()));
+        }
+        let conn = self.server.connect().await?;
+        Ok(db_exists(&conn.client, name).await?)
+    }
+
     /// Makes sure template `base` holds `dependencies` (with demo data):
     /// kept as it is when ready and `fresh` is false, otherwise (re)built
     /// with `odoo-bin` and marked a template nobody may connect to. Whether
@@ -396,15 +409,15 @@ pub async fn run_test_job(
     let id = new_run_id()?;
     let database = run_database(job.project, &id);
     let base = base_database(job.project, job.odoo_version, &job.target.dependencies);
-    let mut record = RunRecord::start(id, job.scope.clone(), &job.target, database, job.chrome);
+    let mut record = RunRecord::start(
+        id,
+        job.scope.clone(),
+        &job.target,
+        database.clone(),
+        job.chrome,
+    );
     job.store.create(&record)?;
     tokio::pin!(cancel);
-
-    let fail = |record: &mut RunRecord, status: RunStatus, message: String| {
-        record.status = status;
-        record.message = Some(message);
-        record.finished_at = Some(super::job::now_ms());
-    };
 
     // Template, then the copy; each bounded by the timeout and the cancel.
     let prepared = async {
@@ -421,43 +434,19 @@ pub async fn run_test_job(
             step: TestStep::CopyBase,
         });
         job.databases
-            .copy_base(&base, &record.database, &mut on_event)
+            .copy_base(&base, &database, &mut on_event)
             .await
     };
-    let prepared = tokio::select! {
-        done = tokio::time::timeout(job.timeout, prepared) => Some(done),
-        () = &mut cancel => None,
-    };
-    match prepared {
-        None => {
-            fail(&mut record, RunStatus::Cancelled, "cancelled".into());
-            job.store.save(&record)?;
-            return Ok(record);
-        }
-        Some(Err(_)) => {
-            fail(
-                &mut record,
-                RunStatus::TimedOut,
-                format!(
-                    "preparing the test database took more than {} s",
-                    job.timeout.as_secs()
-                ),
-            );
-            job.store.save(&record)?;
-            return Ok(record);
-        }
-        Some(Ok(Err(e))) => {
-            fail(&mut record, RunStatus::Error, e.to_string());
-            job.store.save(&record)?;
-            return Ok(record);
-        }
-        Some(Ok(Ok(()))) => {}
+    if bounded(&job, &mut record, prepared, &mut cancel)
+        .await?
+        .is_none()
+    {
+        return Ok(record);
     }
 
     on_event(TestEvent::Step {
         step: TestStep::RunTests,
     });
-    let database = record.database.clone();
     let ran = super::run_odoo_tests(
         job.odoo,
         job.store,
@@ -486,5 +475,37 @@ pub async fn run_test_job(
     ran
 }
 
+/// Runs `work` (preparing a test database) bounded by `job`'s timeout and
+/// `cancel`. When it times out, is cancelled or fails, `record` is
+/// finished with how and saved, and `None` is returned.
+pub(super) async fn bounded<T, C: Future<Output = ()>>(
+    job: &TestJob<'_>,
+    record: &mut RunRecord,
+    work: impl Future<Output = Result<T, TestDbError>>,
+    cancel: &mut std::pin::Pin<&mut C>,
+) -> Result<Option<T>, StoreError> {
+    let done = tokio::select! {
+        done = tokio::time::timeout(job.timeout, work) => Some(done),
+        () = cancel.as_mut() => None,
+    };
+    let (status, message) = match done {
+        Some(Ok(Ok(value))) => return Ok(Some(value)),
+        None => (RunStatus::Cancelled, "cancelled".to_owned()),
+        Some(Err(_)) => (
+            RunStatus::TimedOut,
+            format!(
+                "preparing the test database took more than {} s",
+                job.timeout.as_secs()
+            ),
+        ),
+        Some(Ok(Err(e))) => (RunStatus::Error, e.to_string()),
+    };
+    record.status = status;
+    record.message = Some(message);
+    record.finished_at = Some(super::job::now_ms());
+    job.store.save(record)?;
+    Ok(None)
+}
+
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

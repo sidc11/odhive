@@ -5313,6 +5313,118 @@
         }
       }
     },
+    "/api/v1/projects/{name}/test-watch": {
+      "get": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "Whether watch mode is on, and the test databases it keeps.",
+        "operationId": "get_test_watch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestWatchInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "Turns watch mode on or off (`[tests] watch` in the project's\n`odhive.toml`). On: after each Smart Reload of a module of the project,\nthat module's tests run on a test database of its own, kept between\nruns and updated (`-u`) each time; never on an instance's database. The\nruns are `test_run` jobs and show in `/test-runs` (`watch: true`). Off:\nthe databases it kept are dropped (those that can't be dropped now, e.g.\nPostgreSQL is down, stay listed and are dropped next time). Refused\nwhile a test run of the project goes (`409 job_running`).",
+        "operationId": "put_test_watch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestWatchSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestWatchInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A setup or a test run of the project goes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pythons": {
       "get": {
         "tags": [
@@ -9542,6 +9654,29 @@
                 "description": "The run, as recorded in the project's `test-runs/`."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The ended watch mode runs after a Smart Reload, one per changed\nmodule (each status says how its tests went).",
+            "required": [
+              "runs",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "test_watch"
+                ]
+              },
+              "runs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RunRecord"
+                },
+                "description": "The runs, as recorded in the project's `test-runs/`."
+              }
+            }
           }
         ],
         "description": "What a successful job produced."
@@ -11335,6 +11470,13 @@
                   "type": "string"
                 },
                 "description": "Changed files (at most [`crate::reload::MAX_LISTED_FILES`])."
+              },
+              "modules": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Modules whose code, data or manifest changed\n([`crate::reload::changed_modules`]); empty when only static\nfiles changed or none can be named (lost events)."
               }
             }
           },
@@ -13037,6 +13179,10 @@
                 "type": "null"
               }
             ]
+          },
+          "watch": {
+            "type": "boolean",
+            "description": "A watch mode run (after a Smart Reload): it ran on the module's kept\nwatch database ([`super::watch_database`]), not on a fresh copy."
           }
         }
       },
@@ -14666,6 +14812,41 @@
           "cleanup"
         ]
       },
+      "TestWatchInfo": {
+        "type": "object",
+        "description": "Watch mode of a project.",
+        "required": [
+          "enabled",
+          "databases"
+        ],
+        "properties": {
+          "databases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchDatabase"
+            },
+            "description": "The test databases it keeps, one per tested module (at most\n[`testrun::MAX_WATCH_DATABASES`])."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it is on."
+          }
+        }
+      },
+      "TestWatchSettings": {
+        "type": "object",
+        "description": "Turns watch mode on or off.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Run a module's tests after each Smart Reload of it."
+          }
+        },
+        "additionalProperties": false
+      },
       "Trust": {
         "oneOf": [
           {
@@ -14968,6 +15149,36 @@
           "path": {
             "type": "string",
             "description": "Path involved."
+          }
+        }
+      },
+      "WatchDatabase": {
+        "type": "object",
+        "description": "One kept watch database.",
+        "required": [
+          "module",
+          "database",
+          "ready",
+          "used_at"
+        ],
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "The database ([`watch_database`])."
+          },
+          "module": {
+            "type": "string",
+            "description": "The module it tests."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "The module is installed there: the next run updates it (`-u`).\n`false` while a run goes or after one that did not finish."
+          },
+          "used_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Last run on it, milliseconds since the Unix epoch.",
+            "minimum": 0
           }
         }
       }

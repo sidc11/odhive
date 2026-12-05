@@ -1610,6 +1610,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/test-watch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether watch mode is on, and the test databases it keeps. */
+        get: operations["get_test_watch"];
+        /**
+         * Turns watch mode on or off (`[tests] watch` in the project's
+         *     `odhive.toml`). On: after each Smart Reload of a module of the project,
+         *     that module's tests run on a test database of its own, kept between
+         *     runs and updated (`-u`) each time; never on an instance's database. The
+         *     runs are `test_run` jobs and show in `/test-runs` (`watch: true`). Off:
+         *     the databases it kept are dropped (those that can't be dropped now, e.g.
+         *     PostgreSQL is down, stay listed and are dropped next time). Refused
+         *     while a test run of the project goes (`409 job_running`).
+         */
+        put: operations["put_test_watch"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pythons": {
         parameters: {
             query?: never;
@@ -3225,6 +3252,11 @@ export interface components {
             kind: "test_run";
             /** @description The run, as recorded in the project's `test-runs/`. */
             run: components["schemas"]["RunRecord"];
+        } | {
+            /** @enum {string} */
+            kind: "test_watch";
+            /** @description The runs, as recorded in the project's `test-runs/`. */
+            runs: components["schemas"]["RunRecord"][];
         };
         /**
          * @description Where a job stands.
@@ -3845,6 +3877,12 @@ export interface components {
             file_count: number;
             /** @description Changed files (at most [`crate::reload::MAX_LISTED_FILES`]). */
             files: string[];
+            /**
+             * @description Modules whose code, data or manifest changed
+             *     ([`crate::reload::changed_modules`]); empty when only static
+             *     files changed or none can be named (lost events).
+             */
+            modules?: string[];
         } | {
             /** @enum {string} */
             event: "module_added";
@@ -4537,6 +4575,11 @@ export interface components {
             /** @description How it ended. */
             status: components["schemas"]["RunStatus"];
             summary?: components["schemas"]["Summary"] | null;
+            /**
+             * @description A watch mode run (after a Smart Reload): it ran on the module's kept
+             *     watch database ([`super::watch_database`]), not on a fresh copy.
+             */
+            watch?: boolean;
         };
         /**
          * @description How a run ended (or that it is still going).
@@ -5133,6 +5176,21 @@ export interface components {
          * @enum {string}
          */
         TestStep: "build_base" | "copy_base" | "run_tests" | "cleanup";
+        /** @description Watch mode of a project. */
+        TestWatchInfo: {
+            /**
+             * @description The test databases it keeps, one per tested module (at most
+             *     [`testrun::MAX_WATCH_DATABASES`]).
+             */
+            databases: components["schemas"]["WatchDatabase"][];
+            /** @description Whether it is on. */
+            enabled: boolean;
+        };
+        /** @description Turns watch mode on or off. */
+        TestWatchSettings: {
+            /** @description Run a module's tests after each Smart Reload of it. */
+            enabled: boolean;
+        };
         /** @description Why a package is trusted. */
         Trust: {
             /** @description Where. */
@@ -5233,6 +5291,23 @@ export interface components {
             message: string;
             /** @description Path involved. */
             path: string;
+        };
+        /** @description One kept watch database. */
+        WatchDatabase: {
+            /** @description The database ([`watch_database`]). */
+            database: string;
+            /** @description The module it tests. */
+            module: string;
+            /**
+             * @description The module is installed there: the next run updates it (`-u`).
+             *     `false` while a run goes or after one that did not finish.
+             */
+            ready: boolean;
+            /**
+             * Format: int64
+             * @description Last run on it, milliseconds since the Unix epoch.
+             */
+            used_at: number;
         };
     };
     responses: never;
@@ -9193,6 +9268,92 @@ export interface operations {
             };
             /** @description No such project, run or results */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_test_watch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestWatchInfo"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_test_watch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestWatchSettings"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestWatchInfo"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A setup or a test run of the project goes */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

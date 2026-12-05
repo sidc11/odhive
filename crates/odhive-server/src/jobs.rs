@@ -303,6 +303,12 @@ pub enum JobResult {
         /// The run, as recorded in the project's `test-runs/`.
         run: RunRecord,
     },
+    /// The ended watch mode runs after a Smart Reload, one per changed
+    /// module (each status says how its tests went).
+    TestWatch {
+        /// The runs, as recorded in the project's `test-runs/`.
+        runs: Vec<RunRecord>,
+    },
 }
 
 /// A background job.

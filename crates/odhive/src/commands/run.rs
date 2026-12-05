@@ -682,6 +682,7 @@ impl Output {
                 action,
                 files,
                 file_count,
+                ..
             }) => {
                 let changed = match (files.first(), file_count) {
                     (Some(f), 1) => f.display().to_string(),
