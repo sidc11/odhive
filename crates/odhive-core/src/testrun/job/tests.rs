@@ -754,3 +754,248 @@ fn only_a_running_run_is_marked_interrupted() {
     assert_eq!(done.status, RunStatus::Passed);
     assert_eq!(done.message, None);
 }
+
+/// The arguments a container run of [`record`] gives `odoo-bin`: the
+/// container's `odoo.conf`, nothing of this machine's paths.
+fn container_args(database: &str) -> Vec<String> {
+    [
+        "-c",
+        "/odhive/odoo.conf",
+        "-d",
+        database,
+        "-i",
+        "sale",
+        "--test-enable",
+        "--test-tags=/sale",
+        "--stop-after-init",
+        "--with-demo",
+        "--workers=0",
+        "--max-cron-threads=0",
+        "--http-port=18169",
+        "--http-interface=127.0.0.1",
+        "--screenshots=/tmp/odhive-screenshots",
+        "--log-level=info",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
+}
+
+/// Engine calls before a tool container is made: ping, version, the image,
+/// whether the engine is rootless.
+fn container_prepare() -> Vec<(String, String)> {
+    use crate::container::fake::step;
+    use crate::container::odoo::tool::tests::{image_json, info_step};
+    use crate::container::odoo::{Arch, IMAGES, image_tag};
+    use crate::db::odoo_run::tests::VERSION;
+    let tag = image_tag(&IMAGES[0], Arch::Amd64);
+    vec![
+        step("GET /v1.41/_ping", "200 OK", "OK"),
+        step("GET /v1.41/version", "200 OK", VERSION),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step("GET /v1.41/version", "200 OK", VERSION),
+        info_step(),
+    ]
+}
+
+/// The followed log of a tool container that prints `text` on stderr, in
+/// frames of at most 100 bytes (lines split across frames, as an engine
+/// may send them; the fake engine's answers must stay UTF-8, so a frame's
+/// length byte stays below 128).
+fn followed_log(text: &str) -> (String, String) {
+    assert!(text.is_ascii());
+    let mut body = String::new();
+    for chunk in text.as_bytes().chunks(100) {
+        body.push_str("\u{2}\0\0\0\0\0\0");
+        body.push(char::from(u8::try_from(chunk.len()).unwrap()));
+        body.push_str(std::str::from_utf8(chunk).unwrap());
+    }
+    let mut answer = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+    );
+    answer.push_str(&format!("{:x}\r\n{body}\r\n0\r\n\r\n", body.len()));
+    crate::container::fake::held_raw(
+        "GET /v1.41/containers/c0ffee/logs?follow=1&stdout=1&stderr=1 ",
+        1,
+        answer,
+    )
+}
+
+#[tokio::test]
+async fn a_container_projects_run_goes_through_its_tool_container() {
+    use crate::container::fake::engine_with;
+    use crate::container::odoo::tool::tests::live_run;
+    use crate::db::odoo_run::tests::{odoo as container_odoo, prepared};
+
+    const LOG: &str = include_str!("../fixtures/odoo-19-tests.log");
+    let r = record(&new_run_id().unwrap());
+    let args = container_args(&r.database);
+    let probe = container_odoo(None, None);
+    let spec = probe.container_spec(
+        probe.container.as_ref().unwrap(),
+        &prepared(),
+        &args,
+        &[],
+        None,
+    );
+    let mut script = container_prepare();
+    let mut run = live_run(&spec, 1, &[]);
+    run[9] = followed_log(LOG);
+    script.extend(run);
+    let (engine_dir, _engine, server) = engine_with(script);
+    let odoo = container_odoo(Some(&engine_dir.path().join("engine.sock")), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    store.create(&r).unwrap();
+    let mut events = Vec::new();
+    let done = run_odoo_tests(
+        &odoo,
+        &store,
+        r,
+        Install::Install,
+        18_169,
+        LONG,
+        std::future::pending(),
+        |e| events.push(e),
+    )
+    .await
+    .unwrap();
+
+    // Odoo's log read from the container like a native run's.
+    assert_eq!(done.status, RunStatus::Failed, "{done:?}");
+    assert_eq!(done.exit_code, Some(1));
+    assert_eq!(
+        done.summary,
+        Some(Summary {
+            failed: 3,
+            errors: 2,
+            total: 5
+        })
+    );
+    let results = store.results(&done.id).unwrap();
+    assert_eq!(done.counts, Some(results.counts));
+    assert_eq!(results.counts.total, 5);
+    let log = fs::read_to_string(store.run_dir(&done.id).join(LOG_FILE)).unwrap();
+    assert!(log.contains("3 failed, 2 error(s) of 5 tests"));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, TestEvent::Summary { .. }))
+    );
+
+    // One argument list into the hardened tool container, removed at the end.
+    let seen = server.await.unwrap();
+    assert!(
+        seen.iter()
+            .all(|s| !s.body.contains("expected") && !s.line.is_empty())
+    );
+    assert!(
+        seen.last()
+            .unwrap()
+            .line
+            .starts_with("DELETE /v1.41/containers/c0ffee")
+    );
+    let create = seen
+        .iter()
+        .find(|s| s.line.starts_with("POST /v1.41/containers/create"))
+        .expect("created");
+    let body: serde_json::Value = serde_json::from_str(&create.body).unwrap();
+    crate::container::odoo::check_safe(&body).unwrap();
+    let cmd: Vec<String> = serde_json::from_value(body["Cmd"].clone()).unwrap();
+    assert_eq!(
+        cmd[..2],
+        ["/odhive/venv/bin/python", "/odhive/source/odoo-bin"]
+    );
+    assert_eq!(cmd[2..], args[..]);
+    let host = dir.path().to_str().unwrap();
+    assert!(
+        cmd.iter().all(|a| !a.contains(host)),
+        "a host path: {cmd:?}"
+    );
+    // No port published: the test server stays inside the container.
+    assert!(body["HostConfig"].get("PortBindings").is_none());
+}
+
+#[tokio::test]
+async fn a_cancelled_container_run_removes_its_tool_container() {
+    use crate::container::fake::{engine_with, held, step};
+    use crate::container::odoo::tool::tests::{inspected_spec, live_run};
+    use crate::db::odoo_run::tests::{odoo as container_odoo, prepared};
+
+    const INSPECT: &str = "GET /v1.41/containers/odhive-odoo-shop_tool/json";
+    let r = record(&new_run_id().unwrap());
+    let args = container_args(&r.database);
+    let probe = container_odoo(None, None);
+    let spec = probe.container_spec(
+        probe.container.as_ref().unwrap(),
+        &prepared(),
+        &args,
+        &[],
+        None,
+    );
+    let ins = |state: &str| inspected_spec(&spec, state);
+    let mut script = container_prepare();
+    // Up to the started container; its log and its end never come.
+    let mut run = live_run(&spec, 0, &[]);
+    run.truncate(9);
+    script.extend(run);
+    script.extend([
+        held(
+            "GET /v1.41/containers/c0ffee/logs?follow=1",
+            99,
+            "200 OK",
+            "",
+        ),
+        held("POST /v1.41/containers/c0ffee/wait", 99, "200 OK", "{}"),
+        // The cancel: the run's guard stops and removes the container.
+        step(INSPECT, "200 OK", &ins("running")),
+        step(INSPECT, "200 OK", &ins("running")),
+        step("POST /v1.41/containers/c0ffee/stop", "204 No Content", ""),
+        step(INSPECT, "200 OK", &ins("exited")),
+        step("DELETE /v1.41/containers/c0ffee", "204 No Content", ""),
+    ]);
+    let (engine_dir, _engine, server) = engine_with(script);
+    let odoo = container_odoo(Some(&engine_dir.path().join("engine.sock")), None);
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    store.create(&r).unwrap();
+    let done = run_odoo_tests(
+        &odoo,
+        &store,
+        r,
+        Install::Install,
+        18_169,
+        LONG,
+        tokio::time::sleep(Duration::from_millis(1500)),
+        |_| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.status, RunStatus::Cancelled);
+    assert_eq!(store.get(&done.id).unwrap(), done);
+
+    let seen = tokio::time::timeout(Duration::from_secs(20), server)
+        .await
+        .expect("the container is removed")
+        .unwrap();
+    let lines: Vec<&str> = seen.iter().map(|s| s.line.as_str()).collect();
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.starts_with("POST /v1.41/containers/c0ffee/stop")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .last()
+            .unwrap()
+            .starts_with("DELETE /v1.41/containers/c0ffee"),
+        "{lines:#?}"
+    );
+}

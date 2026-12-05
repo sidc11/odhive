@@ -595,3 +595,43 @@ async fn watch_mode_tests_a_reloaded_module_on_its_own_database() {
     assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
     assert_eq!(dbs[1], "shop_main");
 }
+
+/// An Odoo-in-a-container project's test run while container features are
+/// off: refused before any job, with no host venv asked for, no database
+/// made and the engine socket never touched.
+#[tokio::test]
+async fn a_container_projects_run_needs_containers_on_and_touches_no_engine_while_off() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    set_up(&env, &api, &pg, 18_441, &[]).await;
+    let socket = env.home.join("engine.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).expect("bind");
+    let file = env.paths.config_file();
+    let mut cfg = odhive_core::config::GlobalConfig::load_or_default(&env.paths).expect("load");
+    cfg.containers.enabled = false;
+    cfg.containers.socket = Some(socket.clone());
+    cfg.save(&file).expect("save");
+    let dir = env.project_dir("shop");
+    let mut config = ProjectConfig::load(&dir).expect("load");
+    config.odoo.container = true;
+    config.python = None;
+    config.save(&dir).expect("save");
+    // No host venv either: a container project never needs one.
+    let _ = std::fs::remove_dir_all(dir.join(".venv"));
+
+    let (status, body) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "containers_off", "{body}");
+
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
+    assert!(databases(&pg).iter().all(|d| !d.starts_with("odhive_t")));
+    let touched = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(touched.is_err(), "the engine socket was used");
+}

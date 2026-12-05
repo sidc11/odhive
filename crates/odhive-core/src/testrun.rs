@@ -11,7 +11,7 @@
 //!   expect it), `--workers=0`, `--max-cron-threads=0`, a free
 //!   `--http-port` on `127.0.0.1` only (tests log in as admin / admin) for
 //!   `HttpCase`, and `--screenshots` inside the run's
-//!   folder. Log level stays `info`: Odoo logs each test, each `FAIL:` /
+//!   folder (the tool container's `/tmp` for a container project). Log level stays `info`: Odoo logs each test, each `FAIL:` /
 //!   `ERROR:` block and the summary there.
 //! - **Result source:** Odoo's log. Odoo 19 and 20 write no machine-readable
 //!   test report (`--test-file` only runs a file); a result-reporter addon
@@ -35,6 +35,13 @@
 //!   missing; Odoo then skips browser tests itself, and they are reported
 //!   as skipped with that reason. Container projects have no Chrome in the
 //!   image, so their browser tests are always skipped.
+//! - **Odoo in a container** (M18): the same run, with `odoo-bin` in the
+//!   project's tool container ([`crate::db::OdooCommand::in_container`]): `-c` is the
+//!   container's `odoo.conf`, the test databases live on the project's
+//!   PostgreSQL as for any project, the filestore in the mounted data
+//!   folder. The tool container is removed when the run ends, times out or
+//!   is cancelled, and its own limit is raised to the run's timeout
+//!   ([`crate::db::OdooCommand::outlasting`]).
 //! - **Watch mode** (opt-in): after a Smart Reload, a module's tests run
 //!   on a test database of its own that is kept and updated (`-u`) on each
 //!   run ([`watch_database`], [`run_watch_job`]).

@@ -13,7 +13,7 @@ use crate::container::odoo::{
 };
 use crate::version::OdooVersion;
 
-const VERSION: &str = r#"{"Version":"5.4.0","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
+pub(crate) const VERSION: &str = r#"{"Version":"5.4.0","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
 
 fn tool(socket: Option<&Path>) -> ToolEnv {
     let root = Path::new("/home/dev/odhive");
@@ -36,7 +36,9 @@ fn tool(socket: Option<&Path>) -> ToolEnv {
     tool
 }
 
-fn odoo(socket: Option<&Path>, network: Option<&str>) -> OdooCommand {
+/// A container project `shop`'s command (engine at `socket`, containers
+/// on when given), with a 60 s tool limit.
+pub(crate) fn odoo(socket: Option<&Path>, network: Option<&str>) -> OdooCommand {
     let mut env = EnvVars::default();
     env.0.insert("ODOO_STAGE".into(), "dev".into());
     OdooCommand::in_container(
@@ -51,7 +53,7 @@ fn odoo(socket: Option<&Path>, network: Option<&str>) -> OdooCommand {
     .unwrap()
 }
 
-fn prepared() -> Prepared {
+pub(crate) fn prepared() -> Prepared {
     Prepared {
         image: image_tag(&IMAGES[0], Arch::Amd64),
         python: "3.12".into(),
@@ -298,4 +300,38 @@ fn the_tool_mounts_match_the_instances() {
             .to_container(Path::new("/home/dev/odhive/shop/odoo.container.conf")),
         Some(PathBuf::from(CONF_TARGET))
     );
+}
+
+#[test]
+fn a_caller_with_a_longer_limit_gets_a_tool_container_that_outlasts_it() {
+    let o = odoo(None, None);
+    let limit = |o: &OdooCommand| o.container.as_ref().unwrap().timeout;
+    assert_eq!(limit(&o), Duration::from_secs(60));
+    // A day-long test run: the container's limit is raised past it.
+    let day = Duration::from_secs(86_400);
+    let longer = o.outlasting(day);
+    assert!(matches!(longer, Cow::Owned(_)));
+    assert_eq!(limit(&longer), day + OUTLAST_GRACE);
+    assert_eq!(
+        OdooCommand {
+            container: None,
+            ..longer.clone().into_owned()
+        },
+        OdooCommand {
+            container: None,
+            ..o.clone()
+        },
+        "nothing else changes"
+    );
+    // Already long enough (limit plus grace within it): kept as it is,
+    // never shortened.
+    let short = o.outlasting(Duration::from_secs(60) - OUTLAST_GRACE);
+    assert!(matches!(short, Cow::Borrowed(_)));
+    assert_eq!(limit(&short), Duration::from_secs(60));
+    // A native command has no limit of its own.
+    let native = OdooCommand {
+        container: None,
+        ..o.clone()
+    };
+    assert!(matches!(native.outlasting(day), Cow::Borrowed(_)));
 }

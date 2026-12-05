@@ -406,6 +406,12 @@ pub async fn run_test_job(
     cancel: impl Future<Output = ()>,
     mut on_event: impl FnMut(TestEvent),
 ) -> Result<RunRecord, StoreError> {
+    // A container's own limit must not end a step before the run's does.
+    let odoo = job.odoo.outlasting(job.timeout);
+    let job = TestJob {
+        odoo: odoo.as_ref(),
+        ..job
+    };
     let id = new_run_id()?;
     let database = run_database(job.project, &id);
     let base = base_database(job.project, job.odoo_version, &job.target.dependencies);

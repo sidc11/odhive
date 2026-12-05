@@ -25,7 +25,7 @@ mod list;
 mod mail_servers;
 mod make_safe;
 mod module_states;
-mod odoo_run;
+pub(crate) mod odoo_run;
 mod pgclient;
 pub(crate) mod pgpass;
 mod restore;
