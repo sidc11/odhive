@@ -715,5 +715,8 @@ pub use reach::PgPlan;
 
 pub mod stats;
 
+pub mod overview;
+pub use overview::{OdooVenv, ProjectOdoo, RemovedOdoo};
+
 #[cfg(test)]
 mod tests;

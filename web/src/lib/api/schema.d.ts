@@ -320,6 +320,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/odoo-containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every project's Odoo containers (instances and the tool container) and
+         *     venv volume, with the projects set to run Odoo in a container that have
+         *     nothing on the engine yet. While containers are off the engine is not
+         *     contacted; when it cannot be reached, `problem` says why.
+         */
+        get: operations["list_odoo_containers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/odoo-containers/{project}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Removes project `project`'s Odoo containers and its venv volume; the
+         *     image stays (projects of the same Odoo version share it). Refused while
+         *     an instance of the project runs, it is being set up, or one of its
+         *     databases is being worked on. The project keeps its setting: the next
+         *     setup makes the venv again. Nothing to remove is not an error.
+         */
+        delete: operations["remove_odoo_containers"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -3576,6 +3621,52 @@ export interface components {
             /** @description The active servers (at most [`crate::db::MAX_LISTED_SERVERS`]). */
             servers: components["schemas"]["MailServer"][];
         };
+        /** @description One Odoo container of a project. */
+        OdooContainerView: {
+            /**
+             * Format: int32
+             * @description Odoo's HTTP port on `127.0.0.1`, when published.
+             * @example 8069
+             */
+            http_port?: number | null;
+            /**
+             * @description Instance id; `null` for the project's tool container (setup,
+             *     installs, database tools).
+             * @example main
+             */
+            instance?: string | null;
+            /** @description Every published port is on `127.0.0.1` only. */
+            loopback_only: boolean;
+            /**
+             * @description Engine container name.
+             * @example odhive-odoo-shop-main
+             */
+            name: string;
+            /** @description Whether it runs. */
+            running: boolean;
+            /**
+             * @description Engine state: `created`, `running`, `exited`, …
+             * @example running
+             */
+            state: string;
+        };
+        /**
+         * @description Odoo in a container: whether the feature is on, and every project's
+         *     containers and venv volume.
+         */
+        OdooContainers: {
+            /**
+             * @description Containers are on (`[containers] enabled`). While off, nothing else
+             *     is filled and the engine is never contacted.
+             */
+            enabled: boolean;
+            problem?: components["schemas"]["ErrorBody"] | null;
+            /**
+             * @description Projects with something on the engine or set to a container, by
+             *     name.
+             */
+            projects: components["schemas"]["OdooProjectView"][];
+        };
         /** @description One option, merged across all flags that share a config key. */
         OdooOption: components["schemas"]["OptionKind"] & {
             /** @description Default value, if Odoo declares one. */
@@ -3596,6 +3687,44 @@ export interface components {
             metavar?: string | null;
             /** @description Value must be masked everywhere. */
             secret: boolean;
+        };
+        /** @description One project's Odoo in a container. */
+        OdooProjectView: {
+            /** @description Instance containers, then the tool container. */
+            containers: components["schemas"]["OdooContainerView"][];
+            /**
+             * @description The project is set to run its Odoo in a container (`[odoo]
+             *     container`).
+             */
+            in_container: boolean;
+            /**
+             * Format: int32
+             * @description Odoo major version.
+             * @example 19
+             */
+            odoo_major?: number | null;
+            /**
+             * @description Project name.
+             * @example shop
+             */
+            project: string;
+            /**
+             * @description Python `major.minor` of the venv volume.
+             * @example 3.12
+             */
+            python?: string | null;
+            /** @description The project is registered in OdHive. */
+            registered: boolean;
+            /**
+             * @description The venv volume, when setup made it.
+             * @example odhive-odoo-shop-venv
+             */
+            venv?: string | null;
+            /**
+             * Format: int64
+             * @description Bytes the venv volume uses, when the engine reported it.
+             */
+            venv_size?: number | null;
         };
         /** @description A source location to open. */
         OpenFile: {
@@ -3993,6 +4122,15 @@ export interface components {
             data_kept: boolean;
             /** @description Name. */
             name: string;
+        };
+        /** @description What was removed for a project. */
+        RemovedOdooContainers: {
+            /** @description Containers removed, by name. */
+            containers: string[];
+            /** @description Project name. */
+            project: string;
+            /** @description Whether the venv volume was removed. */
+            venv_removed: boolean;
         };
         /** @description A validated requirement, normalised to `name[extras]specifiers ; marker`. */
         Requirement: string;
@@ -5197,6 +5335,85 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_odoo_containers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdooContainers"];
+                };
+            };
+            /** @description Config unreadable */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_odoo_containers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedOdooContainers"];
+                };
+            };
+            /** @description Containers are off, or the project is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Bad project name, or its tool container is at work */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

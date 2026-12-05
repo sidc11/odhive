@@ -607,6 +607,17 @@ fn volume_labels(body: &[u8]) -> Result<BTreeMap<String, String>, ContainerError
 /// # Errors
 /// [`ContainerError::BadResponse`] for anything but a disk usage object.
 pub fn parse_volume_sizes(body: &[u8]) -> Result<BTreeMap<String, u64>, ContainerError> {
+    parse_volume_sizes_where(body, is_our_postgres)
+}
+
+/// [`parse_volume_sizes`] for the volumes whose labels `keep` accepts.
+///
+/// # Errors
+/// See [`parse_volume_sizes`].
+pub fn parse_volume_sizes_where(
+    body: &[u8],
+    keep: impl Fn(&BTreeMap<String, String>) -> bool,
+) -> Result<BTreeMap<String, u64>, ContainerError> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Df {
@@ -635,7 +646,7 @@ pub fn parse_volume_sizes(body: &[u8]) -> Result<BTreeMap<String, u64>, Containe
         .volumes
         .unwrap_or_default()
         .into_iter()
-        .filter(|v| is_our_postgres(&v.labels.clone().unwrap_or_default()))
+        .filter(|v| keep(&v.labels.clone().unwrap_or_default()))
         .filter_map(|v| {
             let size = u64::try_from(v.usage_data?.size).ok()?;
             Some((v.name, size))

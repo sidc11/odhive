@@ -96,6 +96,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Mail(_)
         | Command::Modules(_)
         | Command::Pg(_)
+        | Command::OdooContainer(_)
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("dispatched by the commands module")

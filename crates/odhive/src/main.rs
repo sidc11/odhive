@@ -320,6 +320,33 @@ mod tests {
     }
 
     #[test]
+    fn odoo_container_commands_parse() {
+        use crate::cli::OdooContainerCommand;
+        let parse = |args: &[&str]| {
+            let mut all = vec!["odhive", "odoo-container"];
+            all.extend_from_slice(args);
+            match Cli::try_parse_from(all) {
+                Ok(Cli {
+                    command: Some(Command::OdooContainer(cmd)),
+                    ..
+                }) => Ok(cmd),
+                other => Err(format!("{other:?}")),
+            }
+        };
+        assert!(matches!(parse(&["list"]), Ok(OdooContainerCommand::List)));
+        let Ok(OdooContainerCommand::Remove(r)) = parse(&["remove", "shop"]) else {
+            panic!("remove");
+        };
+        assert_eq!(r.project, "shop");
+        assert!(!r.yes);
+        let Ok(OdooContainerCommand::Remove(r)) = parse(&["remove", "shop", "-y"]) else {
+            panic!("remove");
+        };
+        assert!(r.yes);
+        assert!(parse(&["remove"]).is_err());
+    }
+
+    #[test]
     fn pg_commands_parse() {
         use crate::cli::PgCommand;
         let parse = |args: &[&str]| {

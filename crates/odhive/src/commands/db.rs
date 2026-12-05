@@ -662,7 +662,7 @@ pub(super) async fn confirm(question: &str) -> anyhow::Result<()> {
     }
 }
 
-fn is_yes(answer: &str) -> bool {
+pub(super) fn is_yes(answer: &str) -> bool {
     matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
