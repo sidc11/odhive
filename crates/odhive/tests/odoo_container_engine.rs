@@ -177,6 +177,7 @@ impl Env {
             child: Some(child),
             lines,
             seen: Vec::new(),
+            from: 0,
         }
     }
 }
@@ -200,11 +201,24 @@ struct Running {
     child: Option<Child>,
     lines: mpsc::Receiver<String>,
     seen: Vec<String>,
+    from: usize,
 }
 
 impl Running {
-    /// Waits for a line with `needle` after the last one waited for.
+    /// Only lines from now on count for [`Running::wait_for`].
+    fn mark(&mut self) {
+        while let Ok(line) = self.lines.try_recv() {
+            self.seen.push(line);
+        }
+        self.from = self.seen.len();
+    }
+
+    /// Waits for a line with `needle` since the last [`Running::mark`]
+    /// (OdHive's own lines and the container's log may come in any order).
     fn wait_for(&mut self, needle: &str) -> String {
+        if let Some(l) = self.seen[self.from..].iter().find(|l| l.contains(needle)) {
+            return l.clone();
+        }
         let deadline = Instant::now() + WAIT;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
@@ -220,6 +234,31 @@ impl Running {
                     self.seen.join("\n")
                 ),
             }
+        }
+    }
+
+    /// `GET /web/health` on the instance's port until it answers; on a
+    /// timeout, panics with the output and what the engine says about the
+    /// instance container's network.
+    fn answer(&mut self, settings: &ContainerSettings) -> String {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Some(a) = http_get(HTTP_PORT, "/web/health").filter(|a| a.contains("200")) {
+                return a;
+            }
+            if Instant::now() >= deadline {
+                while let Ok(line) = self.lines.try_recv() {
+                    self.seen.push(line);
+                }
+                let inspected = inspect_instance(settings, "main");
+                panic!(
+                    "no answer on 127.0.0.1:{HTTP_PORT}\nNetworkSettings: {:#}\nHostConfig.PortBindings: {:#}\noutput:\n{}",
+                    inspected["NetworkSettings"],
+                    inspected["HostConfig"]["PortBindings"],
+                    self.seen.join("\n")
+                );
+            }
+            thread::sleep(Duration::from_millis(200));
         }
     }
 
@@ -360,15 +399,10 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
     let mut run = env.start(&["start", PROJECT]);
     run.wait_for(&format!("{PROJECT}#main: smart reload watching"));
     run.wait_for("Using configuration file at /odhive/odoo.conf");
-    run.wait_for("HTTP service (werkzeug) running on");
-    let deadline = Instant::now() + WAIT;
-    let answer = loop {
-        if let Some(a) = http_get(HTTP_PORT, "/web/health").filter(|a| a.contains("200")) {
-            break a;
-        }
-        assert!(Instant::now() < deadline, "no answer on {HTTP_PORT}");
-        thread::sleep(Duration::from_millis(200));
-    };
+    run.wait_for("listening on 0.0.0.0:8069");
+    // OdHive's own readiness: an answer from behind the publish.
+    run.wait_for(&format!("{PROJECT}#main: running at"));
+    let answer = run.answer(&settings);
     assert!(answer.contains("server_version"), "{answer}");
 
     // What the engine reports passes the hardening rules (as at start).
@@ -386,18 +420,16 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
     );
 
     // Smart Reload: a view change runs a new container with `-u m1`.
+    run.mark();
     fs::write(module.join("views/x.xml"), "<odoo/>").expect("write");
     let line = run.wait_for("changed; restarting");
     assert!(
         line.contains("views/x.xml changed; restarting with -u m1"),
         "{line}"
     );
-    run.wait_for("HTTP service (werkzeug) running on");
-    let deadline = Instant::now() + WAIT;
-    while http_get(HTTP_PORT, "/web/health").is_none_or(|a| !a.contains("200")) {
-        assert!(Instant::now() < deadline, "no answer after the reload");
-        thread::sleep(Duration::from_millis(200));
-    }
+    run.wait_for("listening on 0.0.0.0:8069");
+    run.wait_for(&format!("{PROJECT}#main: running at"));
+    run.answer(&settings);
     let restarted = inspect_instance(&settings, "main");
     let cmd: Vec<&str> = restarted["Config"]["Cmd"]
         .as_array()
