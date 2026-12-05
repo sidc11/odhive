@@ -45,7 +45,7 @@ fn in_container(engine: crate::container::Engine) -> LaunchSpec {
 }
 
 /// Everything up to a running container.
-fn start_steps() -> Vec<(String, String)> {
+pub(crate) fn start_steps() -> Vec<(String, String)> {
     let mut script = vec![step(INSPECT, "404 Not Found", "{}")];
     script.extend(create_steps());
     script.extend([
@@ -81,7 +81,7 @@ fn follow_step(after: usize, lines: &[(u8, &str)]) -> (String, String) {
 }
 
 /// The container removed after its log was followed.
-fn removed_steps() -> Vec<(String, String)> {
+pub(crate) fn removed_steps() -> Vec<(String, String)> {
     vec![
         step(INSPECT, "200 OK", &inspected("exited")),
         step(DELETE, "204 No Content", ""),
@@ -449,7 +449,7 @@ async fn spawned(events: &Events, n: usize) {
     tokio::time::sleep(Duration::from_millis(150)).await;
 }
 
-fn stop_steps(wait_code: i64, line: &str) -> Vec<(String, String)> {
+pub(crate) fn stop_steps(wait_code: i64, line: &str) -> Vec<(String, String)> {
     vec![
         follow_step(3, &[(2, line)]),
         held(
@@ -583,4 +583,151 @@ async fn a_followed_port_clash_is_flagged() {
     };
     assert!(exit.port_in_use);
     server.await.unwrap();
+}
+
+/// A start the engine refuses because the host port is still taken: the
+/// container is created, its start fails, and it is removed again.
+fn port_taken_steps(message: &str) -> Vec<(String, String)> {
+    let mut script = vec![step(INSPECT, "404 Not Found", "{}")];
+    script.extend(create_steps());
+    script.extend([
+        step(INSPECT, "200 OK", &inspected("created")),
+        step(
+            "POST /v1.41/containers/c0ffee/start",
+            "500 Internal Server Error",
+            &format!(r#"{{"message":"{message}"}}"#),
+        ),
+        step(INSPECT, "200 OK", &inspected("created")),
+        step(DELETE, "204 No Content", ""),
+    ]);
+    script
+}
+
+#[tokio::test]
+async fn a_restart_tries_again_while_the_old_publish_holds_the_port() {
+    let mut script = start_steps();
+    script.extend(stop_steps(143, "first"));
+    script.extend(removed_steps());
+    script.extend(port_taken_steps(
+        "driver failed programming external connectivity: Bind for 127.0.0.1:15010 failed: port is already allocated",
+    ));
+    script.extend(port_taken_steps(
+        "rootlessport listen tcp 127.0.0.1:15010: bind: address already in use",
+    ));
+    script.extend(start_steps());
+    script.extend(stop_steps(0, "second"));
+    script.extend(removed_steps());
+    let (_d, engine, server) = engine_with(script);
+    let reg = PortRegistry::new();
+    let ports = reserve(&reg, 15_010);
+    let http = ports.http();
+    let events = Events::default();
+    let sup = supervisor::start(
+        in_container(engine),
+        ports,
+        SuperviseOptions::default(),
+        events.sink(),
+    )
+    .unwrap();
+    spawned(&events, 1).await;
+    let pid = tokio::time::timeout(WAIT, sup.restart_with(vec!["-u".into(), "sale".into()]))
+        .await
+        .unwrap()
+        .expect("started on the third try");
+    assert_eq!(pid, 0);
+    spawned(&events, 2).await;
+    let status = tokio::time::timeout(WAIT, sup.shutdown())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(status, Status::Stopped { .. }), "{status:?}");
+
+    let all = events.all();
+    let spawns: Vec<u16> = all
+        .iter()
+        .filter_map(|e| match e {
+            Event::Spawned { http_port, .. } => Some(*http_port),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(spawns, [http, http], "same port after the restart");
+    assert!(
+        !all.iter().any(|e| matches!(
+            e,
+            Event::Status {
+                status: Status::FailedToStart { .. }
+            }
+        )),
+        "the tries in between are not reported"
+    );
+    let seen = server.await.unwrap();
+    let creates: Vec<Value> = seen
+        .iter()
+        .filter(|s| s.line.starts_with("POST /v1.41/containers/create"))
+        .map(|s| serde_json::from_str(&s.body).unwrap())
+        .collect();
+    assert_eq!(creates.len(), 4, "first start, two refused, then started");
+    for c in &creates[1..] {
+        let cmd: Vec<&str> = c["Cmd"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert_eq!(&cmd[cmd.len() - 2..], ["-u", "sale"], "every try has them");
+    }
+}
+
+#[tokio::test]
+async fn a_restart_gives_up_when_the_port_stays_taken() {
+    let mut script = start_steps();
+    script.extend(stop_steps(143, "first"));
+    script.extend(removed_steps());
+    for _ in 0..RESTART_TRIES {
+        script.extend(port_taken_steps("port is already allocated"));
+    }
+    let (_d, engine, server) = engine_with(script);
+    let reg = PortRegistry::new();
+    let events = Events::default();
+    let sup = supervisor::start(
+        in_container(engine),
+        reserve(&reg, 15_040),
+        SuperviseOptions::default(),
+        events.sink(),
+    )
+    .unwrap();
+    spawned(&events, 1).await;
+    let err = tokio::time::timeout(WAIT, sup.restart())
+        .await
+        .unwrap()
+        .expect_err("port stays taken");
+    assert!(err.to_string().contains("already allocated"), "{err}");
+    assert!(
+        matches!(sup.status(), Status::FailedToStart { error } if error.contains("already allocated"))
+    );
+    drop(sup);
+    let seen = server.await.unwrap();
+    let starts = seen
+        .iter()
+        .filter(|s| s.line.starts_with("POST /v1.41/containers/c0ffee/start"))
+        .count();
+    assert_eq!(starts, 1 + RESTART_TRIES as usize);
+}
+
+#[test]
+fn only_a_taken_host_port_is_worth_another_try() {
+    let api = |message: &str| ContainerError::Api {
+        status: 500,
+        message: message.into(),
+    };
+    assert!(host_port_taken(&api(
+        "Bind for 127.0.0.1:8069 failed: port is already allocated"
+    )));
+    assert!(host_port_taken(&api(
+        "rootlessport listen tcp 127.0.0.1:8069: bind: Address already in use"
+    )));
+    assert!(!host_port_taken(&api("no such image")));
+    assert!(!host_port_taken(&ContainerError::Invalid(
+        "port is already allocated".into()
+    )));
 }
