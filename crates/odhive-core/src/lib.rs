@@ -16,6 +16,7 @@ pub mod db;
 pub mod editor;
 pub mod envcheck;
 pub mod events;
+pub mod feature;
 pub mod fsutil;
 pub mod git;
 pub mod launch;
