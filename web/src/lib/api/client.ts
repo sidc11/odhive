@@ -603,9 +603,37 @@ export class ApiClient {
     return this.url(`${this.projectPath(project)}/mail/${segment(id)}/attachments/${index}`)
   }
 
+  // Test runs
+
+  /** The project's test runs, newest first. */
+  listTestRuns(project: string): Promise<Ok<'list_test_runs', 200>> {
+    return this.get(`${this.projectPath(project)}/test-runs`)
+  }
+
+  startTestRun(project: string, body: Body<'start_test_run'>): Promise<Ok<'start_test_run', 202>> {
+    return this.post(`${this.projectPath(project)}/test-runs`, body)
+  }
+
+  testRunResults(project: string, run: string): Promise<Ok<'get_test_run_results', 200>> {
+    return this.get(`${this.projectPath(project)}/test-runs/${segment(run)}/results`)
+  }
+
+  /** Where the browser opens a run's `odoo-bin` output (plain text; a plain link). */
+  testRunLogUrl(project: string, run: string): string {
+    return this.url(`${this.projectPath(project)}/test-runs/${segment(run)}/log`)
+  }
+
+  testWatch(project: string): Promise<Ok<'get_test_watch', 200>> {
+    return this.get(`${this.projectPath(project)}/test-watch`)
+  }
+
+  putTestWatch(project: string, body: Body<'put_test_watch'>): Promise<Ok<'put_test_watch', 200>> {
+    return this.call('PUT', `${this.projectPath(project)}/test-watch`, { body })
+  }
+
   // Jobs
 
-  listJobs(): Promise<Ok<'list_jobs', 200>> {
+  listJobs():Promise<Ok<'list_jobs', 200>> {
     return this.get('/jobs')
   }
 

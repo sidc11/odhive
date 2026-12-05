@@ -101,6 +101,7 @@ describe('buildCommands', () => {
       'databases:shop',
       'mail:shop',
       'modules:shop',
+      'tests:shop',
       'stop:shop/main',
       'restart:shop/main',
       'update:shop/main',
@@ -114,6 +115,7 @@ describe('buildCommands', () => {
       'databases:crm',
       'mail:crm',
       'modules:crm',
+      'tests:crm',
       'logs:crm/main',
       'settings:crm/main',
       ...HELP,
@@ -128,6 +130,24 @@ describe('buildCommands', () => {
     expect(config?.title).toBe('Odoo settings of shop')
     config?.run()
     expect(d.navigate).toHaveBeenCalledWith('/projects/shop/config')
+  })
+
+  it('opens the Tests page of a project, and re-runs failed tests only when it can', () => {
+    const d = deps()
+    const tests = buildCommands(READY, d).find((command) => command.id === 'tests:shop')
+    expect(tests?.title).toBe('Tests of shop')
+    tests?.run()
+    expect(d.navigate).toHaveBeenCalledWith('/projects/shop/tests')
+    expect(search(buildCommands(READY, d), 'unittest')[0]?.command.id).toBe('tests:shop')
+    expect(buildCommands(READY, d).some((command) => command.id.startsWith('retest:'))).toBe(false)
+
+    const retest = vi.fn()
+    const commands = buildCommands(READY, { ...d, retest })
+    const entry = commands.find((command) => command.id === 'retest:shop')
+    expect(entry?.title).toBe('Re-run failed tests of shop')
+    entry?.run()
+    expect(retest).toHaveBeenCalledWith('shop')
+    expect(search(commands, 'rerun failed')[0]?.command.id).toMatch(/^retest:/)
   })
 
   it('opens the module browser of a project', () => {

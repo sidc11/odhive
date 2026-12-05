@@ -130,3 +130,18 @@ export type MailEvent = Schemas['MailEvent']
 
 /** One-time code that signs a browser in at `path` (`/login?t=…`). */
 export type LoginCode = Schemas['LoginCode']
+
+/** Test runs of a project (`/test-runs`) and watch mode (`/test-watch`). */
+export type RunRecord = Schemas['RunRecord']
+export type RunStatus = Schemas['RunStatus']
+export type TestScope = Schemas['Scope']
+export type StartTestRun = Schemas['StartTestRun']
+export type TestResults = Schemas['TestResults']
+export type TestResult = Schemas['TestResult']
+export type TestStatus = Schemas['TestStatus']
+export type TestCounts = Schemas['Counts']
+export type TestFailure = Schemas['Failure']
+export type TestEvent = Schemas['TestEvent']
+export type TestStep = Schemas['TestStep']
+export type TestWatchInfo = Schemas['TestWatchInfo']
+export type SourceLocation = Schemas['Location']

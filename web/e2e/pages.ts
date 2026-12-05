@@ -54,6 +54,14 @@ export const appPages: AppPage[] = [
       await expect(page.getByText('Loading modules…')).toHaveCount(0)
     },
   },
+  {
+    name: 'tests',
+    path: '/projects/shop/tests',
+    heading: 'Tests',
+    ready: async (page) => {
+      await expect(page.getByText('Loading test runs…')).toHaveCount(0)
+    },
+  },
   { name: 'logs', path: '/logs', heading: 'Logs' },
   { name: 'split logs', path: '/logs/shop/main/shop/main', heading: 'Logs' },
   { name: 'help', path: '/help', heading: 'Help' },
