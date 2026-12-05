@@ -51,8 +51,13 @@ pub struct Reply {
 impl Reply {
     /// Reads a response of at most [`MAX_BODY`] bytes.
     async fn read(resp: Response<Incoming>) -> anyhow::Result<Self> {
+        Self::read_up_to(resp, MAX_BODY).await
+    }
+
+    /// Reads a response of at most `max` bytes.
+    async fn read_up_to(resp: Response<Incoming>, max: usize) -> anyhow::Result<Self> {
         let status = resp.status();
-        let body = Limited::new(resp.into_body(), MAX_BODY)
+        let body = Limited::new(resp.into_body(), max)
             .collect()
             .await
             .map_err(|e| anyhow::anyhow!("could not read the answer: {e}"))?
@@ -103,6 +108,25 @@ impl Client {
 
     pub async fn get(&self, path: &str) -> anyhow::Result<Reply> {
         self.request(Method::GET, path).await
+    }
+
+    /// A GET whose answer may be up to `max` bytes (a test run's results),
+    /// waiting at most `timeout`.
+    pub async fn get_large(
+        &self,
+        path: &str,
+        max: usize,
+        timeout: Duration,
+    ) -> anyhow::Result<Reply> {
+        let read = async {
+            let resp = self
+                .open(Method::GET, path, None, None, Full::new(Bytes::new()))
+                .await?;
+            Reply::read_up_to(resp, max).await
+        };
+        tokio::time::timeout(timeout, read)
+            .await
+            .unwrap_or_else(|_| bail!("the OdHive service did not answer in time"))
     }
 
     pub async fn post(&self, path: &str) -> anyhow::Result<Reply> {

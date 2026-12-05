@@ -62,6 +62,13 @@ pub enum Command {
     /// database and its dependencies.
     #[command(subcommand)]
     Modules(ModulesCommand),
+    /// Run a project's Odoo tests on a throwaway database (never one of
+    /// yours). Exit code 0 when all pass, 1 when tests fail, 2 when the run
+    /// could not run or did not finish.
+    Test(TestArgs),
+    /// Show or switch a project's test watch mode: after a Smart Reload,
+    /// the reloaded modules' tests run on test databases of their own.
+    TestWatch(TestWatchArgs),
     /// List, create, start, stop and remove OdHive's PostgreSQL containers
     /// (Docker / Podman; turned on under This machine in the web UI).
     #[command(subcommand)]
@@ -287,6 +294,58 @@ pub struct UpdateArgs {
     /// Do not print instance output (it is still written to the log file).
     #[arg(short, long)]
     pub quiet: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct TestWatchArgs {
+    /// Project name.
+    pub project: String,
+    /// `on` or `off`; without it, shows the current state.
+    #[arg(value_enum)]
+    pub state: Option<OnOff>,
+}
+
+/// A switch on the command line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum OnOff {
+    On,
+    Off,
+}
+
+/// What `odhive test` runs and how it reports.
+#[derive(Debug, Args)]
+#[command(group(clap::ArgGroup::new("scope").required(true).args(["module", "tags", "failed"])))]
+pub struct TestArgs {
+    /// Project name.
+    pub project: String,
+    /// A module of the project to test (repeat for several).
+    #[arg(long, short, value_name = "MODULE")]
+    pub module: Vec<String>,
+    /// An Odoo tag spec, e.g. `/sale_custom:TestOrder.test_total` or
+    /// `/sale_custom,-post_install`; the modules it names are installed.
+    #[arg(long, value_name = "SPEC", allow_hyphen_values = true)]
+    pub tags: Option<String>,
+    /// Re-run only the tests that failed, raised an error or did not finish
+    /// in the newest run with results (or in `--run`).
+    #[arg(long)]
+    pub failed: bool,
+    /// With `--failed`: the run to re-run the failures of.
+    #[arg(long, conflicts_with_all = ["module", "tags"], value_name = "RUN_ID")]
+    pub run: Option<String>,
+    /// Build the template database with the dependencies again (after a
+    /// dependency's code changed).
+    #[arg(long)]
+    pub fresh_base: bool,
+    /// Longest the template build and the tests may each take, in seconds.
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=86_400))]
+    pub timeout: Option<u64>,
+    /// Print the run and its per-test results as JSON on stdout (progress
+    /// stays on stderr).
+    #[arg(long, conflicts_with = "junit")]
+    pub json: bool,
+    /// Also write the results as JUnit XML to this file, for CI.
+    #[arg(long, value_name = "FILE")]
+    pub junit: Option<PathBuf>,
 }
 
 #[derive(Debug, Args)]

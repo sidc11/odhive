@@ -38,6 +38,7 @@ use std::time::Duration;
 use serde::Serialize;
 
 pub use activity::{Activity, LONG_QUERY_MS, MAX_QUERY_LEN, MAX_SESSIONS, Session, activity};
+pub(crate) use backup::civil_from_days;
 pub use backup::{
     Backup, BackupError, BackupEvent, BackupFormat, BackupRequest, BackupStep, MAX_BACKUP_NAME_LEN,
     backup, backup_file_name, check_backup_client, check_backup_odoo, delete_backup, list_backups,
