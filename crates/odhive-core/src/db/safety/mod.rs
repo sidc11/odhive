@@ -15,6 +15,8 @@ use std::fmt;
 use std::str::FromStr;
 
 mod live;
+#[cfg(test)]
+mod schema_tests;
 mod steps;
 mod stored;
 #[cfg(test)]

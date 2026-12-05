@@ -220,15 +220,29 @@ pub(super) async fn read(
             .await?
             .try_get(0)?;
     }
-    if has(client, "payment_provider", "state").await?
-        && has(client, "payment_provider", "code").await?
-    {
+    // Odoo 19 marks a live provider `state = 'enabled'`; Odoo 20 dropped
+    // `state` for `is_live` (and archives with `active`).
+    let providers_sql = if !has(client, "payment_provider", "code").await? {
+        None
+    } else if has(client, "payment_provider", "state").await? {
+        Some(
+            "SELECT DISTINCT code::text FROM public.payment_provider \
+             WHERE state = 'enabled' ORDER BY 1 LIMIT $1",
+        )
+    } else if has(client, "payment_provider", "is_live").await? {
+        Some(if has(client, "payment_provider", "active").await? {
+            "SELECT DISTINCT code::text FROM public.payment_provider \
+             WHERE is_live AND active IS NOT FALSE ORDER BY 1 LIMIT $1"
+        } else {
+            "SELECT DISTINCT code::text FROM public.payment_provider \
+             WHERE is_live ORDER BY 1 LIMIT $1"
+        })
+    } else {
+        None
+    };
+    if let Some(sql) = providers_sql {
         out.payment_providers = client
-            .query(
-                "SELECT DISTINCT code::text FROM public.payment_provider \
-                 WHERE state = 'enabled' ORDER BY 1 LIMIT $1",
-                &[&MAX_LISTED_PROVIDERS],
-            )
+            .query(sql, &[&MAX_LISTED_PROVIDERS])
             .await?
             .into_iter()
             .map(|r| {
