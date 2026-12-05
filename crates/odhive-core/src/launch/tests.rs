@@ -270,3 +270,28 @@ fn states_report_stopped_running_and_stale() {
     assert_eq!(s[0].run, Some(RecordState::Stale { pid: me.pid }));
     assert!(running_records(&run).expect("records").is_empty());
 }
+
+#[test]
+fn auto_fix_installs_in_the_tool_container_for_odoo_in_a_container() {
+    let mut f = fixture();
+    let (community, enterprise) = f.project.config.resolve_sources(&f.cfg).expect("sources");
+    let host = InstallOptions::new(PathBuf::from("/v/bin/python"), VenvTool::Stdlib);
+    let native = installer(&f.cfg, &f.project, community, enterprise, host.clone());
+    assert!(matches!(native, Installer::Host(ref o) if o.python == host.python));
+
+    f.project.config.odoo.container = true;
+    let (community, enterprise) = f.project.config.resolve_sources(&f.cfg).expect("sources");
+    let Installer::Container { env, .. } =
+        installer(&f.cfg, &f.project, community, enterprise, host)
+    else {
+        panic!("expected the container installer");
+    };
+    assert_eq!(env.project, "shop");
+    assert_eq!(env.version.major, 19);
+    assert_eq!(env.settings, f.cfg.containers);
+    assert_eq!(env.mounts.source, f.base.join("odoo-src"));
+    // Only addons folders that hold modules, like the requirements.
+    assert_eq!(env.mounts.addons, vec![f.base.join("custom")]);
+    assert_eq!(env.mounts.data, f.project.dir().join("data"));
+    assert_eq!(env.mounts.conf, None);
+}

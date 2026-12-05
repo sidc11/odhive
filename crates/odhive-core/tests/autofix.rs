@@ -22,7 +22,7 @@ use odhive_core::manager::{
 use odhive_core::ports::{AllocOptions, PortOwner};
 use odhive_core::project::ProjectConfig;
 use odhive_core::python::find_executable;
-use odhive_core::requirements::InstallOptions;
+use odhive_core::requirements::{InstallOptions, Installer};
 use odhive_core::supervisor::{Event, Status};
 use odhive_core::venv::VenvTool;
 
@@ -120,7 +120,10 @@ fn plan(s: &Setup, mode: AutofixMode, trusted: Trusted, args: &[&str]) -> Instan
     plan.logs_dir = None;
     plan.autofix = Some(AutoFix {
         mode,
-        install: InstallOptions::new(s.python.clone(), VenvTool::Uv(s.uv.clone())),
+        install: Installer::Host(InstallOptions::new(
+            s.python.clone(),
+            VenvTool::Uv(s.uv.clone()),
+        )),
         trusted: Arc::new(trusted),
     });
     plan

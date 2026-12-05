@@ -16,6 +16,7 @@ use odhive_core::manager::ManagerError;
 use odhive_core::pgsource::PgSourceError;
 use odhive_core::pidfile::PidFileError;
 use odhive_core::project::ProjectError;
+use odhive_core::requirements::RequirementsError;
 use odhive_core::schema::SchemaError;
 use odhive_core::setup::SetupError;
 use odhive_core::sources::SourceError;
@@ -191,6 +192,8 @@ impl From<SetupError> for ApiError {
             }
             SetupError::BrokenVenv(_) => Self::conflict("broken_venv", msg),
             SetupError::Venv(_) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "venv_failed", msg),
+            // Odoo in a container: the engine's own codes (off, unavailable…).
+            SetupError::Requirements(RequirementsError::Container(e)) => e.into(),
             SetupError::Requirements(_) => Self::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "requirements_failed",
@@ -461,3 +464,28 @@ impl From<ArchiveError> for ApiError {
 
 /// What API handlers return.
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_of_odoo_in_a_container_reports_the_engines_own_codes() {
+        let off: ApiError =
+            SetupError::Requirements(RequirementsError::Container(ContainerError::Disabled)).into();
+        assert_eq!(
+            (off.status, off.code),
+            (StatusCode::CONFLICT, "containers_off")
+        );
+        let failed: ApiError = SetupError::Requirements(RequirementsError::ContainerFailed {
+            tool: "pip install (container)".into(),
+            code: 1,
+            output: "no such package".into(),
+        })
+        .into();
+        assert_eq!(failed.code, "requirements_failed");
+        assert!(failed.message.contains("no such package"));
+        let python: ApiError = SetupError::Project(ProjectError::PythonInContainer).into();
+        assert!(python.status.is_client_error(), "{python:?}");
+    }
+}

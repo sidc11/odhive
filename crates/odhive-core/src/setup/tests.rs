@@ -244,3 +244,95 @@ async fn setup_env_refuses_a_broken_venv_unless_recreating() {
         Err(SetupError::BrokenVenv(_))
     ));
 }
+
+fn container_project(f: &mut Fixture) -> LoadedProject {
+    let mut p = create_project(&mut f.cfg, &f.ws, &new_project("shop")).expect("create");
+    p.config.odoo.container = true;
+    p.config.save(p.dir()).expect("save");
+    p
+}
+
+#[tokio::test]
+async fn a_container_project_with_containers_off_touches_nothing() {
+    let mut f = fixture();
+    let mut p = container_project(&mut f);
+    assert!(!f.cfg.containers.enabled);
+    let mut events = Vec::new();
+    let e = setup_env(&f.cfg, &mut p, &EnvOptions::from_env(), |e| events.push(e))
+        .await
+        .expect_err("containers are off");
+    assert!(
+        matches!(
+            e,
+            SetupError::Requirements(RequirementsError::Container(
+                crate::container::ContainerError::Disabled
+            ))
+        ),
+        "{e}"
+    );
+    assert!(events.is_empty());
+    assert!(!p.dir().join(VENV_DIR).exists(), "no host venv");
+
+    // The image brings the Python: an explicit interpreter is refused.
+    let mut opts = EnvOptions::from_env();
+    opts.python = Some(python3());
+    assert!(matches!(
+        setup_env(&f.cfg, &mut p, &opts, |_| {}).await,
+        Err(SetupError::Project(ProjectError::PythonInContainer))
+    ));
+}
+
+#[tokio::test]
+async fn a_container_project_gets_its_venv_in_the_volume() {
+    use crate::container::fake::{engine_with, step};
+    use crate::container::odoo::tool::tests::{image_json, whole_run};
+    use crate::container::odoo::{Arch, IMAGES, image_tag, tool::venv_argv};
+
+    let mut f = fixture();
+    let mut p = container_project(&mut f);
+    let tag = image_tag(&IMAGES[0], Arch::Amd64);
+    let version = r#"{"Version":"5.4.0","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
+    let mut script = vec![
+        step("GET /v1.41/_ping", "200 OK", "OK"),
+        step("GET /v1.41/version", "200 OK", version),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step("GET /v1.41/version", "200 OK", version),
+    ];
+    script.extend(whole_run(&venv_argv(), 0, &[(2, "venv made")]));
+    let (dir, _engine, server) = engine_with(script);
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(dir.path().join("engine.sock"));
+
+    let mut events = Vec::new();
+    let report = setup_env(&f.cfg, &mut p, &EnvOptions::from_env(), |e| events.push(e))
+        .await
+        .expect("setup");
+    assert_eq!(report.base, None);
+    assert_eq!(report.python, PathBuf::from("/odhive/venv/bin/python"));
+    assert_eq!(report.installed, 0, "Odoo's requirements.txt lists nothing");
+    assert_eq!(
+        events.first(),
+        Some(&SetupEvent::ContainerImage {
+            image: tag,
+            python: "3.12".into()
+        })
+    );
+    assert!(events.contains(&SetupEvent::Venv(VenvEvent::Output {
+        line: "venv made".into()
+    })));
+    assert!(events.contains(&SetupEvent::ContainerVenv {
+        volume: "odhive-odoo-shop-venv".into(),
+        python: "3.12".into()
+    }));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, SetupEvent::Collected { count: 0, .. }))
+    );
+    assert_eq!(server.await.expect("server").len(), 17);
+    assert!(!p.dir().join(VENV_DIR).exists(), "no host venv");
+}

@@ -96,6 +96,20 @@ pub enum RequirementsError {
         /// What is probably missing on the system, when recognised.
         hint: Option<Box<Hint>>,
     },
+    /// The installer inside the project's tool container exited with an
+    /// error.
+    #[error("{tool} failed with exit code {code}:\n{output}")]
+    ContainerFailed {
+        /// Installer label.
+        tool: String,
+        /// Exit code the engine reported.
+        code: i64,
+        /// Last lines of output.
+        output: String,
+    },
+    /// The container engine refused or failed (Odoo in a container).
+    #[error(transparent)]
+    Container(#[from] crate::container::ContainerError),
     /// The install took longer than allowed.
     #[error("requirements install did not finish within {0:?}")]
     Timeout(Duration),
@@ -468,6 +482,54 @@ pub async fn install(
     }
     on_event(InstallEvent::Finished { count });
     Ok(())
+}
+
+/// Where requirements go: the project's `.venv` on this machine, or the
+/// venv volume of a project whose Odoo runs in a container (installed by a
+/// tool container, see [`crate::container::odoo::tool`]).
+#[derive(Debug, Clone)]
+pub enum Installer {
+    /// `uv pip` / `pip` into a venv on this machine.
+    Host(InstallOptions),
+    /// pip inside the project's tool container.
+    Container {
+        /// The project's container environment.
+        env: Box<crate::container::odoo::ToolEnv>,
+        /// Time allowed.
+        timeout: Duration,
+    },
+}
+
+impl Installer {
+    /// A container installer with the default timeout.
+    #[must_use]
+    pub fn container(env: crate::container::odoo::ToolEnv) -> Self {
+        Self::Container {
+            env: Box::new(env),
+            timeout: DEFAULT_TIMEOUT,
+        }
+    }
+
+    /// Installs `plan` where this installer puts requirements.
+    ///
+    /// # Errors
+    /// See [`RequirementsError`].
+    pub async fn install(
+        &self,
+        plan: &InstallPlan,
+        on_event: impl FnMut(InstallEvent),
+    ) -> Result<(), RequirementsError> {
+        match self {
+            Self::Host(opts) => install(plan, opts, on_event).await,
+            Self::Container { env, timeout } => env.install(plan, *timeout, on_event).await,
+        }
+    }
+
+    /// True for [`Installer::Container`].
+    #[must_use]
+    pub fn in_container(&self) -> bool {
+        matches!(self, Self::Container { .. })
+    }
 }
 
 fn write_requirements(path: &Path, plan: &InstallPlan) -> io::Result<()> {

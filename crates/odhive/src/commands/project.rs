@@ -152,6 +152,14 @@ pub(super) fn print_setup_event(event: SetupEvent) {
         SetupEvent::Install(InstallEvent::Finished { count }) => {
             say(format!("installed {count} requirements"));
         }
+        SetupEvent::ContainerImage { image, python } => {
+            say(format!(
+                "Odoo runs in a container: image {image} (Python {python})"
+            ));
+        }
+        SetupEvent::ContainerVenv { volume, python } => {
+            say(format!("venv ready in volume {volume} (Python {python})"));
+        }
     }
 }
 

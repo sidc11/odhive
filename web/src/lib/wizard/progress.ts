@@ -51,6 +51,17 @@ export function setupStages(job: Job, install = true): Stage[] {
         if (step.compat === 'too_new') s.warning = `Newer than Odoo supports (${range}); some packages may not build.`
         break
       }
+      case 'container_image':
+        // Odoo in a container: the image brings the Python.
+        stage('python').state = 'done'
+        stage('python').detail = `Python ${step.python} · container image`
+        activate('venv')
+        break
+      case 'container_venv':
+        activate('venv')
+        stage('venv').state = 'done'
+        stage('venv').detail = `Python ${step.python} · volume ${step.volume}`
+        break
       case 'venv_kept':
         stage('python').state = 'skipped'
         activate('venv')

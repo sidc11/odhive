@@ -26,15 +26,16 @@ use crate::autofix::{
 use crate::logs::parse::Entry;
 use crate::logs::store::Mark;
 use crate::ports::PortOwner;
-use crate::requirements::{self, InstallEvent, InstallOptions};
+use crate::requirements::{self, InstallEvent, Installer};
 
 /// Auto-fix settings of one instance.
 #[derive(Debug, Clone)]
 pub struct AutoFix {
     /// What to do about a missing module.
     pub mode: AutofixMode,
-    /// The instance's venv interpreter and installer.
-    pub install: InstallOptions,
+    /// Where packages are installed: the instance's venv on this machine, or
+    /// the project's venv volume through its tool container.
+    pub install: Installer,
     /// Packages that may be installed without asking.
     pub trusted: Arc<Trusted>,
 }
@@ -339,7 +340,7 @@ pub(super) async fn apply(
         },
     );
     let plan = candidate.plan();
-    let install = requirements::install(&plan, &fix.config.install, |e| {
+    let install = fix.config.install.install(&plan, |e| {
         if let InstallEvent::Output { line } = e {
             marker(&line, Mark::InstallOutput);
         }

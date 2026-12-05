@@ -19,6 +19,7 @@ use thiserror::Error;
 use crate::autofix::Trusted;
 use crate::conf::{self, ConfContext, ConfError, DATA_DIR};
 use crate::config::{AppPaths, GlobalConfig, ProjectEntry, SourceEntry};
+use crate::container::odoo::ToolEnv;
 use crate::fsutil::DIR_MODE;
 use crate::logs::LOGS_DIR;
 use crate::manager::{AutoFix, InstancePlan, ManagerError, Reload};
@@ -28,7 +29,7 @@ use crate::ports::PortOwner;
 use crate::project::{AutofixMode, Instance, ProjectConfig, ProjectError};
 use crate::python::find_executable;
 use crate::reload::watch::WatchOptions;
-use crate::requirements::{self, InstallOptions};
+use crate::requirements::{self, InstallOptions, Installer};
 use crate::schema::{self, SchemaError, SchemaOrigin};
 use crate::venv::{VENV_DIR, VenvTool, venv_python};
 
@@ -250,6 +251,52 @@ pub struct Prepared {
     pub trusted_error: Option<String>,
 }
 
+/// The tool container environment of `project` (Odoo in a container): the
+/// Community source, then Enterprise and the project's addons folders that
+/// hold modules (the folders the requirements come from), and `data/`.
+#[must_use]
+pub fn tool_env(
+    cfg: &GlobalConfig,
+    project: &LoadedProject,
+    community: &SourceEntry,
+    enterprise: Option<&SourceEntry>,
+) -> ToolEnv {
+    let dir = project.dir();
+    let mut addons: Vec<PathBuf> = enterprise.iter().map(|e| e.path.clone()).collect();
+    addons.extend(
+        project
+            .config
+            .resolved_addons_paths(dir)
+            .into_iter()
+            .filter(|p| has_modules(p)),
+    );
+    ToolEnv::new(
+        cfg.containers.clone(),
+        &project.config.name,
+        community.odoo_version,
+        community.path.clone(),
+        addons,
+        dir.join(DATA_DIR),
+    )
+}
+
+/// Where the dependency auto-fix installs: the project's tool container
+/// when its Odoo runs in a container (`[odoo] container`), else `host`.
+#[must_use]
+pub fn installer(
+    cfg: &GlobalConfig,
+    project: &LoadedProject,
+    community: &SourceEntry,
+    enterprise: Option<&SourceEntry>,
+    host: InstallOptions,
+) -> Installer {
+    if project.config.odoo.container {
+        Installer::container(tool_env(cfg, project, community, enterprise))
+    } else {
+        Installer::Host(host)
+    }
+}
+
 /// Writes the project's `odoo.conf` and builds the plans of `instances`.
 ///
 /// `addons_path` lists Community `addons`, Enterprise, then the project's own
@@ -348,7 +395,13 @@ pub async fn prepare(
     };
     // uv venvs have no pip; uv installs into any venv.
     let uv = std::env::var_os("PATH").and_then(|p| find_executable(&p, "uv"));
-    let install = InstallOptions::new(python.clone(), VenvTool::prefer_uv(uv));
+    let install = installer(
+        cfg,
+        project,
+        community,
+        enterprise,
+        InstallOptions::new(python.clone(), VenvTool::prefer_uv(uv)),
+    );
 
     let plans = instances
         .iter()

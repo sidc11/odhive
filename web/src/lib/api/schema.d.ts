@@ -4339,7 +4339,21 @@ export interface components {
         } | (components["schemas"]["InstallEvent"] & {
             /** @enum {string} */
             step: "install";
-        });
+        }) | {
+            /** @description Image tag. */
+            image: string;
+            /** @description Python `major.minor` inside. */
+            python: string;
+            /** @enum {string} */
+            step: "container_image";
+        } | {
+            /** @description Python `major.minor` of the venv. */
+            python: string;
+            /** @enum {string} */
+            step: "container_venv";
+            /** @description Volume name. */
+            volume: string;
+        };
         /** @description How to set up a project's Python environment. */
         SetupRequest: {
             /**
