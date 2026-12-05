@@ -187,6 +187,7 @@ export function envReport(overrides: Partial<Record<EnvCheck['id'], Partial<EnvC
       location: null,
       details: [],
       fix: null,
+      container_options: [],
       ...overrides[id],
     })),
   }

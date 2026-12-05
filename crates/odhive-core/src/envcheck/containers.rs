@@ -244,7 +244,7 @@ fn start_command_for(path: &std::path::Path, kind: EngineKind) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::path::{Path, PathBuf};
 
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -302,6 +302,11 @@ mod tests {
         }
         seen.sort();
         seen
+    }
+
+    /// A rootless Podman 5 answering one check.
+    pub(in crate::envcheck) async fn fake_podman(listener: UnixListener) -> Vec<String> {
+        engine(listener, ok(PODMAN_VERSION), ok(ROOTLESS_INFO)).await
     }
 
     fn on(socket: &Path, engine: EngineChoice) -> ContainerSettings {

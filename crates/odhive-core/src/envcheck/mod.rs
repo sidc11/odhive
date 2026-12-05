@@ -118,6 +118,22 @@ pub struct Check {
     pub details: Vec<String>,
     /// How to fix it; `None` when nothing needs fixing.
     pub fix: Option<Fix>,
+    /// Odoo series this machine's Python can't run that could run in a
+    /// container OdHive builds instead. Only filled by the Python check, and
+    /// only while the container engine is turned on and answering.
+    pub container_options: Vec<ContainerOption>,
+}
+
+/// An Odoo series that could run in a container instead of on this machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = EnvContainerOption)]
+pub struct ContainerOption {
+    /// The requirement's label, e.g. `Odoo 20.0 (odoo-20.0)`.
+    pub label: String,
+    /// Odoo major version, e.g. `20`.
+    pub odoo_major: u8,
+    /// Python in the container's image, e.g. `3.13`.
+    pub python: String,
 }
 
 impl Check {
@@ -130,6 +146,7 @@ impl Check {
             location: None,
             details: Vec::new(),
             fix: None,
+            container_options: Vec::new(),
         }
     }
 }
@@ -160,6 +177,8 @@ impl Report {
 /// What an Odoo series needs from Python and PostgreSQL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Requirement {
+    /// The Odoo series.
+    pub version: OdooVersion,
     /// Shown in findings, e.g. `Odoo 19.0` or `Odoo 19.0 (odoo-19.0)`.
     pub label: String,
     /// Supported Python range.
@@ -177,6 +196,7 @@ impl Requirement {
             .into_iter()
             .filter_map(|major| OdooVersion::new(major, 0, false).ok())
             .map(|v| Self {
+                version: v,
                 label: format!("Odoo {v}"),
                 python: PySupport::for_odoo(v),
                 min_pg: min_pg_for_odoo(v),
@@ -193,6 +213,7 @@ impl Requirement {
             .and_then(|t| min_pg_from_release_py(&t))
             .unwrap_or_else(|| min_pg_for_odoo(version));
         Self {
+            version,
             label: format!("Odoo {version} ({id})"),
             python: PySupport::for_source(path, version),
             min_pg,
@@ -282,11 +303,13 @@ pub async fn run(opts: &CheckOptions) -> Report {
         containers::check(&opts.containers, pm, opts.timeout),
     );
     let has_uv = uv.status == Status::Ok;
+    // A turned-off check touches no socket and is never `Ok`.
+    let engine_on = opts.containers.enabled && engine.status == Status::Ok;
     Report {
         package_manager: pm,
         checks: vec![
             pg,
-            python_check(&found, requirements, pm, has_uv),
+            python_check(&found, requirements, pm, has_uv, engine_on),
             wk,
             git,
             uv,
@@ -295,12 +318,14 @@ pub async fn run(opts: &CheckOptions) -> Report {
     }
 }
 
-/// Python: for each requirement, the interpreter a setup would pick.
+/// Python: for each requirement, the interpreter a setup would pick. With
+/// `engine_on`, requirements nothing here fits are offered a container.
 fn python_check(
     found: &Discovery,
     requirements: &[Requirement],
     pm: Option<PackageManager>,
     has_uv: bool,
+    engine_on: bool,
 ) -> Check {
     let picks: Vec<Option<&Interpreter>> = requirements
         .iter()
@@ -364,9 +389,48 @@ fn python_check(
             .map(|(r, _)| r.python)
             .max_by_key(|s| s.max)
             .unwrap_or_else(|| requirements[0].python);
-        check.fix = Some(python_fix(want, pm, has_uv, &found.interpreters));
+        let mut fix = python_fix(want, pm, has_uv, &found.interpreters);
+        if engine_on {
+            check.container_options = container_options(requirements, &picks);
+            for o in &check.container_options {
+                check.details.push(format!(
+                    "{}: can run in a container with Python {} instead",
+                    o.label, o.python
+                ));
+            }
+            if !check.container_options.is_empty() {
+                fix.text.push_str(
+                    " Or run Odoo in a container: OdHive builds one with a fitting Python \
+                     (choose Run Odoo in a container for the project).",
+                );
+            }
+        }
+        check.fix = Some(fix);
     }
     check
+}
+
+/// The unmet requirements whose series has an OdHive image with a Python
+/// inside the requirement's range.
+fn container_options(
+    requirements: &[Requirement],
+    picks: &[Option<&Interpreter>],
+) -> Vec<ContainerOption> {
+    requirements
+        .iter()
+        .zip(picks)
+        .filter(|(_, p)| p.is_none())
+        .filter_map(|(r, _)| {
+            let image = crate::container::odoo::image(r.version)?;
+            (r.python.min..=r.python.max)
+                .contains(&image.python)
+                .then(|| ContainerOption {
+                    label: r.label.clone(),
+                    odoo_major: image.odoo_major,
+                    python: image.python_label(),
+                })
+        })
+        .collect()
 }
 
 fn python_fix(
