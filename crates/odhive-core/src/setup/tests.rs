@@ -201,6 +201,7 @@ async fn setup_env_creates_the_venv_then_keeps_it() {
         },
         recreate: false,
         install: true,
+        rebuild_image: false,
     };
     let mut events = Vec::new();
     let report = match setup_env(&f.cfg, &mut p, &opts, |e| events.push(e)).await {
@@ -335,4 +336,97 @@ async fn a_container_project_gets_its_venv_in_the_volume() {
     );
     assert_eq!(server.await.expect("server").len(), 17);
     assert!(!p.dir().join(VENV_DIR).exists(), "no host venv");
+}
+
+#[tokio::test]
+async fn a_rebuild_removes_the_venv_then_builds_without_the_cache() {
+    use crate::container::fake::{engine_with, step};
+    use crate::container::odoo::tool::tests::{image_json, whole_run};
+    use crate::container::odoo::{Arch, IMAGES, image_tag, tool::venv_argv};
+
+    let mut f = fixture();
+    let mut p = container_project(&mut f);
+    let tag = image_tag(&IMAGES[0], Arch::Amd64);
+    let version = r#"{"Version":"5.4.0","ApiVersion":"1.41","Arch":"amd64","Components":[{"Name":"Podman Engine"}]}"#;
+    let list = "GET /v1.41/containers/json?all=1&filters=";
+    let volume = r#"{"Name":"odhive-odoo-shop-venv","Labels":{"io.odhive.managed":"true","io.odhive.role":"odoo","io.odhive.project":"shop","io.odhive.odoo-major":"19","io.odhive.python":"3.12"}}"#;
+    let mut script = vec![
+        step("GET /v1.41/_ping", "200 OK", "OK"),
+        step(list, "200 OK", "[]"),
+        step(list, "200 OK", "[]"),
+        step("GET /v1.41/volumes/odhive-odoo-shop-venv", "200 OK", volume),
+        step(
+            "DELETE /v1.41/volumes/odhive-odoo-shop-venv",
+            "204 No Content",
+            "",
+        ),
+        step("GET /v1.41/version", "200 OK", version),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step(
+            "POST /v1.41/build?t=localhost%2Fodhive-odoo%3A19-",
+            "200 OK",
+            r#"{"stream":"sha256:def\n"}"#,
+        ),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(),
+        ),
+        step("GET /v1.41/version", "200 OK", version),
+    ];
+    script.extend(whole_run(&venv_argv(), 0, &[(2, "venv made")]));
+    let (dir, _engine, server) = engine_with(script);
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(dir.path().join("engine.sock"));
+
+    let mut opts = EnvOptions::from_env();
+    opts.rebuild_image = true;
+    let mut events = Vec::new();
+    setup_env(&f.cfg, &mut p, &opts, |e| events.push(e))
+        .await
+        .expect("rebuild");
+    assert_eq!(
+        events.first(),
+        Some(&SetupEvent::ContainerRemoved {
+            containers: Vec::new(),
+            venv: true,
+        })
+    );
+    assert!(matches!(
+        events.get(1),
+        Some(SetupEvent::ContainerImage { .. })
+    ));
+    assert!(events.contains(&SetupEvent::ContainerVenv {
+        volume: "odhive-odoo-shop-venv".into(),
+        python: "3.12".into()
+    }));
+    let seen = server.await.expect("server");
+    let build = seen
+        .iter()
+        .find(|s| s.line.starts_with("POST /v1.41/build"))
+        .expect("a build");
+    assert!(build.line.contains("&nocache=1 "), "{}", build.line);
+    assert!(!p.dir().join(VENV_DIR).exists(), "no host venv");
+}
+
+#[tokio::test]
+async fn a_rebuild_of_a_native_project_is_refused_before_anything() {
+    let mut f = fixture();
+    let mut p = create_project(&mut f.cfg, &f.ws, &new_project("shop")).expect("create");
+    let mut opts = EnvOptions::from_env();
+    opts.rebuild_image = true;
+    let mut events = Vec::new();
+    let e = setup_env(&f.cfg, &mut p, &opts, |e| events.push(e))
+        .await
+        .expect_err("native");
+    assert!(
+        matches!(&e, SetupError::NotInContainer(n) if n == "shop"),
+        "{e}"
+    );
+    assert!(events.is_empty());
+    assert!(!p.dir().join(VENV_DIR).exists());
 }

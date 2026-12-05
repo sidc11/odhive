@@ -96,6 +96,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(containers::remove))
         .routes(routes!(odoo_containers::list))
         .routes(routes!(odoo_containers::remove))
+        .routes(routes!(odoo_containers::rebuild))
         .routes(routes!(databases::health))
         .routes(routes!(databases::activity))
         .routes(routes!(databases::list, databases::create))

@@ -473,6 +473,7 @@ pub(super) async fn setup(
         discover: svc.discover_options().clone(),
         recreate: req.recreate,
         install: !req.skip_requirements,
+        rebuild_image: false,
     };
     let kind = JobKind::Setup {
         project: name.clone(),

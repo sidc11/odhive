@@ -1,6 +1,6 @@
 //! `/odoo-containers`: every project's Odoo in Docker / Podman (M18) — its
-//! instance and tool containers and its venv volume — and removing them for
-//! one project.
+//! instance and tool containers and its venv volume — and removing or
+//! rebuilding them for one project.
 //!
 //! Off while `[containers] enabled` is off: nothing here touches the engine
 //! socket then. Only containers and volumes carrying OdHive's labels for
@@ -11,16 +11,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
 use odhive_core::config::GlobalConfig;
 use odhive_core::container::odoo::{self, OdooContainer, ProjectOdoo};
 use odhive_core::container::{ContainerError, Engine};
 use odhive_core::names::validate_project_name;
 use odhive_core::project::ProjectConfig;
+use odhive_core::setup::{self, EnvOptions};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::Params;
 use super::error::{ApiError, ApiResult, ErrorBody};
+use crate::jobs::{Job, JobKind, JobResult, JobStep};
 use crate::service::Service;
 
 /// One Odoo container of a project.
@@ -226,21 +229,80 @@ pub(super) async fn remove(
     let cfg = svc.config()?;
     let engine = Engine::connect(&cfg.containers).await?;
     svc.ensure_not_setting_up(&project)?;
-    svc.ensure_no_database_job(&project)?;
-    let running = svc.running_instances(&project)?;
-    if !running.is_empty() {
-        return Err(ApiError::conflict(
-            "odoo_container_in_use",
-            format!(
-                "stop the instances of {project} first: {}",
-                running.join(", ")
-            ),
-        ));
-    }
+    ensure_idle(&svc, &project)?;
     let removed = odoo::overview::remove_project(&engine, &project).await?;
     Ok(Json(RemovedOdooContainers {
         project,
         containers: removed.containers,
         venv_removed: removed.venv,
     }))
+}
+
+/// `409` while a database job works on `project` or one of its instances
+/// runs.
+fn ensure_idle(svc: &Service, project: &str) -> ApiResult<()> {
+    svc.ensure_no_database_job(project)?;
+    let running = svc.running_instances(project)?;
+    if running.is_empty() {
+        return Ok(());
+    }
+    Err(ApiError::conflict(
+        "odoo_container_in_use",
+        format!(
+            "stop the instances of {project} first: {}",
+            running.join(", ")
+        ),
+    ))
+}
+
+/// Starts rebuilding project `project`'s Odoo container as a setup job:
+/// its Odoo containers and venv volume are removed, the image is built
+/// again without the engine's cache (system packages fetched fresh), and
+/// the venv and requirements are installed again. Follow it with
+/// `/jobs/{id}` or the WebSocket. Refused unless the project runs Odoo in a
+/// container and containers are on, and while one of its instances runs,
+/// it is being set up, or one of its databases is being worked on. Other
+/// projects of the same Odoo version use the new image from their next
+/// start.
+#[utoipa::path(operation_id = "rebuild_odoo_container", post, path = "/odoo-containers/{project}/rebuild", tag = "containers",
+    params(("project" = String, Path, description = "Project name")),
+    responses(
+        (status = ACCEPTED, description = "Rebuild started", body = Job),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+        (status = CONFLICT, description = "Containers are off, the project runs Odoo on this machine, or it is in use", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "Bad project name", body = ErrorBody),
+    ))]
+pub(super) async fn rebuild(
+    State(svc): State<Service>,
+    Params(project): Params<String>,
+) -> ApiResult<(StatusCode, Json<Job>)> {
+    validate_project_name(&project)
+        .map_err(|e| ApiError::from(ContainerError::Invalid(e.to_string())))?;
+    let (cfg, mut loaded) = svc.project(&project)?;
+    if !loaded.config.odoo.container {
+        return Err(setup::SetupError::NotInContainer(project).into());
+    }
+    if !cfg.containers.enabled {
+        return Err(ContainerError::Disabled.into());
+    }
+    loaded.config.resolve_sources(&cfg)?;
+    ensure_idle(&svc, &project)?;
+    let opts = EnvOptions {
+        python: None,
+        discover: svc.discover_options().clone(),
+        recreate: false,
+        install: true,
+        rebuild_image: true,
+    };
+    let kind = JobKind::Setup { project };
+    let job = svc.jobs().spawn(kind, move |report| {
+        Box::pin(async move {
+            let report = setup::setup_env(&cfg, &mut loaded, &opts, |e| {
+                report.step(JobStep::Setup(e));
+            })
+            .await?;
+            Ok(JobResult::Setup { report })
+        })
+    })?;
+    Ok((StatusCode::ACCEPTED, Json(job)))
 }

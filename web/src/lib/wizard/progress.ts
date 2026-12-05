@@ -51,6 +51,12 @@ export function setupStages(job: Job, install = true): Stage[] {
         if (step.compat === 'too_new') s.warning = `Newer than Odoo supports (${range}); some packages may not build.`
         break
       }
+      case 'container_removed':
+        // A rebuild of Odoo's container: the old containers and venv went
+        // first; the image is being built again.
+        activate('python')
+        stage('python').detail = 'Building the container image again'
+        break
       case 'container_image':
         // Odoo in a container: the image brings the Python.
         stage('python').state = 'done'

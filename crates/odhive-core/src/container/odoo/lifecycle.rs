@@ -198,6 +198,39 @@ pub async fn ensure_image(
     engine: &Engine,
     version: OdooVersion,
 ) -> Result<BuiltImage, ContainerError> {
+    image_for(engine, version, false).await
+}
+
+/// Builds the image for Odoo `version` again from OdHive's embedded context
+/// without the engine's build cache, so the system packages are fetched
+/// fresh. The tag then names the new image; containers made from the old
+/// one keep it until they are removed. A tag that is there but is not
+/// OdHive's is refused, never built over.
+///
+/// # Errors
+/// As [`ensure_image`].
+pub async fn rebuild_image(
+    engine: &Engine,
+    version: OdooVersion,
+) -> Result<BuiltImage, ContainerError> {
+    image_for(engine, version, true).await
+}
+
+/// `/build` path for `tag`; `no_cache` adds `nocache=1`.
+#[must_use]
+pub fn build_path(tag: &str, no_cache: bool) -> String {
+    let mut path = format!("/build?t={}&q=1&rm=1&forcerm=1", percent_encode(tag));
+    if no_cache {
+        path.push_str("&nocache=1");
+    }
+    path
+}
+
+async fn image_for(
+    engine: &Engine,
+    version: OdooVersion,
+    rebuild: bool,
+) -> Result<BuiltImage, ContainerError> {
     let base = image(version).ok_or_else(|| {
         ContainerError::Invalid(format!(
             "OdHive has no container image for Odoo {}.{}",
@@ -207,11 +240,12 @@ pub async fn ensure_image(
     let r = engine.call(Method::Get, "/version", None).await?;
     let arch = parse_arch(&r.body)?;
     let tag = image_tag(base, arch);
-    if let Some(found) = inspect_image(engine, &tag).await? {
+    let found = inspect_image(engine, &tag).await?;
+    if !rebuild && let Some(found) = found {
         return Ok(found);
     }
     let tar = context_tar(&build_context(base, arch));
-    let path = format!("/build?t={}&q=1&rm=1&forcerm=1", percent_encode(&tag));
+    let path = build_path(&tag, rebuild);
     let r = engine
         .call_raw(Method::Post, &path, Some(&tar), TAR, BUILD_TIMEOUT)
         .await?;

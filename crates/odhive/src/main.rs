@@ -344,6 +344,16 @@ mod tests {
         };
         assert!(r.yes);
         assert!(parse(&["remove"]).is_err());
+        let Ok(OdooContainerCommand::Rebuild(r)) = parse(&["rebuild", "shop"]) else {
+            panic!("rebuild");
+        };
+        assert_eq!(r.project, "shop");
+        assert!(!r.yes);
+        let Ok(OdooContainerCommand::Rebuild(r)) = parse(&["rebuild", "shop", "--yes"]) else {
+            panic!("rebuild");
+        };
+        assert!(r.yes);
+        assert!(parse(&["rebuild"]).is_err());
     }
 
     #[test]

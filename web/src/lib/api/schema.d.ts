@@ -365,6 +365,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/odoo-containers/{project}/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts rebuilding project `project`'s Odoo container as a setup job:
+         *     its Odoo containers and venv volume are removed, the image is built
+         *     again without the engine's cache (system packages fetched fresh), and
+         *     the venv and requirements are installed again. Follow it with
+         *     `/jobs/{id}` or the WebSocket. Refused unless the project runs Odoo in a
+         *     container and containers are on, and while one of its instances runs,
+         *     it is being set up, or one of its databases is being worked on. Other
+         *     projects of the same Odoo version use the new image from their next
+         *     start.
+         */
+        post: operations["rebuild_odoo_container"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -4491,6 +4518,13 @@ export interface components {
             /** @enum {string} */
             step: "container_image";
         } | {
+            /** @description Containers removed, by name. */
+            containers: string[];
+            /** @enum {string} */
+            step: "container_removed";
+            /** @description Whether the venv volume was there and was removed. */
+            venv: boolean;
+        } | {
             /** @description Python `major.minor` of the venv. */
             python: string;
             /** @enum {string} */
@@ -5414,6 +5448,56 @@ export interface operations {
             };
             /** @description Docker / Podman cannot be reached */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rebuild_odoo_container: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                project: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rebuild started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Containers are off, the project runs Odoo on this machine, or it is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Bad project name */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

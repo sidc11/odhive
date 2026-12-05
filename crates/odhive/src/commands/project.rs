@@ -157,9 +157,33 @@ pub(super) fn print_setup_event(event: SetupEvent) {
                 "Odoo runs in a container: image {image} (Python {python})"
             ));
         }
+        SetupEvent::ContainerRemoved { containers, venv } => {
+            say(container_removed_line(&containers, venv));
+        }
         SetupEvent::ContainerVenv { volume, python } => {
             say(format!("venv ready in volume {volume} (Python {python})"));
         }
+    }
+}
+
+/// What a rebuild of a project's Odoo container removed first.
+fn container_removed_line(containers: &[String], venv: bool) -> String {
+    let mut parts = Vec::new();
+    match containers.len() {
+        0 => {}
+        1 => parts.push("1 container".to_owned()),
+        n => parts.push(format!("{n} containers")),
+    }
+    if venv {
+        parts.push("the venv volume".to_owned());
+    }
+    if parts.is_empty() {
+        "nothing to remove first; building the image again without the cache".to_owned()
+    } else {
+        format!(
+            "removed {}; building the image again without the cache",
+            parts.join(" and ")
+        )
     }
 }
 
@@ -228,4 +252,25 @@ pub fn remove(ctx: &mut Ctx, name: &str) -> anyhow::Result<ExitCode> {
         entry.path.display()
     ));
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::container_removed_line;
+
+    #[test]
+    fn the_rebuild_says_what_it_removed_first() {
+        assert_eq!(
+            container_removed_line(&["a".into(), "b".into()], true),
+            "removed 2 containers and the venv volume; building the image again without the cache"
+        );
+        assert_eq!(
+            container_removed_line(&[], true),
+            "removed the venv volume; building the image again without the cache"
+        );
+        assert_eq!(
+            container_removed_line(&[], false),
+            "nothing to remove first; building the image again without the cache"
+        );
+    }
 }

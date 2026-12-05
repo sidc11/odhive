@@ -268,6 +268,62 @@ async fn a_missing_image_is_built_from_the_embedded_context() {
 }
 
 #[tokio::test]
+async fn a_rebuild_builds_over_our_image_without_the_cache() {
+    let tag = tag19();
+    let (_d, engine, server) = engine_with(vec![
+        step("GET /v1.41/version", "200 OK", VERSION_AMD64),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(19, "3.12"),
+        ),
+        step(
+            "POST /v1.41/build?t=localhost%2Fodhive-odoo%3A19-",
+            "200 OK",
+            r#"{"stream":"sha256:def\n"}"#,
+        ),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            &image_json(19, "3.12"),
+        ),
+    ]);
+    let got = rebuild_image(&engine, v(19)).await.unwrap();
+    assert_eq!(got.tag, tag);
+    let seen = server.await.unwrap();
+    assert_eq!(seen.len(), 4);
+    assert!(
+        seen[2].line.contains("&q=1&rm=1&forcerm=1&nocache=1 "),
+        "{}",
+        seen[2].line
+    );
+
+    // A tag that is not OdHive's is never built over, rebuild or not.
+    let (_d, engine, server) = engine_with(vec![
+        step("GET /v1.41/version", "200 OK", VERSION_AMD64),
+        step(
+            &format!("GET /v1.41/images/{tag}/json"),
+            "200 OK",
+            r#"{"Config":{"Labels":{}}}"#,
+        ),
+    ]);
+    assert!(matches!(
+        rebuild_image(&engine, v(19)).await,
+        Err(ContainerError::NotOurs(_))
+    ));
+    assert_eq!(server.await.unwrap().len(), 2, "no build over it");
+}
+
+#[test]
+fn the_build_path_adds_nocache_only_for_a_rebuild() {
+    assert_eq!(
+        build_path("localhost/odhive-odoo:19-abc", false),
+        "/build?t=localhost%2Fodhive-odoo%3A19-abc&q=1&rm=1&forcerm=1"
+    );
+    assert!(build_path("localhost/odhive-odoo:19-abc", true).ends_with("&forcerm=1&nocache=1"));
+}
+
+#[tokio::test]
 async fn a_failed_build_and_a_foreign_image_are_errors() {
     let tag = tag19();
     let (_d, engine, server) = engine_with(vec![
