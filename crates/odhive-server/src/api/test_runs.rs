@@ -14,7 +14,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use odhive_core::modules::deps::DependencyGraph;
 use odhive_core::testrun::{
-    self, DEFAULT_TIMEOUT, RunRecord, RunStatus, RunStore, Scope, TestDatabases, TestEvent, TestJob,
+    self, DEFAULT_TIMEOUT, RunRecord, RunStatus, RunStore, Scope, TestDatabases, TestEvent,
+    TestJob, TestResults,
 };
 use serde::Deserialize;
 use tokio::io::AsyncReadExt as _;
@@ -206,6 +207,34 @@ pub(super) async fn get(
         .await
         .map_err(|e| ApiError::internal(e.to_string()))??;
     Ok(Json(shown(record, going)))
+}
+
+/// The per-test results of a test run, read from Odoo's log: one per test
+/// (and per failing class or module fixture) with its module, class,
+/// method, status, time and failures with their tracebacks and source
+/// locations. `counts` are made like Odoo's summary; when `summary` is
+/// there they should match it. Written once `odoo-bin` ran (also for a run
+/// that was stopped); `404 test_run_not_found` before that.
+#[utoipa::path(operation_id = "get_test_run_results", get, path = "/projects/{name}/test-runs/{run}/results", tag = "tests",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("run" = String, Path, description = "Run id"),
+    ),
+    responses(
+        (status = OK, description = "Success", body = TestResults),
+        (status = BAD_REQUEST, description = "Not a run id", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project, run or results", body = ErrorBody),
+    ))]
+pub(super) async fn results(
+    State(svc): State<Service>,
+    Params((name, run)): Params<(String, String)>,
+) -> ApiResult<Json<TestResults>> {
+    let (_, project) = svc.project(&name)?;
+    let store = RunStore::new(project.dir());
+    let results = tokio::task::spawn_blocking(move || store.results(&run))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))??;
+    Ok(Json(results))
 }
 
 /// The `odoo-bin` output of a test run (`text/plain`), as far as it went;

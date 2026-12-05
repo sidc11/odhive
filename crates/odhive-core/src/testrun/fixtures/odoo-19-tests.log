@@ -1,0 +1,45 @@
+2026-12-05 10:00:00,000 4242 INFO ? odoo: Odoo version 19.0 
+2026-12-05 10:00:01,000 4242 INFO odhive_test_0123456789abcdef odoo.modules.loading: loading 9 modules... 
+2026-12-05 10:00:02,100 4242 INFO odhive_test_0123456789abcdef odoo.modules.loading: Loading module odhive_tests (10/10) 
+2026-12-05 10:00:03,000 4242 INFO odhive_test_0123456789abcdef odoo.modules.module: odoo.addons.odhive_tests.tests.test_basic running tests. 
+2026-12-05 10:00:03,100 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: Starting TestBasic.test_ok ... 
+2026-12-05 10:00:03,250 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: Starting TestBasic.test_fail ... 
+2026-12-05 10:00:03,290 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: ====================================================================== 
+2026-12-05 10:00:03,300 4242 ERROR odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: FAIL: TestBasic.test_fail
+Traceback (most recent call last):
+  File "/home/dev/work/addons/odhive_tests/tests/test_basic.py", line 12, in test_fail
+    self.assertEqual(1, 2)
+AssertionError: 1 != 2 
+2026-12-05 10:00:03,400 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: Starting TestBasic.test_error ... 
+2026-12-05 10:00:03,440 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: ====================================================================== 
+2026-12-05 10:00:03,450 4242 ERROR odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: ERROR: TestBasic.test_error
+Traceback (most recent call last):
+  File "/home/dev/work/addons/odhive_tests/tests/test_basic.py", line 16, in test_error
+    1 / 0
+    ~~^~~
+ZeroDivisionError: division by zero 
+2026-12-05 10:00:03,500 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: Starting TestBasic.test_values ... 
+2026-12-05 10:00:03,600 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: ====================================================================== 
+2026-12-05 10:00:03,605 4242 ERROR odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: FAIL: Subtest TestBasic.test_values (value=2)
+Traceback (most recent call last):
+  File "/home/dev/work/addons/odhive_tests/tests/test_basic.py", line 21, in test_values
+    self.assertLess(value, 2)
+AssertionError: 2 not less than 2 
+2026-12-05 10:00:03,610 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: ====================================================================== 
+2026-12-05 10:00:03,615 4242 ERROR odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_basic: FAIL: Subtest TestBasic.test_values (value=3)
+Traceback (most recent call last):
+  File "/home/dev/work/addons/odhive_tests/tests/test_basic.py", line 21, in test_values
+    self.assertLess(value, 2)
+AssertionError: 3 not less than 2 
+2026-12-05 10:00:03,700 4242 INFO odhive_test_0123456789abcdef odoo.tests.suite: ====================================================================== 
+2026-12-05 10:00:03,710 4242 ERROR odhive_test_0123456789abcdef odoo.tests.suite: ERROR: setUpClass (odoo.addons.odhive_tests.tests.test_broken.TestBroken)
+Traceback (most recent call last):
+  File "/home/dev/work/addons/odhive_tests/tests/test_broken.py", line 9, in setUpClass
+    cls.partner = cls.env['res.partner'].create({'nam': 'x'})
+ValueError: Invalid field 'nam' on model 'res.partner' 
+2026-12-05 10:00:04,000 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_tour: Starting TestTour.test_tour ... 
+2026-12-05 10:00:04,010 4242 WARNING odhive_test_0123456789abcdef odoo.tests.common: Chrome executable not found 
+2026-12-05 10:00:04,020 4242 INFO odhive_test_0123456789abcdef odoo.addons.odhive_tests.tests.test_tour: skipped TestTour.test_tour : Chrome executable not found 
+2026-12-05 10:00:04,500 4242 INFO odhive_test_0123456789abcdef odoo.tests.stats: odhive_tests: 5 tests 1.40s 140 queries 
+2026-12-05 10:00:05,000 4242 ERROR odhive_test_0123456789abcdef odoo.service.server: 3 failed, 2 error(s) of 5 tests when loading database 'odhive_test_0123456789abcdef' 
+2026-12-05 10:00:05,100 4242 INFO ? odoo.service.server: Initiating shutdown 

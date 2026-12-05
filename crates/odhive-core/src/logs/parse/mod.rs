@@ -217,6 +217,30 @@ impl Timestamp {
         }
     }
 
+    /// Milliseconds since the Unix epoch (0 for a time before it). The
+    /// inverse of [`Timestamp::from_unix_millis`].
+    #[must_use]
+    pub fn to_unix_millis(&self) -> u64 {
+        // Civil date to days (H. Hinnant).
+        let (month, day) = (u64::from(self.month), u64::from(self.day));
+        let Some(year) = u64::from(self.year).checked_sub(u64::from(month <= 2)) else {
+            return 0;
+        };
+        let era = year / 400;
+        let yoe = year - era * 400;
+        let mp = if month > 2 { month - 3 } else { month + 9 };
+        let doy = (153 * mp + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let Some(days) = (era * 146_097 + doe).checked_sub(719_468) else {
+            return 0;
+        };
+        days * 86_400_000
+            + u64::from(self.hour) * 3_600_000
+            + u64::from(self.minute) * 60_000
+            + u64::from(self.second) * 1000
+            + u64::from(self.millis)
+    }
+
     /// RFC 3339 form, e.g. `2026-11-22T06:27:41.016Z`.
     #[must_use]
     pub fn to_rfc3339(&self) -> String {

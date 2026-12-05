@@ -5252,6 +5252,67 @@
         }
       }
     },
+    "/api/v1/projects/{name}/test-runs/{run}/results": {
+      "get": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "The per-test results of a test run, read from Odoo's log: one per test\n(and per failing class or module fixture) with its module, class,\nmethod, status, time and failures with their tracebacks and source\nlocations. `counts` are made like Odoo's summary; when `summary` is\nthere they should match it. Written once `odoo-bin` ran (also for a run\nthat was stopped); `404 test_run_not_found` before that.",
+        "operationId": "get_test_run_results",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run",
+            "in": "path",
+            "description": "Run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResults"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a run id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, run or results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pythons": {
       "get": {
         "tags": [
@@ -6465,6 +6526,56 @@
               "$ref": "#/components/schemas/PgVersion"
             },
             "description": "Versions a new container can have."
+          }
+        }
+      },
+      "Counts": {
+        "type": "object",
+        "description": "Counts of a run, made like Odoo's summary.",
+        "required": [
+          "total",
+          "failed",
+          "errors",
+          "skipped",
+          "passed",
+          "unfinished"
+        ],
+        "properties": {
+          "errors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`ERROR:` blocks, fixtures included (Odoo's `M error(s)`).",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "`FAIL:` blocks (Odoo's `N failed`).",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests that passed.",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests skipped.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests started (Odoo's `T`).",
+            "minimum": 0
+          },
+          "unfinished": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests the run ended during.",
+            "minimum": 0
           }
         }
       },
@@ -7706,6 +7817,58 @@
             "minimum": 0
           }
         }
+      },
+      "Failure": {
+        "type": "object",
+        "description": "One `FAIL:` or `ERROR:` block of a test.",
+        "required": [
+          "kind",
+          "traceback",
+          "locations"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FailureKind",
+            "description": "Assertion or error."
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Location"
+            },
+            "description": "`File \"...\", line N` frames of the traceback, in order (paths as\nlogged, not checked)."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The exception line, e.g. `AssertionError: 1 != 2`."
+          },
+          "subtest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The subtest's parameters, e.g. `(i=2)`, for a failing subtest."
+          },
+          "traceback": {
+            "type": "string",
+            "description": "The traceback as logged (may be empty when the run's traceback\nbudget is spent)."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether the traceback or its locations were cut."
+          }
+        }
+      },
+      "FailureKind": {
+        "type": "string",
+        "description": "Whether a failure is an assertion or an error.",
+        "enum": [
+          "fail",
+          "error"
+        ]
       },
       "FixAction": {
         "oneOf": [
@@ -12792,6 +12955,17 @@
             "type": "boolean",
             "description": "Whether Chrome was found (browser tests skipped otherwise)."
           },
+          "counts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Counts",
+                "description": "Counts of the per-test results read from the log\n([`RESULTS_FILE`]), once `odoo-bin` ran."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "database": {
             "type": "string",
             "description": "The run database."
@@ -14355,6 +14529,110 @@
           }
         ],
         "description": "Progress of [`run_odoo_tests`]."
+      },
+      "TestResult": {
+        "type": "object",
+        "description": "One test, or one class / module fixture that failed or was skipped.",
+        "required": [
+          "class",
+          "method",
+          "status"
+        ],
+        "properties": {
+          "class": {
+            "type": "string",
+            "description": "Test class (qualified name, e.g. `TestSale` or `Outer.Inner`); for a\nmodule fixture, the Python file's name."
+          },
+          "failures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Failure"
+            },
+            "description": "Its `FAIL:` / `ERROR:` blocks, in log order (at most\n[`MAX_FAILURES`])."
+          },
+          "fixture": {
+            "type": "boolean",
+            "description": "Whether this is a class or module fixture rather than a test: Odoo\ncounts its errors but not it as a test."
+          },
+          "method": {
+            "type": "string",
+            "description": "Test method, or the fixture (`setUpClass`, …)."
+          },
+          "module": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Odoo module the test belongs to, when the log names one."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was skipped."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TestStatus",
+            "description": "How it ended."
+          },
+          "time_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Time from its start to the next test (an estimate), milliseconds.",
+            "minimum": 0
+          }
+        }
+      },
+      "TestResults": {
+        "type": "object",
+        "description": "The results of one run (`results.json`).",
+        "required": [
+          "tests",
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/Counts",
+            "description": "Counts made from the log (past [`MAX_RESULTS`] too)."
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Summary",
+                "description": "Odoo's summary, when it printed one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestResult"
+            },
+            "description": "Tests and failing fixtures, in the order they started."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Whether results were left out ([`MAX_RESULTS`]) or tracebacks cut."
+          }
+        }
+      },
+      "TestStatus": {
+        "type": "string",
+        "description": "How one test ended.",
+        "enum": [
+          "passed",
+          "skipped",
+          "failed",
+          "error",
+          "unfinished"
+        ]
       },
       "TestStep": {
         "type": "string",

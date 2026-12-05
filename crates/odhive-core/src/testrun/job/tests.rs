@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::modules::index::{AutoInstall, IndexedModule, ManifestInfo, ModuleSource};
 use crate::project::EnvVars;
-use crate::testrun::run_database;
+use crate::testrun::{FailureKind, TestStatus, run_database};
 
 fn module(name: &str, depends: &[&str], installable: bool) -> IndexedModule {
     IndexedModule {
@@ -303,6 +303,7 @@ struct Run {
     record: RunRecord,
     events: Vec<TestEvent>,
     log: String,
+    results: TestResults,
     _dir: tempfile::TempDir,
 }
 
@@ -336,13 +337,16 @@ async fn run_fake(
     )
     .await
     .unwrap();
-    // What was saved is what was returned.
+    // What was saved is what was returned, with the per-test results.
     assert_eq!(store.get(&record.id).unwrap(), record);
+    let results = store.results(&record.id).unwrap();
+    assert_eq!(record.counts, Some(results.counts));
     let log = fs::read_to_string(store.run_dir(&record.id).join(LOG_FILE)).unwrap();
     Run {
         record,
         events,
         log,
+        results,
         _dir: dir,
     }
 }
@@ -366,6 +370,20 @@ async fn a_passing_run() {
     assert!(r.finished_at.is_some());
     assert!(r.message.is_none());
     assert!(run.log.contains("0 failed, 0 error(s) of 2 tests"));
+    assert_eq!(run.results.matches_summary(), Some(true));
+    let names: Vec<_> = run
+        .results
+        .tests
+        .iter()
+        .map(|t| (t.module.as_deref(), t.method.as_str(), t.status))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            (Some("sale"), "test_ok", TestStatus::Passed),
+            (Some("sale"), "test_other", TestStatus::Passed)
+        ]
+    );
     assert!(
         run.events
             .iter()
@@ -388,6 +406,18 @@ async fn failing_and_erroring_runs() {
         assert_eq!(run.record.status, RunStatus::Failed, "{mode}");
         assert_eq!(run.record.exit_code, Some(1));
         assert!(run.log.contains("Traceback"), "{mode}");
+        // One result per test, with the traceback, matching Odoo's counts.
+        let r = &run.results;
+        assert_eq!(r.matches_summary(), Some(true), "{mode}: {r:#?}");
+        let bad = &r.tests[1];
+        assert_eq!(bad.method, format!("test_{mode}"));
+        let (status, kind) = if mode == "fail" {
+            (TestStatus::Failed, FailureKind::Fail)
+        } else {
+            (TestStatus::Error, FailureKind::Error)
+        };
+        assert_eq!((bad.status, bad.failures[0].kind), (status, kind));
+        assert!(bad.failures[0].traceback.contains("Traceback"), "{bad:?}");
     }
 }
 
@@ -396,6 +426,9 @@ async fn a_crash_or_a_bad_exit_is_an_error() {
     let run = run_fake("crash", LONG, std::future::pending(), &[]).await;
     assert_eq!(run.record.status, RunStatus::Error);
     assert!(run.record.summary.is_none());
+    // The test the crash happened in is unfinished.
+    assert_eq!(run.results.tests[0].status, TestStatus::Unfinished);
+    assert_eq!(run.results.counts.unfinished, 1);
     assert!(
         run.record
             .message
@@ -434,6 +467,14 @@ async fn a_timeout_stops_the_run() {
     assert_eq!(run.record.status, RunStatus::TimedOut);
     assert!(run.record.summary.is_none());
     assert!(run.log.contains("test_slow"));
+    // Results of a stopped run are kept too.
+    assert_eq!(
+        run.results
+            .tests
+            .last()
+            .map(|t| (t.method.as_str(), t.status)),
+        Some(("test_slow", TestStatus::Unfinished))
+    );
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(process_gone(&pid_file));
 }
