@@ -13,6 +13,7 @@
 pub mod exec;
 pub mod http;
 pub mod logs;
+pub mod odoo;
 pub mod postgres;
 pub mod socket;
 
