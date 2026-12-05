@@ -48,6 +48,14 @@ use thiserror::Error;
 use crate::names;
 use crate::python::find_executable;
 
+mod job;
+
+pub use job::{
+    DEFAULT_TIMEOUT, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RunRecord, RunStatus, RunStore,
+    SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent, is_run_id, new_run_id,
+    run_odoo_tests,
+};
+
 /// Folder of a project's test runs, inside the project folder.
 pub const RUNS_DIR: &str = "test-runs";
 

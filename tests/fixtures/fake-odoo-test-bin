@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Fake odoo-bin for OdHive's test runner tests (M19).
+
+Prints Odoo 19 / 20 style test logs for `-d <db> -i <modules> --test-enable
+--test-tags=<spec> --stop-after-init`. Its behaviour comes from the
+environment (the project's [env] in a real project):
+
+  FAKE_TEST_MODE   pass (default), fail, error, crash, exit-after-pass, hang
+  FAKE_ARGS_FILE   write the argument list there, one per line
+  FAKE_PID_FILE    write this process's pid there (to check it was stopped)
+"""
+
+import os
+import sys
+import time
+
+args = sys.argv[1:]
+if os.environ.get("FAKE_ARGS_FILE"):
+    with open(os.environ["FAKE_ARGS_FILE"], "w") as f:
+        f.write("\n".join(args) + "\n")
+if os.environ.get("FAKE_PID_FILE"):
+    with open(os.environ["FAKE_PID_FILE"], "w") as f:
+        f.write(str(os.getpid()))
+
+
+def opt(name):
+    if name in args:
+        return args[args.index(name) + 1]
+    return ""
+
+
+db = opt("-d")
+modules = (opt("-i") or opt("-u")).split(",")
+mode = os.environ.get("FAKE_TEST_MODE", "pass")
+pid = os.getpid()
+
+
+def log(level, logger, msg):
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S") + ",000"
+    print(f"{stamp} {pid} {level} {db} {logger}: {msg}", flush=True)
+
+
+log("INFO", "odoo", "Odoo version 19.0")
+for i, m in enumerate(modules, 1):
+    log("INFO", "odoo.modules.loading", f"Loading module {m} ({i}/{len(modules)})")
+mod = modules[0]
+test_logger = f"odoo.addons.{mod}.tests.test_basic"
+log("INFO", test_logger, "Starting TestBasic.test_ok ...")
+
+if mode == "crash":
+    print("Traceback (most recent call last):", flush=True)
+    print('  File "odoo-bin", line 8, in <module>', flush=True)
+    print("MemoryError", flush=True)
+    sys.exit(1)
+if mode == "hang":
+    log("INFO", test_logger, "Starting TestBasic.test_slow ...")
+    time.sleep(3600)
+    sys.exit(0)
+
+failed = errors = 0
+if mode == "fail":
+    failed = 1
+    log("INFO", test_logger, "Starting TestBasic.test_fail ...")
+    log("ERROR", test_logger, "FAIL: TestBasic.test_fail")
+    print("Traceback (most recent call last):", flush=True)
+    print(f'  File "/addons/{mod}/tests/test_basic.py", line 12, in test_fail', flush=True)
+    print("    self.assertEqual(1, 2)", flush=True)
+    print("AssertionError: 1 != 2", flush=True)
+if mode == "error":
+    errors = 1
+    log("INFO", test_logger, "Starting TestBasic.test_error ...")
+    log("ERROR", test_logger, "ERROR: TestBasic.test_error")
+    print("Traceback (most recent call last):", flush=True)
+    print("ZeroDivisionError: division by zero", flush=True)
+total = 2
+log("INFO", "odoo.tests.stats", f"{mod}: {total} tests 0.05s 12 queries")
+level = "ERROR" if failed or errors else "INFO"
+log(level, "odoo.tests.result", f"{failed} failed, {errors} error(s) of {total} tests when loading database '{db}'")
+log("INFO", "odoo.service.server", "Initiating shutdown")
+if mode == "exit-after-pass":
+    sys.exit(3)
+sys.exit(1 if failed or errors else 0)
