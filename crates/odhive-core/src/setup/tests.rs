@@ -51,6 +51,7 @@ fn new_project(name: &str) -> NewProject {
         instance: Instance::new(DEFAULT_INSTANCE),
         catch_mail: false,
         postgres_container: None,
+        odoo_container: false,
     }
 }
 
@@ -429,4 +430,153 @@ async fn a_rebuild_of_a_native_project_is_refused_before_anything() {
     );
     assert!(events.is_empty());
     assert!(!p.dir().join(VENV_DIR).exists());
+}
+
+// ------------------------------------------------------- Odoo in a container
+
+#[test]
+fn a_project_created_in_a_container_needs_containers_on_and_no_python() {
+    let mut f = fixture();
+    let mut new = new_project("shop");
+    new.odoo_container = true;
+    // Off: refused from the setting alone, nothing made.
+    assert!(matches!(
+        create_project(&mut f.cfg, &f.ws, &new),
+        Err(SetupError::Container(
+            crate::container::ContainerError::Disabled
+        ))
+    ));
+    assert!(!f.ws.projects_dir().join("shop").exists());
+    assert!(f.cfg.projects.is_empty());
+
+    f.cfg.containers.enabled = true;
+    let mut with_python = new.clone();
+    with_python.python = Some(python3());
+    assert!(matches!(
+        create_project(&mut f.cfg, &f.ws, &with_python),
+        Err(SetupError::Project(ProjectError::PythonInContainer))
+    ));
+    assert!(!f.ws.projects_dir().join("shop").exists());
+
+    let p = create_project(&mut f.cfg, &f.ws, &new).expect("create");
+    assert!(p.config.odoo.container);
+    assert!(ProjectConfig::load(p.dir()).expect("load").odoo.container);
+    assert_eq!(
+        container_image(&f.cfg, &p).expect("image").python_label(),
+        "3.12"
+    );
+    // Native stays the default.
+    let native = create_project(&mut f.cfg, &f.ws, &new_project("plain")).expect("create");
+    assert!(!native.config.odoo.container);
+}
+
+const LIST: &str = "GET /v1.41/containers/json?all=1&filters=";
+
+fn removal_script(volume: bool) -> Vec<(String, String)> {
+    use crate::container::fake::step;
+    let mut script = vec![
+        step("GET /v1.41/_ping", "200 OK", "OK"),
+        step(LIST, "200 OK", "[]"),
+        step(LIST, "200 OK", "[]"),
+    ];
+    if volume {
+        let labels = r#"{"Name":"odhive-odoo-shop-venv","Labels":{"io.odhive.managed":"true","io.odhive.role":"odoo","io.odhive.project":"shop","io.odhive.odoo-major":"19","io.odhive.python":"3.12"}}"#;
+        script.push(step(
+            "GET /v1.41/volumes/odhive-odoo-shop-venv",
+            "200 OK",
+            labels,
+        ));
+        script.push(step(
+            "DELETE /v1.41/volumes/odhive-odoo-shop-venv",
+            "204 No Content",
+            "",
+        ));
+    } else {
+        script.push(step(
+            "GET /v1.41/volumes/odhive-odoo-shop-venv",
+            "404 Not Found",
+            r#"{"message":"no such volume"}"#,
+        ));
+    }
+    script
+}
+
+#[tokio::test]
+async fn switching_to_a_container_removes_an_old_venv_volume_and_drops_python() {
+    use crate::container::fake::engine_with;
+
+    let mut f = fixture();
+    let mut new = new_project("shop");
+    new.python = Some(python3());
+    let mut p = create_project(&mut f.cfg, &f.ws, &new).expect("create");
+    fs::create_dir(p.dir().join(VENV_DIR)).expect("host venv");
+
+    // Containers off: refused, nothing saved, no engine.
+    assert!(matches!(
+        switch_odoo_runtime(&f.cfg, &mut p, true).await,
+        Err(SetupError::Container(
+            crate::container::ContainerError::Disabled
+        ))
+    ));
+    assert!(!ProjectConfig::load(p.dir()).expect("load").odoo.container);
+
+    let (dir, _engine, server) = engine_with(removal_script(true));
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(dir.path().join("engine.sock"));
+    let s = switch_odoo_runtime(&f.cfg, &mut p, true)
+        .await
+        .expect("switch");
+    assert_eq!(
+        s,
+        RuntimeSwitch {
+            changed: true,
+            containers: Vec::new(),
+            venv_removed: true,
+            python_cleared: Some(python3()),
+            engine_skipped: false,
+        }
+    );
+    let saved = ProjectConfig::load(p.dir()).expect("load");
+    assert!(saved.odoo.container && saved.python.is_none());
+    assert_eq!(saved, p.config);
+    assert!(p.dir().join(VENV_DIR).is_dir(), "the host venv is kept");
+    assert_eq!(server.await.expect("server").len(), 5);
+
+    // Asking again changes nothing and does not contact the engine.
+    f.cfg.containers.socket = Some(dir.path().join("gone.sock"));
+    let again = switch_odoo_runtime(&f.cfg, &mut p, true)
+        .await
+        .expect("again");
+    assert_eq!(again, RuntimeSwitch::default());
+}
+
+#[tokio::test]
+async fn switching_back_to_this_machine_removes_the_container_side() {
+    use crate::container::fake::engine_with;
+
+    let mut f = fixture();
+    let mut p = container_project(&mut f);
+    let (dir, _engine, server) = engine_with(removal_script(false));
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(dir.path().join("engine.sock"));
+    let s = switch_odoo_runtime(&f.cfg, &mut p, false)
+        .await
+        .expect("switch");
+    assert!(s.changed && !s.venv_removed && !s.engine_skipped && s.python_cleared.is_none());
+    assert!(!ProjectConfig::load(p.dir()).expect("load").odoo.container);
+    assert_eq!(server.await.expect("server").len(), 4);
+}
+
+#[tokio::test]
+async fn switching_back_while_containers_are_off_leaves_the_engine_alone() {
+    let mut f = fixture();
+    let mut p = container_project(&mut f);
+    assert!(!f.cfg.containers.enabled);
+    f.cfg.containers.socket = Some(f.base.join("never.sock"));
+    let s = switch_odoo_runtime(&f.cfg, &mut p, false)
+        .await
+        .expect("switch");
+    assert!(s.changed && s.engine_skipped);
+    assert!(!ProjectConfig::load(p.dir()).expect("load").odoo.container);
+    assert!(!f.base.join("never.sock").exists());
 }

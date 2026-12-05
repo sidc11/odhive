@@ -353,3 +353,177 @@ async fn rebuilding_removes_then_builds_without_the_cache_in_a_setup_job() {
     );
     server.abort();
 }
+
+fn runtime_url(project: &str) -> String {
+    format!("/api/v1/projects/{project}/odoo-runtime")
+}
+
+#[tokio::test]
+async fn while_off_a_project_cannot_go_into_a_container_but_can_come_back() {
+    let env = Env::new();
+    let api = env.app();
+    let socket = env.home.join("engine.sock");
+    let listener = UnixListener::bind(&socket).expect("bind");
+    configure(&env, &socket, false);
+    projects(&env, &api).await;
+    let source = api.add_source(&env.source_dir()).await;
+
+    let (status, body) = api
+        .post(
+            "/api/v1/projects",
+            Some(json!({ "name": "new", "community": source, "odoo_container": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "containers_off", "{body}");
+    assert!(!env.project_dir("new").exists());
+
+    let (status, body) = api
+        .put(&runtime_url("blog"), json!({ "container": true }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "containers_off", "{body}");
+    assert!(
+        !ProjectConfig::load(&env.project_dir("blog"))
+            .expect("load")
+            .odoo
+            .container
+    );
+
+    let (status, body) = api
+        .put(&runtime_url("shop"), json!({ "container": false }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], true);
+    assert_eq!(body["engine_skipped"], true);
+    assert_eq!(body["project"]["odoo_container"], false);
+    assert!(
+        !ProjectConfig::load(&env.project_dir("shop"))
+            .expect("load")
+            .odoo
+            .container
+    );
+
+    // The Odoo images are listed without the engine.
+    let (status, body) = api.get("/api/v1/containers").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["odoo_images"],
+        json!([{ "odoo_major": 19, "python": "3.12" }, { "odoo_major": 20, "python": "3.13" }])
+    );
+
+    let touched = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
+    assert!(touched.is_err(), "the engine socket was used");
+}
+
+#[tokio::test]
+async fn a_project_is_created_in_a_container_and_switched_both_ways() {
+    let env = Env::new();
+    let (api, state, server) = app_with_engine(&env).await;
+    projects(&env, &api).await;
+    let source = api.add_source(&env.source_dir()).await;
+
+    // Created in a container: only the setting, the engine is not asked.
+    let before = lines(&state).len();
+    let (status, body) = api
+        .post(
+            "/api/v1/projects",
+            Some(json!({ "name": "new", "community": source, "odoo_container": true })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["odoo_container"], true);
+    assert_eq!(body["container_python"], "3.12");
+    assert_eq!(lines(&state).len(), before);
+    let (status, body) = api
+        .post(
+            "/api/v1/projects",
+            Some(json!({
+                "name": "py", "community": source, "odoo_container": true,
+                "python": "/usr/bin/python3",
+            })),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status} {body}");
+    assert!(!env.project_dir("py").exists());
+
+    // Container → this machine: shop's container and venv go.
+    let (status, body) = api
+        .put(&runtime_url("shop"), json!({ "container": false }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], true);
+    assert_eq!(body["containers"], json!(["odhive-odoo-shop-main"]));
+    assert_eq!(body["venv_removed"], true);
+    assert_eq!(body["engine_skipped"], false);
+    assert_eq!(body["project"]["odoo_container"], false);
+    assert_eq!(body["project"]["container_python"], "3.12");
+    let seen = lines(&state);
+    assert!(
+        seen.iter()
+            .any(|l| l.starts_with("DELETE /v1.41/volumes/odhive-odoo-shop-venv ")),
+        "{seen:?}"
+    );
+    assert!(seen.iter().all(|l| !l.contains("f0re1gn")), "{seen:?}");
+
+    // Asking for the current setting changes nothing and skips the engine.
+    let before = lines(&state).len();
+    let (status, body) = api
+        .put(&runtime_url("shop"), json!({ "container": false }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["changed"], false);
+    assert_eq!(lines(&state).len(), before);
+
+    // This machine → container: blog's Python setting is dropped.
+    let dir = env.project_dir("blog");
+    let mut config = ProjectConfig::load(&dir).expect("load");
+    config.python = Some("/usr/bin/python3".into());
+    config.save(&dir).expect("save");
+    let (status, body) = api
+        .put(&runtime_url("blog"), json!({ "container": true }))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["python_cleared"], "/usr/bin/python3");
+    let saved = ProjectConfig::load(&dir).expect("load");
+    assert!(saved.odoo.container && saved.python.is_none());
+
+    // Refused while an instance runs, before the engine.
+    let before = lines(&state).len();
+    let run = odhive_core::pidfile::RunDir::new(env.paths.run_dir());
+    run.write(&odhive_core::pidfile::PidRecord {
+        version: odhive_core::pidfile::RECORD_VERSION,
+        project: "crm".into(),
+        instance: "main".into(),
+        process: odhive_core::pidfile::ProcessId::current().expect("me"),
+        http_port: 39_600,
+        gevent_port: 39_650,
+        db: None,
+        odoo_bin: "/src/odoo-bin".into(),
+        supervisor: None,
+    })
+    .expect("record");
+    let (status, body) = api
+        .put(&runtime_url("crm"), json!({ "container": false }))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "odoo_container_in_use", "{body}");
+    assert!(
+        ProjectConfig::load(&env.project_dir("crm"))
+            .expect("load")
+            .odoo
+            .container
+    );
+
+    // Bad requests never reach the engine.
+    let (status, _) = api
+        .put(&runtime_url("nope"), json!({ "container": true }))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = api
+        .put(&runtime_url("blog"), json!({ "container": "yes" }))
+        .await;
+    assert!(status.is_client_error());
+    assert_eq!(lines(&state).len(), before);
+    server.abort();
+}

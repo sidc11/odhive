@@ -54,6 +54,8 @@ export function project(name: string, instances: InstanceView[] = [], extra: Par
     git: [],
     has_venv: true,
     odoo_version: '19.0',
+    odoo_container: false,
+    container_python: '3.12',
     instances,
     ...extra,
   }
@@ -170,6 +172,10 @@ export function containersState(on = false, containers: ContainerView[] = []): C
     engine: on ? { kind: 'podman', version: '5.3.1', rootless: true, socket: '/run/user/1000/podman/podman.sock' } : null,
     problem: null,
     versions: [14, 15, 16, 17, 18].map((major) => ({ major, default: major === 17 })),
+    odoo_images: [
+      { odoo_major: 19, python: '3.12' },
+      { odoo_major: 20, python: '3.13' },
+    ],
     containers: on ? containers : [],
   }
 }

@@ -191,6 +191,8 @@ impl From<SetupError> for ApiError {
                 Self::invalid("python", msg)
             }
             SetupError::NotInContainer(_) => Self::conflict("not_in_container", msg),
+            SetupError::NoOdooImage(_) => Self::invalid("no_odoo_image", msg),
+            SetupError::Container(e) => e.into(),
             SetupError::BrokenVenv(_) => Self::conflict("broken_venv", msg),
             SetupError::Venv(_) => Self::new(StatusCode::INTERNAL_SERVER_ERROR, "venv_failed", msg),
             // Odoo in a container: the engine's own codes (off, unavailable…).

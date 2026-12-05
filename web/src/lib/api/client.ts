@@ -259,6 +259,11 @@ export class ApiClient {
     return this.post('/projects', body)
   }
 
+  /** Runs a project's Odoo in a container (`true`) or on this machine; set it up afterwards. */
+  switchOdooRuntime(name: string, container: boolean): Promise<Ok<'switch_odoo_runtime', 200>> {
+    return this.call('PUT', `/projects/${segment(name)}/odoo-runtime`, { body: { container } })
+  }
+
   removeProject(name: string): Promise<void> {
     return this.call('DELETE', `/projects/${segment(name)}`)
   }

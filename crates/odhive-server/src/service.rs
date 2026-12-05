@@ -26,6 +26,7 @@ use odhive_core::pidfile::{self, PidRecord, RecordState, RunDir};
 use odhive_core::ports::PortOwner;
 use odhive_core::project::ProjectConfig;
 use odhive_core::python::DiscoverOptions;
+use odhive_core::setup;
 use odhive_core::sources::CloneOptions;
 use odhive_core::supervisor::DEFAULT_STOP_TIMEOUT;
 use odhive_core::usage::{Usage, UsageMonitor};
@@ -605,6 +606,34 @@ impl Service {
         let out = edit(&mut project.config)?;
         project.config.save(project.dir())?;
         Ok(out)
+    }
+
+    /// Switches where project `name`'s Odoo runs (see
+    /// [`setup::switch_odoo_runtime`]), serialized with config edits like
+    /// [`Self::edit_project`]. Refused while the project is being set up,
+    /// one of its databases is being worked on, or one of its instances
+    /// runs (`409 odoo_container_in_use`). Returns the project as saved.
+    pub(crate) async fn switch_odoo_runtime(
+        &self,
+        name: &str,
+        container: bool,
+    ) -> ApiResult<(GlobalConfig, LoadedProject, setup::RuntimeSwitch)> {
+        let _guard = self.inner.config_lock.lock().await;
+        let (cfg, mut project) = self.project(name)?;
+        if project.config.odoo.container == container {
+            return Ok((cfg, project, setup::RuntimeSwitch::default()));
+        }
+        self.ensure_not_setting_up(name)?;
+        self.ensure_no_database_job(name)?;
+        let running = self.running_instances(name)?;
+        if !running.is_empty() {
+            return Err(ApiError::conflict(
+                "odoo_container_in_use",
+                format!("stop the instances of {name} first: {}", running.join(", ")),
+            ));
+        }
+        let switched = setup::switch_odoo_runtime(&cfg, &mut project, container).await?;
+        Ok((cfg, project, switched))
     }
 
     /// The project `name`.

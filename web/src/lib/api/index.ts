@@ -109,6 +109,8 @@ export type JobKind = Schemas['JobKind']
 
 /** PostgreSQL servers OdHive runs in Docker / Podman. */
 export type Containers = Schemas['Containers']
+export type OdooImageView = Schemas['OdooImageView']
+export type OdooRuntimeSwitched = Schemas['OdooRuntimeSwitched']
 export type ContainerView = Schemas['ContainerView']
 export type PgVersion = Schemas['PgVersion']
 export type EngineView = Schemas['EngineView']

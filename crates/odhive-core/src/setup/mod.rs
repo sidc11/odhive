@@ -87,6 +87,12 @@ pub enum SetupError {
     /// this machine.
     #[error("{0} runs Odoo on this machine, not in a container; there is nothing to rebuild")]
     NotInContainer(String),
+    /// OdHive builds no container image for this Odoo series.
+    #[error("OdHive has no container for Odoo {0}; run it on this machine")]
+    NoOdooImage(String),
+    /// Docker / Podman: off, unreachable, or it refused.
+    #[error(transparent)]
+    Container(#[from] crate::container::ContainerError),
     /// The existing venv has no interpreter.
     #[error("{0} is not a working venv; recreate it")]
     BrokenVenv(PathBuf),
@@ -183,6 +189,9 @@ pub struct NewProject {
     /// OdHive PostgreSQL container to use (`[postgres] container`); `None` =
     /// PostgreSQL on this machine.
     pub postgres_container: Option<String>,
+    /// Run Odoo in a container OdHive manages (`[odoo] container`); needs
+    /// `[containers] enabled` and no `python`.
+    pub odoo_container: bool,
 }
 
 /// Creates `<workspace>/projects/<name>/` with `addons/`, `data/`, `logs/`,
@@ -209,6 +218,7 @@ pub fn create_project(
         .postgres
         .container
         .clone_from(&new.postgres_container);
+    config.odoo.container = new.odoo_container;
     for p in &new.addons_paths {
         let real = fs::canonicalize(p)
             .ok()
@@ -219,7 +229,16 @@ pub fn create_project(
         }
     }
     config.validate()?;
-    config.resolve_sources(cfg)?;
+    let (community, _) = config.resolve_sources(cfg)?;
+    if new.odoo_container {
+        // Only the setting is read here; the engine is first contacted by setup.
+        if !cfg.containers.enabled {
+            return Err(crate::container::ContainerError::Disabled.into());
+        }
+        if crate::container::odoo::image(community.odoo_version).is_none() {
+            return Err(SetupError::NoOdooImage(community.odoo_version.to_string()));
+        }
+    }
 
     let dir = ws.projects_dir().join(&new.name);
     DirBuilder::new().mode(DIR_MODE).create(&dir).map_err(|e| {
@@ -573,6 +592,9 @@ async fn choose_python(
     });
     Ok(interpreter.path)
 }
+
+mod runtime;
+pub use runtime::{RuntimeSwitch, container_image, switch_odoo_runtime};
 
 #[cfg(test)]
 mod tests;

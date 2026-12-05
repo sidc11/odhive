@@ -75,8 +75,8 @@ export function stepOfError(code: string): StepId {
   }
 }
 
-/** Create errors about the chosen PostgreSQL container (shown next to that choice). */
-const CONTAINER_ERRORS = ['unknown_container', 'containers_off', 'engine_unavailable', 'engine_error']
+/** Create errors about a container choice (shown next to the choices). */
+const CONTAINER_ERRORS = ['unknown_container', 'containers_off', 'engine_unavailable', 'engine_error', 'no_odoo_image']
 
 /** Whether a create error is about a field behind the last step's Advanced switch. */
 export function isAdvancedError(code: string): boolean {
@@ -116,6 +116,8 @@ export class ProjectWizard {
   catchMail = $state(true)
   /** OdHive PostgreSQL container to use; `null` = PostgreSQL on this machine. */
   postgresContainer = $state<string | null>(null)
+  /** Run Odoo (and its Python) in a container OdHive manages; used only while offered. */
+  odooContainer = $state(false)
 
   sources = $state<Loadable<SourceEntry[]>>({ status: 'idle' })
   pythons = $state<Loadable<PythonList>>({ status: 'idle' })
@@ -183,6 +185,23 @@ export class ProjectWizard {
     return this.containers.status === 'ready' && this.containers.value.enabled
   }
 
+  /** Python of the container image for the chosen Odoo series, when OdHive has one. */
+  get containerPython(): string | null {
+    if (this.containers.status !== 'ready') return null
+    const major = Number.parseInt(this.communitySource?.odoo_version ?? '', 10)
+    return this.containers.value.odoo_images.find((i) => i.odoo_major === major)?.python ?? null
+  }
+
+  /** Whether to ask where Odoo runs: containers are on and the series has an image. */
+  get offersOdooContainer(): boolean {
+    return this.offersContainers && this.containerPython !== null
+  }
+
+  /** The project will run Odoo in a container (chosen and still offered). */
+  get inContainer(): boolean {
+    return this.odooContainer && this.offersOdooContainer
+  }
+
   get defaultDb(): string {
     return `${this.name || '<name>'}_${this.instanceId || 'main'}`
   }
@@ -219,7 +238,8 @@ export class ProjectWizard {
 
   /** What is wrong with the Python, server name, database or port fields, or null. */
   get advancedProblem(): string | null {
-    if (this.python !== null) {
+    // A container brings its own Python.
+    if (this.python !== null && !this.inContainer) {
       const python = pathProblem(this.python, 'the path to the Python program')
       if (python) return python
     }
@@ -404,7 +424,7 @@ export class ProjectWizard {
       community: this.community ?? '',
       enterprise: this.enterprise,
       addons_paths: addons,
-      python: this.python,
+      python: this.inContainer ? null : this.python,
       instance: {
         id: this.instanceId,
         db: this.db === '' ? null : this.db,
@@ -412,6 +432,7 @@ export class ProjectWizard {
       },
       catch_mail: this.catchMail,
       postgres_container: this.postgresContainer,
+      odoo_container: this.inContainer,
     }
   }
 

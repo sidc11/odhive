@@ -62,6 +62,25 @@ describe('NewProject', () => {
     )
   })
 
+  it('asks where Odoo runs when containers are on and sends the choice', async () => {
+    const { calls } = renderWizard(envReport(), containersState(true))
+    await screen.findByRole('radio', { name: /Odoo 19\.0/ })
+    await next()
+    await next()
+    const choice = within(await screen.findByTestId('wizard-odoo-runtime'))
+    expect(choice.getByRole('radio', { name: /On this machine/ })).toBeChecked()
+    await fireEvent.click(choice.getByRole('radio', { name: /In a container \(Python 3\.12\)/ }))
+    expect(within(screen.getByTestId('wizard-summary')).getByText(/In a container · Python 3\.12/)).toBeInTheDocument()
+    await fireEvent.input(screen.getByLabelText('Project name'), { target: { value: 'shop' } })
+    await fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await vi.waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/projects')?.body).toMatchObject({
+        odoo_container: true,
+        python: null,
+      }),
+    )
+  })
+
   it('leaves the PostgreSQL question out while containers are off', async () => {
     renderWizard()
     await screen.findByRole('radio', { name: /Odoo 19\.0/ })
@@ -69,6 +88,7 @@ describe('NewProject', () => {
     await next()
     await screen.findByLabelText('Project name')
     expect(screen.queryByTestId('wizard-postgres')).toBeNull()
+    expect(screen.queryByTestId('wizard-odoo-runtime')).toBeNull()
     expect(within(screen.getByTestId('wizard-summary')).getByText('On this machine')).toBeInTheDocument()
   })
 
@@ -110,6 +130,7 @@ describe('NewProject', () => {
       instance: { id: 'main', db: null, http_port: null },
       catch_mail: true,
       postgres_container: null,
+      odoo_container: false,
     })
     expect(within(screen.getByRole('list', { name: 'Setup steps' })).getAllByRole('listitem')).toHaveLength(3)
 
