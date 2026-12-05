@@ -19,6 +19,7 @@
 //! of its argument list (`python odoo-bin …`) with the script on stdin.
 //! Still an argument list: no shell anywhere (principle 5).
 
+use std::borrow::Cow;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -54,6 +55,11 @@ pub const MAX_CONTAINER_INPUT: usize = 48 * 1024;
 /// installing many modules into a big database takes long; natively there
 /// is no limit either).
 pub const ODOO_TOOL_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// How much longer than its caller's own limit a tool container may run
+/// ([`OdooCommand::outlasting`]): the caller stops it first and reports
+/// that limit.
+pub const OUTLAST_GRACE: Duration = Duration::from_secs(60);
 
 /// Where a container project's database tools run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +109,27 @@ impl OdooCommand {
     #[must_use]
     pub fn in_a_container(&self) -> bool {
         self.container.is_some()
+    }
+
+    /// This command for a caller that stops `odoo-bin` itself after `limit`
+    /// (a test run's timeout, up to a day): in a container, the tool
+    /// container's own limit is raised to `limit` plus [`OUTLAST_GRACE`]
+    /// when it is shorter, so the caller's limit is the one that ends the
+    /// run (and is reported as such). Native commands have no limit of
+    /// their own and are returned as they are.
+    #[must_use]
+    pub fn outlasting(&self, limit: Duration) -> Cow<'_, Self> {
+        let wanted = limit.saturating_add(OUTLAST_GRACE);
+        match &self.container {
+            Some(c) if c.timeout < wanted => {
+                let mut longer = self.clone();
+                if let Some(c) = longer.container.as_mut() {
+                    c.timeout = wanted;
+                }
+                Cow::Owned(longer)
+            }
+            _ => Cow::Borrowed(self),
+        }
     }
 
     /// Runs `odoo-bin <args>` with `env` added and `input` on stdin, passing
@@ -227,4 +254,4 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

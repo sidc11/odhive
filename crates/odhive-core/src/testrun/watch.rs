@@ -183,6 +183,12 @@ pub async fn run_watch_job(
             });
         }
     };
+    // A container's own limit must not end a step before the run's does.
+    let odoo = job.odoo.outlasting(job.timeout);
+    let job = TestJob {
+        odoo: odoo.as_ref(),
+        ..job
+    };
     let base = base_database(job.project, job.odoo_version, &job.target.dependencies);
     let database = watch_database(job.project, &base, &module);
     let mut record = RunRecord::start(

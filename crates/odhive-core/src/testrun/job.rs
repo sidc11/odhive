@@ -44,6 +44,12 @@ const MAX_RESULTS_BYTES: u64 = 64 * 1024 * 1024;
 /// Folder of a run's screenshots (failed tours), inside its folder.
 pub const SCREENSHOTS_DIR: &str = "screenshots";
 
+/// `--screenshots` of a run whose `odoo-bin` runs in the project's tool
+/// container: the run's folder on this machine is not mounted there, so it
+/// points into the container's private `/tmp` (removed with it). Container
+/// images have no Chrome, so tours are skipped and nothing is written.
+pub const CONTAINER_SCREENSHOTS: &str = "/tmp/odhive-screenshots";
+
 /// Largest `odoo.log` written for one run; later lines are dropped (the
 /// summary is still read from them).
 pub const MAX_LOG_BYTES: u64 = 64 * 1024 * 1024;
@@ -814,7 +820,14 @@ pub async fn run_odoo_tests(
             return Ok(record);
         }
     };
-    let screenshots = dir.join(SCREENSHOTS_DIR);
+    // A container's own limit must not end the run before `timeout` does.
+    let odoo = odoo.outlasting(timeout);
+    let odoo = odoo.as_ref();
+    let screenshots = if odoo.in_a_container() {
+        PathBuf::from(CONTAINER_SCREENSHOTS)
+    } else {
+        dir.join(SCREENSHOTS_DIR)
+    };
     let plan = RunPlan {
         database: &record.database,
         modules: &record.modules,
