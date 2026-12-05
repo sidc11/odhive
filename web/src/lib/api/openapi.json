@@ -5005,6 +5005,253 @@
         }
       }
     },
+    "/api/v1/projects/{name}/test-runs": {
+      "get": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "The project's test runs, newest first (the last 20 are kept). A run\nOdHive was stopped during is shown as `error` with why.",
+        "operationId": "list_test_runs",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RunRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "Starts running the project's Odoo tests: `scope` names the modules (all\nin the project's addons path, installable, with their dependencies) and\nwhich of their tests run. The run never uses one of the project's\ndatabases: it builds (or reuses) a template database with the\ndependencies, copies it to a run database, installs the tested modules\nthere with `--test-enable`, and drops the copy afterwards. Runs left\nrunning by an OdHive that stopped are cleaned up first (their database\ndropped, recorded as `error`). One run per project at a time\n(`409 job_running`). Follow the job with `/jobs/{id}` or the WebSocket;\nits result is the run record, also kept in `/test-runs`. Cancelling the\njob stops `odoo-bin` and drops the copy.",
+        "operationId": "start_test_run",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartTestRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Run started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid scope, tag spec, module or timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A test run of the project goes, it is being set up, or it has no venv",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/test-runs/{run}": {
+      "get": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "One test run of the project.",
+        "operationId": "get_test_run",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run",
+            "in": "path",
+            "description": "Run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a run id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/test-runs/{run}/log": {
+      "get": {
+        "tags": [
+          "tests"
+        ],
+        "summary": "The `odoo-bin` output of a test run (`text/plain`), as far as it went;\nat most 64 MiB are kept per run (`log_truncated` in the run).",
+        "operationId": "get_test_run_log",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run",
+            "in": "path",
+            "description": "Run id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The log",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a run id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project, run or log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/pythons": {
       "get": {
         "tags": [
@@ -8785,6 +9032,26 @@
                 "description": "The snapshot."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Runs Odoo tests of a project on a throwaway database (one at a time\nper project).",
+            "required": [
+              "project",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "test_run"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name."
+              }
+            }
           }
         ],
         "description": "What a job does."
@@ -9092,6 +9359,26 @@
                 "description": "Instances stopped because they ran on the database."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The ended test run (its status says how the tests went).",
+            "required": [
+              "run",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "test_run"
+                ]
+              },
+              "run": {
+                "$ref": "#/components/schemas/RunRecord",
+                "description": "The run, as recorded in the project's `test-runs/`."
+              }
+            }
           }
         ],
         "description": "What a successful job produced."
@@ -9337,6 +9624,29 @@
               }
             ],
             "description": "Progress of making a database safe."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TestEvent",
+                "description": "Progress of a test run."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "job"
+                ],
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "enum": [
+                      "test_run"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Progress of a test run."
           }
         ],
         "description": "One step of a job's progress."
@@ -12464,6 +12774,110 @@
           }
         }
       },
+      "RunRecord": {
+        "type": "object",
+        "description": "What OdHive keeps about one run (`run.json`).",
+        "required": [
+          "id",
+          "scope",
+          "modules",
+          "spec",
+          "database",
+          "started_at",
+          "status",
+          "chrome"
+        ],
+        "properties": {
+          "chrome": {
+            "type": "boolean",
+            "description": "Whether Chrome was found (browser tests skipped otherwise)."
+          },
+          "database": {
+            "type": "string",
+            "description": "The run database."
+          },
+          "exit_code": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`odoo-bin`'s exit code, when it exited."
+          },
+          "finished_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "End, milliseconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Run id ([`new_run_id`]), also its folder name."
+          },
+          "log_truncated": {
+            "type": "boolean",
+            "description": "Whether `odoo.log` was cut at [`MAX_LOG_BYTES`]."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the run did not finish, for the statuses that say so."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Modules installed with their tests."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What was asked."
+          },
+          "spec": {
+            "type": "string",
+            "description": "The `--test-tags` value."
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Start, milliseconds since the Unix epoch.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus",
+            "description": "How it ended."
+          },
+          "summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Summary",
+                "description": "Odoo's summary line, when it printed one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "RunStatus": {
+        "type": "string",
+        "description": "How a run ended (or that it is still going).",
+        "enum": [
+          "running",
+          "passed",
+          "failed",
+          "error",
+          "timed_out",
+          "cancelled"
+        ]
+      },
       "SafetyLevel": {
         "type": "string",
         "description": "How far a database is made safe, lowest first. Each level includes the\nones before it.",
@@ -12585,6 +12999,74 @@
           "introspected",
           "bundled"
         ]
+      },
+      "Scope": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Every standard test of one module.",
+            "required": [
+              "module",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "module"
+                ]
+              },
+              "module": {
+                "type": "string",
+                "description": "Module name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Every standard test of several modules.",
+            "required": [
+              "modules",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "modules"
+                ]
+              },
+              "modules": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Module names."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A tag spec (`/module`, `:TestClass`, `.test_method`, `-at_install`,\n…); the modules it names are the ones installed.",
+            "required": [
+              "spec",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tags"
+                ]
+              },
+              "spec": {
+                "type": "string",
+                "description": "The spec, checked by [`TagSpec::parse`]."
+              }
+            }
+          }
+        ],
+        "description": "What a run tests, as asked by the UI, the CLI or a tool."
       },
       "ServerFacts": {
         "type": "object",
@@ -13550,6 +14032,33 @@
           "verify-full"
         ]
       },
+      "StartTestRun": {
+        "type": "object",
+        "description": "Starts a test run.",
+        "required": [
+          "scope"
+        ],
+        "properties": {
+          "fresh_base": {
+            "type": "boolean",
+            "description": "Build the template database again even when one with the same\ndependencies is ready (after a dependency's code changed)."
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "What to test: one module, several, or a tag spec naming its modules."
+          },
+          "timeout_secs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Longest the template build and the tests may each take, in seconds\n(1 to 86400; default 3600). The run is stopped after it.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
       "Status": {
         "oneOf": [
           {
@@ -13751,6 +14260,110 @@
         "enum": [
           "stdout",
           "stderr"
+        ]
+      },
+      "Summary": {
+        "type": "object",
+        "description": "Counts from the summary line Odoo prints at the end of a test run.",
+        "required": [
+          "failed",
+          "errors",
+          "total"
+        ],
+        "properties": {
+          "errors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests that raised an error.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Failed tests.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tests run.",
+            "minimum": 0
+          }
+        }
+      },
+      "TestEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A step of [`super::run_test_job`] started.",
+            "required": [
+              "step",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "step"
+                ]
+              },
+              "step": {
+                "$ref": "#/components/schemas/TestStep",
+                "description": "The step."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A line of `odoo-bin` output.",
+            "required": [
+              "line",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "output"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "The line."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Odoo printed its summary.",
+            "required": [
+              "summary",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "summary"
+                ]
+              },
+              "summary": {
+                "$ref": "#/components/schemas/Summary",
+                "description": "The counts."
+              }
+            }
+          }
+        ],
+        "description": "Progress of [`run_odoo_tests`]."
+      },
+      "TestStep": {
+        "type": "string",
+        "description": "A step of [`run_test_job`].",
+        "enum": [
+          "build_base",
+          "copy_base",
+          "run_tests",
+          "cleanup"
         ]
       },
       "Trust": {
@@ -14084,6 +14697,10 @@
     {
       "name": "containers",
       "description": "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"
+    },
+    {
+      "name": "tests",
+      "description": "Running projects' Odoo tests on throwaway databases"
     },
     {
       "name": "jobs",

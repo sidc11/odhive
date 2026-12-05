@@ -364,6 +364,23 @@ fn print_make_safe_event(e: odhive_core::db::MakeSafeEvent) {
     }
 }
 
+fn print_test_event(e: odhive_core::testrun::TestEvent) {
+    use odhive_core::testrun::{TestEvent, TestStep};
+    match e {
+        TestEvent::Step { step } => note(match step {
+            TestStep::BuildBase => "building the test base database…",
+            TestStep::CopyBase => "copying it to the run database…",
+            TestStep::RunTests => "running the tests…",
+            TestStep::Cleanup => "dropping the run database…",
+        }),
+        TestEvent::Summary { summary } => note(format!(
+            "{} failed, {} error(s) of {} tests",
+            summary.failed, summary.errors, summary.total
+        )),
+        TestEvent::Output { .. } => {}
+    }
+}
+
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
 pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
@@ -385,6 +402,7 @@ pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> 
                     print_snapshot_event(e);
                 }
                 JobStep::MakeDatabaseSafe(e) => print_make_safe_event(e),
+                JobStep::TestRun(e) => print_test_event(e),
             }
         }
         steps = steps.max(job.steps.len());

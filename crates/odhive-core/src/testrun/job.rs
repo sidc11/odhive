@@ -57,7 +57,7 @@ const ID_TIME_DIGITS: usize = 13;
 const ID_RANDOM_HEX: usize = 8;
 
 /// What a run tests, as asked by the UI, the CLI or a tool.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Scope {
     /// Every standard test of one module.
@@ -200,7 +200,7 @@ fn collect_dependencies(graph: &DependencyGraph, name: &str, out: &mut BTreeSet<
 }
 
 /// How a run ended (or that it is still going).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum RunStatus {
     /// Started and not recorded as ended. A run found in this state after
@@ -219,7 +219,7 @@ pub enum RunStatus {
 }
 
 /// What OdHive keeps about one run (`run.json`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RunRecord {
     /// Run id ([`new_run_id`]), also its folder name.
     pub id: String,
@@ -280,7 +280,22 @@ impl RunRecord {
             log_truncated: false,
         }
     }
+
+    /// Marks a run left [`RunStatus::Running`] by an OdHive that stopped
+    /// during it as [`RunStatus::Error`], with why. Other runs are kept as
+    /// they are. Whether it changed.
+    pub fn mark_interrupted(&mut self) -> bool {
+        if self.status != RunStatus::Running {
+            return false;
+        }
+        self.status = RunStatus::Error;
+        self.message = Some(INTERRUPTED.to_owned());
+        true
+    }
 }
+
+/// Why a run found running after OdHive restarted did not finish.
+pub const INTERRUPTED: &str = "interrupted: OdHive stopped during this run (its test database is dropped before the next run)";
 
 pub(super) fn now_ms() -> u64 {
     SystemTime::now()
@@ -462,6 +477,40 @@ impl RunStore {
         Ok(record)
     }
 
+    /// Opens the `odoo.log` of run `id` (a plain file, never through a
+    /// link) and gives its size.
+    ///
+    /// # Errors
+    /// [`StoreError::BadId`], [`StoreError::NotFound`] (no such run or no
+    /// log yet) or an I/O error.
+    pub fn open_log(&self, id: &str) -> Result<(File, u64), StoreError> {
+        if !is_run_id(id) {
+            return Err(StoreError::BadId(id.to_owned()));
+        }
+        let dir = self.run_dir(id);
+        let path = dir.join(LOG_FILE);
+        for p in [&dir, &path] {
+            match fs::symlink_metadata(p) {
+                Ok(m) if !m.file_type().is_symlink() => {}
+                Ok(_) => return Err(StoreError::NotFound(id.to_owned())),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    return Err(StoreError::NotFound(id.to_owned()));
+                }
+                Err(e) => return Err(io_err("cannot read", p)(e)),
+            }
+        }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
+            .open(&path)
+            .map_err(io_err("cannot open", &path))?;
+        let meta = file.metadata().map_err(io_err("cannot read", &path))?;
+        if !meta.is_file() {
+            return Err(StoreError::NotFound(id.to_owned()));
+        }
+        Ok((file, meta.len()))
+    }
+
     /// Ids of the runs in the store, newest first. Folders that are not
     /// run ids, and links, are left out.
     ///
@@ -518,7 +567,7 @@ impl RunStore {
 }
 
 /// Progress of [`run_odoo_tests`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum TestEvent {
     /// A step of [`super::run_test_job`] started.

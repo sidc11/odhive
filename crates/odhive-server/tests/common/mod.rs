@@ -101,6 +101,10 @@ impl Env {
         fs::copy(fixture, src.join("odoo-bin")).expect("copy fixture");
         fs::set_permissions(src.join("odoo-bin"), fs::Permissions::from_mode(0o755))
             .expect("chmod");
+        // Test runs (M19): fake-odoo-bin hands them to the file next to it.
+        let tests_fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/fake-odoo-test-bin");
+        fs::copy(tests_fixture, src.join("fake-odoo-test-bin")).expect("copy fixture");
         fs::write(
             src.join("odoo/release.py"),
             "version_info = (19, 0, 0, FINAL, 0, '')\n",

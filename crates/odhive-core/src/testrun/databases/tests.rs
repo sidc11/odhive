@@ -473,3 +473,78 @@ fn chrome_is_looked_up_on_the_projects_path() {
 fn a_free_port_is_not_zero() {
     assert_ne!(free_http_port().unwrap(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrupted_runs_lose_their_database_and_are_recorded() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let s = Setup::new(&pg, &[]).await;
+    let deps = vec!["web".to_owned()];
+    let base = base_database("shop", "19.0", &deps);
+    s.dbs
+        .ensure_base(&s.odoo, &base, &deps, false, &mut no_events())
+        .await
+        .unwrap();
+    pg.sql("CREATE DATABASE shop").await;
+
+    // A run left running by an OdHive that stopped, its copy still there.
+    let t = target("sale", &["web"]);
+    let left_id = "1764930000000-00000001".to_owned();
+    let left = RunRecord::start(
+        left_id.clone(),
+        Scope::Module {
+            module: "sale".into(),
+        },
+        &t,
+        run_database("shop", &left_id),
+        false,
+    );
+    s.store.create(&left).unwrap();
+    s.dbs
+        .copy_base(&base, &left.database, &mut no_events())
+        .await
+        .unwrap();
+    // A record naming a developer database is never dropped (it is
+    // marked all the same).
+    let odd_id = "1764930000001-00000002".to_owned();
+    let mut odd = RunRecord::start(
+        odd_id.clone(),
+        Scope::Module {
+            module: "sale".into(),
+        },
+        &t,
+        "shop".into(),
+        false,
+    );
+    s.store.create(&odd).unwrap();
+    // A finished run is left alone.
+    let done_id = "1764930000002-00000003".to_owned();
+    odd.id = done_id.clone();
+    odd.database = run_database("shop", &done_id);
+    odd.status = RunStatus::Passed;
+    s.store.create(&odd).unwrap();
+
+    let cleaned = s
+        .dbs
+        .clean_interrupted(&s.store, &mut no_events())
+        .await
+        .unwrap();
+    assert_eq!(cleaned, [odd_id.clone(), left_id.clone()]);
+    assert_eq!(databases(&pg).await, [base.clone(), "shop".to_owned()]);
+    for id in [&left_id, &odd_id] {
+        let r = s.store.get(id).unwrap();
+        assert_eq!(r.status, RunStatus::Error);
+        assert_eq!(r.message.as_deref(), Some(crate::testrun::INTERRUPTED));
+    }
+    assert_eq!(s.store.get(&done_id).unwrap().status, RunStatus::Passed);
+    // Nothing left to clean.
+    assert!(
+        s.dbs
+            .clean_interrupted(&s.store, &mut no_events())
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
