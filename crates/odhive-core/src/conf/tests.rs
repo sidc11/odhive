@@ -215,6 +215,7 @@ fn renders_in_stable_order_and_masks_secrets() {
         addons_paths: vec!["/opt/odoo/addons".into(), "/w/p/addons".into()],
         data_dir: "/w/p/data".into(),
         mail_port: None,
+        mail_host: None,
     };
     let options = opts(&[
         ("zz_module_setting", "1"),
@@ -255,6 +256,7 @@ fn the_mail_catcher_replaces_the_projects_smtp_options() {
         addons_paths: vec!["/opt/odoo/addons".into()],
         data_dir: "/w/p/data".into(),
         mail_port: Some(2526),
+        mail_host: None,
     };
     let options = opts(&[
         ("smtp_server", "smtp.example.com"),

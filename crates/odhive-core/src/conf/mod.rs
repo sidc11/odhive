@@ -558,6 +558,9 @@ pub struct ConfContext {
     /// Port of the project's mail catcher, while it is on: Odoo's mail goes
     /// there ([`MAIL_KEYS`]).
     pub mail_port: Option<u16>,
+    /// Host Odoo reaches the mail catcher on; `None` = [`MAIL_HOST`]. Odoo
+    /// in a container reaches it through the host alias instead.
+    pub mail_host: Option<String>,
 }
 
 impl ConfContext {
@@ -577,6 +580,7 @@ impl ConfContext {
             addons_paths,
             data_dir: project_dir.join(DATA_DIR),
             mail_port: None,
+            mail_host: None,
         }
     }
 
@@ -639,7 +643,10 @@ pub fn render(
     let catching = ctx.mail_port.is_some();
     if let Some(port) = ctx.mail_port {
         ordered.extend([
-            ("smtp_server".into(), MAIL_HOST.into()),
+            (
+                "smtp_server".into(),
+                ctx.mail_host.clone().unwrap_or_else(|| MAIL_HOST.into()),
+            ),
             ("smtp_port".into(), port.to_string()),
             ("smtp_ssl".into(), "False".into()),
         ]);

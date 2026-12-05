@@ -175,6 +175,7 @@ impl ToolEnv {
             ports: None,
             network: None,
             cmd,
+            env: std::collections::BTreeMap::new(),
         }
     }
 
@@ -414,7 +415,7 @@ pub fn parse_wait(body: &[u8]) -> Result<i64, ContainerError> {
         serde_json::from_slice(body).map_err(|e| ContainerError::BadResponse(e.to_string()))?;
     if let Some(message) = v["Error"]["Message"].as_str().filter(|m| !m.is_empty()) {
         return Err(ContainerError::BadResponse(format!(
-            "waiting for the tool container: {message}"
+            "waiting for the container: {message}"
         )));
     }
     v["StatusCode"]

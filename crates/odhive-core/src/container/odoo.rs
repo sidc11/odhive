@@ -492,7 +492,13 @@ impl PathMap {
         pairs
             .filter_map(|(from, to)| {
                 let rest = path.strip_prefix(from).ok()?;
-                Some((from.components().count(), to.join(rest)))
+                // `join("")` would add a trailing `/`.
+                let mapped = if rest.as_os_str().is_empty() {
+                    to.clone()
+                } else {
+                    to.join(rest)
+                };
+                Some((from.components().count(), mapped))
             })
             .max_by_key(|(depth, _)| *depth)
             .map(|(_, p)| p)
@@ -521,7 +527,23 @@ pub struct OdooContainerSpec {
     pub network: Option<String>,
     /// Command (argument list, no shell).
     pub cmd: Vec<String>,
+    /// Extra environment variables (the project's `[env]`); names OdHive
+    /// sets itself ([`RESERVED_ENV`]) are refused.
+    pub env: BTreeMap<String, String>,
 }
+
+/// Environment variables every Odoo container gets from OdHive; a project
+/// may not set them.
+pub const RESERVED_ENV: &[&str] = &[
+    "HOME",
+    "PATH",
+    "VIRTUAL_ENV",
+    "PYTHONDONTWRITEBYTECODE",
+    "PYTHONHOME",
+    "PYTHONPATH",
+    "UV_PYTHON",
+    "CONDA_PREFIX",
+];
 
 /// Body of `POST /containers/create` for `spec`.
 ///
@@ -539,6 +561,21 @@ pub fn create_body(spec: &OdooContainerSpec) -> Result<Value, ContainerError> {
         return Err(ContainerError::Invalid(format!(
             "network {network} is not allowed for an Odoo container"
         )));
+    }
+    let mut env = vec![
+        "HOME=/tmp".to_owned(),
+        format!("VIRTUAL_ENV={VENV_TARGET}"),
+        format!("PATH={VENV_TARGET}/bin:/usr/local/bin:/usr/bin:/bin"),
+        "PYTHONDONTWRITEBYTECODE=1".to_owned(),
+    ];
+    for (k, v) in &spec.env {
+        if RESERVED_ENV.contains(&k.as_str()) {
+            return Err(ContainerError::Invalid(format!(
+                "{k} is set by OdHive in an Odoo container; remove it from the project's [env]"
+            )));
+        }
+        crate::names::validate_env_key(k).map_err(|e| ContainerError::Invalid(e.to_string()))?;
+        env.push(format!("{k}={v}"));
     }
     let mut labels: BTreeMap<String, String> = our_labels(ROLE_ODOO);
     labels.insert(LABEL_PROJECT.into(), spec.project.clone());
@@ -563,12 +600,7 @@ pub fn create_body(spec: &OdooContainerSpec) -> Result<Value, ContainerError> {
         "Cmd": spec.cmd,
         "User": spec.user.user,
         "WorkingDir": DATA_TARGET,
-        "Env": [
-            "HOME=/tmp",
-            format!("VIRTUAL_ENV={VENV_TARGET}"),
-            format!("PATH={VENV_TARGET}/bin:/usr/local/bin:/usr/bin:/bin"),
-            "PYTHONDONTWRITEBYTECODE=1",
-        ],
+        "Env": env,
         "Labels": labels,
     });
     if let Some(mode) = spec.user.userns_mode {
@@ -672,6 +704,8 @@ pub use lifecycle::*;
 
 pub mod tool;
 pub use tool::ToolEnv;
+
+pub mod instance;
 
 #[cfg(test)]
 mod tests;

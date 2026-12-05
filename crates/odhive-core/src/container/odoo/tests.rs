@@ -34,6 +34,7 @@ fn spec(root: &Path) -> OdooContainerSpec {
             "-c".into(),
             CONF_TARGET.into(),
         ],
+        env: BTreeMap::new(),
     }
 }
 
@@ -367,6 +368,23 @@ fn nested_mounts_pick_the_longest_match() {
     assert_eq!(
         map.to_container(Path::new("/w/src/odoo/x.py")),
         Some(PathBuf::from("/odhive/source/odoo/x.py"))
+    );
+    // A mount itself maps without a trailing `/` (it ends up in odoo.conf).
+    assert_eq!(
+        map.to_container(Path::new("/w/data")),
+        Some(PathBuf::from("/odhive/data"))
+    );
+    assert_eq!(
+        map.to_container(Path::new("/w/data"))
+            .unwrap()
+            .to_string_lossy(),
+        "/odhive/data"
+    );
+    assert_eq!(
+        map.to_host(Path::new("/odhive/addons/0"))
+            .unwrap()
+            .to_string_lossy(),
+        "/w/src/extra"
     );
 }
 
