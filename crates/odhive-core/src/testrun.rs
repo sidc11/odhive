@@ -58,9 +58,9 @@ pub use databases::{
 };
 
 pub use job::{
-    DEFAULT_TIMEOUT, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RunRecord, RunStatus, RunStore,
-    SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent, is_run_id, new_run_id,
-    run_odoo_tests,
+    DEFAULT_TIMEOUT, INTERRUPTED, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RunRecord, RunStatus,
+    RunStore, SCREENSHOTS_DIR, Scope, ScopeError, StoreError, Target, TestEvent, is_run_id,
+    new_run_id, run_odoo_tests,
 };
 
 /// Folder of a project's test runs, inside the project folder.
@@ -420,7 +420,7 @@ pub fn find_chrome(path_var: &OsStr) -> Option<PathBuf> {
 }
 
 /// Counts from the summary line Odoo prints at the end of a test run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct Summary {
     /// Failed tests.
     pub failed: u32,

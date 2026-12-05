@@ -1,0 +1,310 @@
+//! `/projects/{name}/test-runs`: a project's Odoo tests run on a throwaway
+//! copy of a template database (fake `odoo-bin`, real PostgreSQL).
+
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use odhive_core::project::ProjectConfig;
+use odhive_core::testrun::{RunRecord, RunStore, Scope, TagSpec, Target, run_database};
+use serde_json::{Value, json};
+
+mod common;
+use common::Env;
+use common::pg::TempPg;
+
+const RUNS: &str = "/api/v1/projects/shop/test-runs";
+
+/// Gives project `shop` a venv, a custom module `shop_custom` (depending on
+/// `sale`), and points it and the fake `odoo-bin` at `pg`. `extra` goes to
+/// the project's `[env]` (`FAKE_TEST_MODE`, …).
+async fn set_up(env: &Env, api: &common::Api, pg: &TempPg, http: u16, extra: &[(&str, &str)]) {
+    env.make_runnable("shop", http, http + 3);
+    let dir = env.project_dir("shop");
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    let socket = pg.socket_dir.to_str().expect("utf-8").to_owned();
+    for (k, v) in [
+        ("PGHOST", socket.as_str()),
+        ("PGPORT", "5432"),
+        ("FAKE_PG_BIN", pg.bin.to_str().expect("utf-8")),
+    ]
+    .iter()
+    .chain(extra)
+    {
+        p.env.0.insert((*k).into(), (*v).into());
+    }
+    p.save(&dir).expect("save");
+    let (status, body) = api
+        .put(
+            "/api/v1/projects/shop/options",
+            json!({ "options": {
+                "db_host": socket,
+                "db_port": "5432",
+                "pg_path": pg.bin.to_str().expect("utf-8"),
+            } }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let manifest = |dir: std::path::PathBuf, text: &str| {
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("__manifest__.py"), text).expect("manifest");
+    };
+    manifest(env.source_dir().join("odoo/addons/base"), "{}");
+    manifest(env.source_dir().join("addons/sale"), "{}");
+    manifest(dir.join("addons/shop_custom"), "{'depends': ['sale']}");
+}
+
+fn databases(pg: &TempPg) -> Vec<String> {
+    pg.psql(
+        "postgres",
+        "SELECT datname FROM pg_database WHERE datname NOT IN \
+         ('postgres', 'template0', 'template1') ORDER BY datname",
+    )
+}
+
+fn steps(job: &Value) -> Vec<String> {
+    job["steps"]
+        .as_array()
+        .expect("steps")
+        .iter()
+        .filter(|s| s["event"] == "step")
+        .filter_map(|s| s["step"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn module_scope(module: &str) -> Value {
+    json!({ "scope": { "kind": "module", "module": module } })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn test_runs_are_refused_before_anything_runs() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    set_up(&env, &api, &pg, 18_401, &[]).await;
+
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/nope/test-runs",
+            Some(module_scope("sale")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    for (req, code) in [
+        // Principle 12: a spec can't turn into another option.
+        (
+            json!({ "scope": { "kind": "tags", "spec": "/sale --load=evil" } }),
+            "invalid_tags",
+        ),
+        (
+            json!({ "scope": { "kind": "tags", "spec": "-at_install" } }),
+            "no_module",
+        ),
+        (module_scope("../etc"), "invalid_module"),
+        // Not a module of the project's addons path.
+        (module_scope("stock"), "unknown_modules"),
+        (
+            json!({ "scope": { "kind": "module", "module": "sale" }, "timeout_secs": 0 }),
+            "invalid_timeout",
+        ),
+    ] {
+        let (status, body) = api.post(RUNS, Some(req.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{req}: {body}");
+        assert_eq!(body["error"], code, "{req}: {body}");
+    }
+    let (status, body) = api
+        .post(
+            RUNS,
+            Some(json!({ "scope": { "kind": "module", "module": "sale" }, "shell": "rm" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"], "bad_body");
+
+    let (status, body) = api.get(&format!("{RUNS}/..%2Fx")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "invalid_run_id");
+    let (status, body) = api.get(&format!("{RUNS}/1764930000000-3fa2c91b")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"], "test_run_not_found");
+    let (status, body) = api.get(&format!("{RUNS}/1764930000000-3fa2c91b/log")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
+    let (status, list) = api.get(RUNS).await;
+    assert_eq!((status, list), (StatusCode::OK, json!([])));
+    assert!(databases(&pg).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_tests_on_a_copy_and_leaves_the_developers_databases_alone() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    set_up(&env, &api, &pg, 18_404, &[("FAKE_TEST_MODE", "fail")]).await;
+    pg.psql("postgres", "CREATE DATABASE shop_main");
+    pg.psql(
+        "shop_main",
+        "CREATE TABLE marker (n int); INSERT INTO marker VALUES (1)",
+    );
+
+    // A run OdHive was stopped during: shown as interrupted, its copy
+    // dropped before the next run.
+    let store = RunStore::new(&env.project_dir("shop"));
+    let left_id = "1764930000000-00000001";
+    let left = RunRecord::start(
+        left_id.into(),
+        Scope::Module {
+            module: "shop_custom".into(),
+        },
+        &Target {
+            modules: vec!["shop_custom".into()],
+            dependencies: vec!["sale".into()],
+            spec: TagSpec::parse("/shop_custom").expect("spec"),
+        },
+        run_database("shop", left_id),
+        false,
+    );
+    store.create(&left).expect("record");
+    pg.psql("postgres", &format!("CREATE DATABASE {}", left.database));
+    let (_, list) = api.get(RUNS).await;
+    assert_eq!(list[0]["status"], "error", "{list}");
+    assert!(
+        list[0]["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("interrupted")),
+        "{list}"
+    );
+
+    let (status, job) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "test_run");
+    assert_eq!(job["project"], "shop");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(
+        steps(&done),
+        ["build_base", "copy_base", "run_tests", "cleanup"],
+        "{done}"
+    );
+    let run = done["result"]["run"].clone();
+    assert_eq!(run["status"], "failed", "{run}");
+    assert_eq!(
+        run["summary"],
+        json!({ "failed": 1, "errors": 0, "total": 2 })
+    );
+    assert_eq!(run["modules"], json!(["shop_custom"]));
+    assert_eq!(run["spec"], "/shop_custom");
+    assert_eq!(run["exit_code"], 1);
+    let id = run["id"].as_str().expect("id").to_owned();
+    assert!(
+        done["output"].as_array().expect("output").iter().any(|l| l
+            .as_str()
+            .is_some_and(|l| l.contains("FAIL: TestBasic.test_fail"))),
+        "{done}"
+    );
+
+    // Only the template is left: the run copy and the interrupted run's
+    // copy are dropped, the developer's database is untouched.
+    let dbs = databases(&pg);
+    assert_eq!(dbs.len(), 2, "{dbs:?}");
+    assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
+    assert_eq!(dbs[1], "shop_main");
+    assert_eq!(pg.psql("shop_main", "SELECT n FROM marker"), ["1"]);
+    // The template is never listed as a database of the project.
+    let (_, listed) = api.get("/api/v1/projects/shop/databases").await;
+    let names: Vec<&str> = listed["databases"]
+        .as_array()
+        .expect("databases")
+        .iter()
+        .filter_map(|d| d["name"].as_str())
+        .collect();
+    assert_eq!(names, ["shop_main"], "{listed}");
+
+    let (status, list) = api.get(RUNS).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().map(Vec::len), Some(2), "{list}");
+    assert_eq!(list[0], run, "newest first");
+    assert_eq!(list[1]["id"], left_id);
+    assert_eq!(
+        store.get(left_id).expect("left").status,
+        odhive_core::testrun::RunStatus::Error,
+        "saved as interrupted"
+    );
+    let (status, one) = api.get(&format!("{RUNS}/{id}")).await;
+    assert_eq!((status, one), (StatusCode::OK, run));
+
+    let resp = api
+        .respond(axum::http::Method::GET, &format!("{RUNS}/{id}/log"), None)
+        .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["content-type"], "text/plain; charset=utf-8");
+    let body = http_body_util::BodyExt::collect(resp.into_body())
+        .await
+        .expect("body")
+        .to_bytes();
+    let log = String::from_utf8(body.to_vec()).expect("utf-8");
+    assert!(log.contains("1 failed, 0 error(s) of 2 tests"), "{log}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_run_per_project_and_a_cancel_drops_the_copy() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    set_up(&env, &api, &pg, 18_407, &[("FAKE_TEST_MODE", "hang")]).await;
+
+    let (status, job) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let job_id = job["id"].as_u64().expect("id");
+
+    // Wait until the tests run (the copy exists).
+    let deadline = std::time::Instant::now() + common::JOB_WAIT;
+    loop {
+        let (_, now) = api.get(&format!("/api/v1/jobs/{job_id}")).await;
+        assert_eq!(now["state"], "running", "{now}");
+        if steps(&now).contains(&"run_tests".to_owned()) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{now}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (status, body) = api.post(RUNS, Some(module_scope("shop_custom"))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "job_running");
+    // Running, and shown as running while it goes.
+    let (_, list) = api.get(RUNS).await;
+    assert_eq!(list[0]["status"], "running", "{list}");
+    assert_eq!(databases(&pg).len(), 2, "template and run copy");
+
+    let (status, cancelled) = api
+        .post(&format!("/api/v1/jobs/{job_id}/cancel"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["state"], "cancelled", "{cancelled}");
+    assert!(
+        steps(&cancelled).contains(&"cleanup".to_owned()),
+        "{cancelled}"
+    );
+    let dbs = databases(&pg);
+    assert_eq!(dbs.len(), 1, "only the template is left: {dbs:?}");
+    assert!(dbs[0].starts_with("odhive_tbase_"), "{dbs:?}");
+    let (_, list) = api.get(RUNS).await;
+    assert_eq!(list[0]["status"], "cancelled", "{list}");
+    assert_eq!(list[0]["message"], "cancelled");
+}

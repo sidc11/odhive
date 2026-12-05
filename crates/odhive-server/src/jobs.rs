@@ -24,6 +24,7 @@ use odhive_core::events::{Subscription, Topic};
 use odhive_core::requirements::InstallEvent;
 use odhive_core::setup::{EnvReport, SetupEvent};
 use odhive_core::sources::CloneEvent;
+use odhive_core::testrun::{RunRecord, TestEvent};
 use odhive_core::venv::VenvEvent;
 use serde::Serialize;
 use tokio::sync::{oneshot, watch};
@@ -123,6 +124,12 @@ pub enum JobKind {
         /// The snapshot.
         snapshot: String,
     },
+    /// Runs Odoo tests of a project on a throwaway database (one at a time
+    /// per project).
+    TestRun {
+        /// Project name.
+        project: String,
+    },
 }
 
 impl JobKind {
@@ -205,6 +212,8 @@ pub enum JobStep {
     RestoreSnapshot(SnapshotEvent),
     /// Progress of making a database safe.
     MakeDatabaseSafe(MakeSafeEvent),
+    /// Progress of a test run.
+    TestRun(TestEvent),
 }
 
 /// What a successful job produced.
@@ -289,6 +298,11 @@ pub enum JobResult {
         /// Those started again afterwards.
         restarted: Vec<String>,
     },
+    /// The ended test run (its status says how the tests went).
+    TestRun {
+        /// The run, as recorded in the project's `test-runs/`.
+        run: RunRecord,
+    },
 }
 
 /// A background job.
@@ -349,6 +363,25 @@ pub enum JobEvent {
 
 /// The work of a job.
 pub(crate) type Work = Pin<Box<dyn Future<Output = Result<JobResult, ApiError>> + Send>>;
+
+/// The work of a job that ends itself when cancelled ([`Jobs::spawn_graceful`]):
+/// `None` when it was cancelled.
+pub(crate) type GracefulWork =
+    Pin<Box<dyn Future<Output = Option<Result<JobResult, ApiError>>> + Send>>;
+
+/// Completes when a graceful job is asked to stop ([`Jobs::spawn_graceful`]).
+#[derive(Debug)]
+pub(crate) struct CancelSignal(oneshot::Receiver<()>);
+
+impl CancelSignal {
+    /// Waits for the cancel; never completes when the job can no longer be
+    /// cancelled.
+    pub(crate) async fn cancelled(self) {
+        if self.0.await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
 
 /// The running and recently ended jobs. Cheap to clone.
 #[derive(Debug, Clone)]
@@ -435,7 +468,7 @@ impl Jobs {
     }
 
     /// Starts a job of `kind`; `work` gets a [`Reporter`] for its progress.
-    /// Must be called within a tokio runtime.
+    /// Must be called within a tokio runtime. Cancelling it drops `work`.
     ///
     /// # Errors
     /// `409 job_running` when a job of the same kind runs.
@@ -444,51 +477,8 @@ impl Jobs {
         kind: JobKind,
         work: impl FnOnce(Reporter) -> Work,
     ) -> Result<Job, ApiError> {
-        let (cancel_tx, cancel_rx) = oneshot::channel();
-        let (done_tx, done_rx) = watch::channel(false);
-        let job = {
-            let mut st = self.state();
-            if let Some(other) = st
-                .jobs
-                .values()
-                .find(|s| s.job.state == JobState::Running && s.job.kind == kind)
-            {
-                return Err(ApiError::conflict(
-                    "job_running",
-                    format!("job {} does this already", other.job.id),
-                ));
-            }
-            st.next_id += 1;
-            let id = st.next_id;
-            let job = Job {
-                id,
-                kind,
-                state: JobState::Running,
-                started_at: now_ms(),
-                finished_at: None,
-                steps: Vec::new(),
-                output: Vec::new(),
-                output_dropped: 0,
-                result: None,
-                error: None,
-            };
-            st.jobs.insert(
-                id,
-                Slot {
-                    job: job.clone(),
-                    output: VecDeque::new(),
-                    cancel: Some(cancel_tx),
-                    done: done_rx,
-                },
-            );
-            self.topic.publish(JobEvent::Started { job: job.clone() });
-            job
-        };
-        let reporter = Reporter {
-            jobs: self.clone(),
-            id: job.id,
-        };
-        let fut = work(reporter);
+        let (job, cancel_rx, done_tx) = self.register(kind)?;
+        let fut = work(self.reporter(job.id));
         let jobs = self.clone();
         let id = job.id;
         tokio::spawn(async move {
@@ -501,6 +491,82 @@ impl Jobs {
             done_tx.send_replace(true);
         });
         Ok(job)
+    }
+
+    /// Like [`Jobs::spawn`], but a cancel is handed to `work` as a
+    /// [`CancelSignal`] instead of dropping it, so it can undo what it did
+    /// (async cleanup) and end itself; it returns `None` when it was
+    /// cancelled.
+    ///
+    /// # Errors
+    /// `409 job_running` when a job of the same kind runs.
+    pub(crate) fn spawn_graceful(
+        &self,
+        kind: JobKind,
+        work: impl FnOnce(Reporter, CancelSignal) -> GracefulWork,
+    ) -> Result<Job, ApiError> {
+        let (job, cancel_rx, done_tx) = self.register(kind)?;
+        let fut = work(self.reporter(job.id), CancelSignal(cancel_rx));
+        let jobs = self.clone();
+        let id = job.id;
+        tokio::spawn(async move {
+            let outcome = fut.await;
+            jobs.finish(id, outcome);
+            done_tx.send_replace(true);
+        });
+        Ok(job)
+    }
+
+    fn reporter(&self, id: u64) -> Reporter {
+        Reporter {
+            jobs: self.clone(),
+            id,
+        }
+    }
+
+    /// Records a new running job of `kind`.
+    fn register(
+        &self,
+        kind: JobKind,
+    ) -> Result<(Job, oneshot::Receiver<()>, watch::Sender<bool>), ApiError> {
+        let (cancel_tx, cancel_rx) = oneshot::channel();
+        let (done_tx, done_rx) = watch::channel(false);
+        let mut st = self.state();
+        if let Some(other) = st
+            .jobs
+            .values()
+            .find(|s| s.job.state == JobState::Running && s.job.kind == kind)
+        {
+            return Err(ApiError::conflict(
+                "job_running",
+                format!("job {} does this already", other.job.id),
+            ));
+        }
+        st.next_id += 1;
+        let id = st.next_id;
+        let job = Job {
+            id,
+            kind,
+            state: JobState::Running,
+            started_at: now_ms(),
+            finished_at: None,
+            steps: Vec::new(),
+            output: Vec::new(),
+            output_dropped: 0,
+            result: None,
+            error: None,
+        };
+        st.jobs.insert(
+            id,
+            Slot {
+                job: job.clone(),
+                output: VecDeque::new(),
+                cancel: Some(cancel_tx),
+                done: done_rx,
+            },
+        );
+        self.topic.publish(JobEvent::Started { job: job.clone() });
+        Ok((job, cancel_rx, done_tx))
     }
 
     fn finish(&self, id: u64, outcome: Option<Result<JobResult, ApiError>>) {
@@ -626,7 +692,8 @@ fn output_line(step: &JobStep) -> Option<&str> {
         | JobStep::BackupDatabase(BackupEvent::Output { line })
         | JobStep::SnapshotDatabase(SnapshotEvent::Output { line })
         | JobStep::RestoreSnapshot(SnapshotEvent::Output { line })
-        | JobStep::MakeDatabaseSafe(MakeSafeEvent::Output { line }) => Some(line),
+        | JobStep::MakeDatabaseSafe(MakeSafeEvent::Output { line })
+        | JobStep::TestRun(TestEvent::Output { line }) => Some(line),
         _ => None,
     }
 }
@@ -897,6 +964,68 @@ mod tests {
         let failed = wait_done(&jobs, failed.id).await;
         assert_eq!(failed.state, JobState::Failed);
         assert_eq!(failed.error.map(|e| e.error), Some("python".to_owned()));
+    }
+
+    #[tokio::test]
+    async fn a_graceful_job_cleans_up_before_it_ends() {
+        let jobs = Jobs::new();
+        let kind = JobKind::TestRun {
+            project: "shop".into(),
+        };
+        let cleaned = Arc::new(Mutex::new(false));
+        let flag = cleaned.clone();
+        let job = jobs
+            .spawn_graceful(kind.clone(), move |r, cancel| {
+                Box::pin(async move {
+                    cancel.cancelled().await;
+                    // Async cleanup after the cancel, then the job ends.
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    r.step(JobStep::TestRun(TestEvent::Output {
+                        line: "dropped the copy".into(),
+                    }));
+                    *flag.lock().expect("lock") = true;
+                    None
+                })
+            })
+            .expect("spawn");
+        // One run per project.
+        let busy = jobs
+            .spawn_graceful(kind.clone(), |_, _| Box::pin(async { None }))
+            .expect_err("busy");
+        assert_eq!(busy.code, "job_running");
+        let other = jobs
+            .spawn_graceful(
+                JobKind::TestRun {
+                    project: "other".into(),
+                },
+                |_, _| Box::pin(async { Some(Err(ApiError::internal("x"))) }),
+            )
+            .expect("another project");
+        assert_eq!(wait_done(&jobs, other.id).await.state, JobState::Failed);
+
+        let cancelled = jobs
+            .cancel(job.id, Duration::from_secs(5))
+            .await
+            .expect("cancel");
+        assert_eq!(cancelled.state, JobState::Cancelled);
+        assert!(*cleaned.lock().expect("lock"), "cleanup ran before the end");
+        assert_eq!(cancelled.output, ["dropped the copy"]);
+
+        // A job that ends on its own keeps its result.
+        let done = jobs
+            .spawn_graceful(kind, |_, _| {
+                Box::pin(async {
+                    Some(Ok(JobResult::Setup {
+                        report: EnvReport {
+                            base: None,
+                            python: "/p/.venv/bin/python".into(),
+                            installed: 0,
+                        },
+                    }))
+                })
+            })
+            .expect("spawn after the cancel");
+        assert_eq!(wait_done(&jobs, done.id).await.state, JobState::Succeeded);
     }
 
     #[tokio::test]

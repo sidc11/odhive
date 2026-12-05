@@ -20,6 +20,7 @@ use odhive_core::requirements::RequirementsError;
 use odhive_core::schema::SchemaError;
 use odhive_core::setup::SetupError;
 use odhive_core::sources::SourceError;
+use odhive_core::testrun::{ScopeError, StoreError};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -465,6 +466,33 @@ impl From<ArchiveError> for ApiError {
             | ArchiveError::TooLarge(_)
             | ArchiveError::Bomb { .. } => Self::bad_request("unsafe_archive", msg),
             ArchiveError::Io { .. } | ArchiveError::Cancelled => Self::internal(msg),
+        }
+    }
+}
+
+impl From<ScopeError> for ApiError {
+    fn from(e: ScopeError) -> Self {
+        let msg = e.to_string();
+        match e {
+            ScopeError::Spec(_) => Self::bad_request("invalid_tags", msg),
+            ScopeError::NoModule => Self::bad_request("no_module", msg),
+            ScopeError::TooMany => Self::bad_request("too_many_modules", msg),
+            ScopeError::NotModuleName(_) => Self::bad_request("invalid_module", msg),
+            ScopeError::UnknownModule(_) => Self::bad_request("unknown_modules", msg),
+            ScopeError::Unusable { .. } => Self::bad_request("module_unusable", msg),
+        }
+    }
+}
+
+impl From<StoreError> for ApiError {
+    fn from(e: StoreError) -> Self {
+        let msg = e.to_string();
+        match e {
+            StoreError::BadId(_) => Self::bad_request("invalid_run_id", msg),
+            StoreError::NotFound(_) => Self::not_found("test_run_not_found", msg),
+            StoreError::Io { .. } | StoreError::Record { .. } | StoreError::Random(_) => {
+                Self::internal(msg)
+            }
         }
     }
 }

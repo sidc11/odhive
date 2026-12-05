@@ -945,7 +945,7 @@ pub(super) async fn make_safe(
 }
 
 /// The project's snapshot settings: its server, client tools, folders.
-async fn project_snapshots(
+pub(super) async fn project_snapshots(
     svc: &Service,
     cfg: &GlobalConfig,
     ready: bool,
@@ -1552,7 +1552,7 @@ async fn receive(body: axum::body::Body, path: &Path, limits: UploadLimits) -> A
 /// The project's venv Python on this machine, refused when missing. A
 /// project whose Odoo runs in a container has none here: `launch::prepare`
 /// checks its venv volume instead.
-fn host_python(config: &ProjectConfig, dir: &Path) -> Result<PathBuf, ApiError> {
+pub(super) fn host_python(config: &ProjectConfig, dir: &Path) -> Result<PathBuf, ApiError> {
     let python = venv_python(&dir.join(VENV_DIR));
     if !config.odoo.container && !python.is_file() {
         return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), config.name.clone()).into());
@@ -1563,7 +1563,7 @@ fn host_python(config: &ProjectConfig, dir: &Path) -> Result<PathBuf, ApiError> 
 /// How a database tool runs the project's `odoo-bin`: with the venv Python
 /// on this machine, or in the project's tool container when its Odoo runs in
 /// a container (`prepared` then says where).
-fn odoo_command(
+pub(super) fn odoo_command(
     python: PathBuf,
     community: &Path,
     prepared: launch::Prepared,

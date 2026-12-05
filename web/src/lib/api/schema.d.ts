@@ -1510,6 +1510,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/test-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's test runs, newest first (the last 20 are kept). A run
+         *     OdHive was stopped during is shown as `error` with why.
+         */
+        get: operations["list_test_runs"];
+        put?: never;
+        /**
+         * Starts running the project's Odoo tests: `scope` names the modules (all
+         *     in the project's addons path, installable, with their dependencies) and
+         *     which of their tests run. The run never uses one of the project's
+         *     databases: it builds (or reuses) a template database with the
+         *     dependencies, copies it to a run database, installs the tested modules
+         *     there with `--test-enable`, and drops the copy afterwards. Runs left
+         *     running by an OdHive that stopped are cleaned up first (their database
+         *     dropped, recorded as `error`). One run per project at a time
+         *     (`409 job_running`). Follow the job with `/jobs/{id}` or the WebSocket;
+         *     its result is the run record, also kept in `/test-runs`. Cancelling the
+         *     job stops `odoo-bin` and drops the copy.
+         */
+        post: operations["start_test_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/test-runs/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One test run of the project. */
+        get: operations["get_test_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/test-runs/{run}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The `odoo-bin` output of a test run (`text/plain`), as far as it went;
+         *     at most 64 MiB are kept per run (`log_truncated` in the run).
+         */
+        get: operations["get_test_run_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pythons": {
         parameters: {
             query?: never;
@@ -2974,6 +3044,11 @@ export interface components {
             project: string;
             /** @description The snapshot. */
             snapshot: string;
+        } | {
+            /** @enum {string} */
+            kind: "test_run";
+            /** @description Project name. */
+            project: string;
         };
         /** @description What a successful job produced. */
         JobResult: {
@@ -3056,6 +3131,11 @@ export interface components {
             restarted: string[];
             /** @description Instances stopped because they ran on the database. */
             stopped: string[];
+        } | {
+            /** @enum {string} */
+            kind: "test_run";
+            /** @description The run, as recorded in the project's `test-runs/`. */
+            run: components["schemas"]["RunRecord"];
         };
         /**
          * @description Where a job stands.
@@ -3093,6 +3173,9 @@ export interface components {
         }) | (components["schemas"]["MakeSafeEvent"] & {
             /** @enum {string} */
             job: "make_database_safe";
+        }) | (components["schemas"]["TestEvent"] & {
+            /** @enum {string} */
+            job: "test_run";
         });
         /**
          * @description Severity of a record, in increasing order.
@@ -4328,6 +4411,48 @@ export interface components {
             key: string;
             value: string;
         };
+        /** @description What OdHive keeps about one run (`run.json`). */
+        RunRecord: {
+            /** @description Whether Chrome was found (browser tests skipped otherwise). */
+            chrome: boolean;
+            /** @description The run database. */
+            database: string;
+            /**
+             * Format: int32
+             * @description `odoo-bin`'s exit code, when it exited.
+             */
+            exit_code?: number | null;
+            /**
+             * Format: int64
+             * @description End, milliseconds since the Unix epoch.
+             */
+            finished_at?: number | null;
+            /** @description Run id ([`new_run_id`]), also its folder name. */
+            id: string;
+            /** @description Whether `odoo.log` was cut at [`MAX_LOG_BYTES`]. */
+            log_truncated?: boolean;
+            /** @description Why the run did not finish, for the statuses that say so. */
+            message?: string | null;
+            /** @description Modules installed with their tests. */
+            modules: string[];
+            /** @description What was asked. */
+            scope: components["schemas"]["Scope"];
+            /** @description The `--test-tags` value. */
+            spec: string;
+            /**
+             * Format: int64
+             * @description Start, milliseconds since the Unix epoch.
+             */
+            started_at: number;
+            /** @description How it ended. */
+            status: components["schemas"]["RunStatus"];
+            summary?: components["schemas"]["Summary"] | null;
+        };
+        /**
+         * @description How a run ended (or that it is still going).
+         * @enum {string}
+         */
+        RunStatus: "running" | "passed" | "failed" | "error" | "timed_out" | "cancelled";
         /**
          * @description How far a database is made safe, lowest first. Each level includes the
          *     ones before it.
@@ -4380,6 +4505,23 @@ export interface components {
          * @enum {string}
          */
         SchemaSource: "cached" | "introspected" | "bundled";
+        /** @description What a run tests, as asked by the UI, the CLI or a tool. */
+        Scope: {
+            /** @enum {string} */
+            kind: "module";
+            /** @description Module name. */
+            module: string;
+        } | {
+            /** @enum {string} */
+            kind: "modules";
+            /** @description Module names. */
+            modules: string[];
+        } | {
+            /** @enum {string} */
+            kind: "tags";
+            /** @description The spec, checked by [`TagSpec::parse`]. */
+            spec: string;
+        };
         /** @description What the server says about itself and the role once logged in. */
         ServerFacts: {
             /** @description Whether the role may create databases (`CREATEDB` or superuser). */
@@ -4718,6 +4860,22 @@ export interface components {
          * @enum {string}
          */
         SslMode: "disable" | "allow" | "prefer" | "require" | "verify-ca" | "verify-full";
+        /** @description Starts a test run. */
+        StartTestRun: {
+            /**
+             * @description Build the template database again even when one with the same
+             *     dependencies is ready (after a dependency's code changed).
+             */
+            fresh_base?: boolean;
+            /** @description What to test: one module, several, or a tag spec naming its modules. */
+            scope: components["schemas"]["Scope"];
+            /**
+             * Format: int64
+             * @description Longest the template build and the tests may each take, in seconds
+             *     (1 to 86400; default 3600). The run is stopped after it.
+             */
+            timeout_secs?: number | null;
+        };
         /** @description State of a supervised instance. */
         Status: {
             /**
@@ -4787,6 +4945,46 @@ export interface components {
          * @enum {string}
          */
         Stream: "stdout" | "stderr";
+        /** @description Counts from the summary line Odoo prints at the end of a test run. */
+        Summary: {
+            /**
+             * Format: int32
+             * @description Tests that raised an error.
+             */
+            errors: number;
+            /**
+             * Format: int32
+             * @description Failed tests.
+             */
+            failed: number;
+            /**
+             * Format: int32
+             * @description Tests run.
+             */
+            total: number;
+        };
+        /** @description Progress of [`run_odoo_tests`]. */
+        TestEvent: {
+            /** @enum {string} */
+            event: "step";
+            /** @description The step. */
+            step: components["schemas"]["TestStep"];
+        } | {
+            /** @enum {string} */
+            event: "output";
+            /** @description The line. */
+            line: string;
+        } | {
+            /** @enum {string} */
+            event: "summary";
+            /** @description The counts. */
+            summary: components["schemas"]["Summary"];
+        };
+        /**
+         * @description A step of [`run_test_job`].
+         * @enum {string}
+         */
+        TestStep: "build_base" | "copy_base" | "run_tests" | "cleanup";
         /** @description Why a package is trusted. */
         Trust: {
             /** @description Where. */
@@ -8623,6 +8821,187 @@ export interface operations {
             };
             /** @description PostgreSQL cannot be used */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_test_runs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRecord"][];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_test_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartTestRun"];
+            };
+        };
+        responses: {
+            /** @description Run started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid scope, tag spec, module or timeout */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A test run of the project goes, it is being set up, or it has no venv */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_test_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Run id */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunRecord"];
+                };
+            };
+            /** @description Not a run id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or run */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_test_run_log: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Run id */
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not a run id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project, run or log */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

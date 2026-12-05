@@ -29,7 +29,7 @@ use crate::db::{
 const TEST_ADMIN: &str = "admin";
 
 /// A step of [`run_test_job`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TestStep {
     /// Building the template database (its dependencies, with demo data).
@@ -242,6 +242,48 @@ impl TestDatabases {
             source,
         })?;
         Ok(())
+    }
+
+    /// Runs of `store` left [`RunStatus::Running`] by an OdHive that
+    /// stopped during them: each run database is dropped, then the run is
+    /// recorded as interrupted ([`RunRecord::mark_interrupted`]). A run
+    /// whose database can't be dropped stays as it is, to try again next
+    /// time. Call it only while none of the project's runs goes (one run
+    /// per project at a time). The ids recorded as interrupted.
+    ///
+    /// # Errors
+    /// [`StoreError`] when the store can't be read or a record written.
+    pub async fn clean_interrupted(
+        &self,
+        store: &RunStore,
+        on_event: &mut impl FnMut(TestEvent),
+    ) -> Result<Vec<String>, StoreError> {
+        let mut cleaned = Vec::new();
+        for mut record in store.list()? {
+            if record.status != RunStatus::Running {
+                continue;
+            }
+            // A record holding another name never gets it dropped.
+            let dropped = if is_run_database(&record.database) {
+                self.drop_test_database(&record.database, on_event).await
+            } else {
+                Ok(())
+            };
+            if let Err(why) = dropped {
+                tracing::warn!(db = %record.database, "could not drop the interrupted run's database: {why}");
+                on_event(TestEvent::Output {
+                    line: format!(
+                        "could not drop test database {} of interrupted run {}: {why}",
+                        record.database, record.id
+                    ),
+                });
+                continue;
+            }
+            record.mark_interrupted();
+            store.save(&record)?;
+            cleaned.push(record.id);
+        }
+        Ok(cleaned)
     }
 }
 

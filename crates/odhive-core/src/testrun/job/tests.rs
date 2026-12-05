@@ -515,3 +515,59 @@ async fn a_developer_database_is_never_passed_to_odoo() {
     assert_eq!(done.status, RunStatus::Error);
     assert!(!args_file.exists(), "odoo-bin ran");
 }
+
+#[test]
+fn a_runs_log_is_opened_only_as_a_plain_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RunStore::new(dir.path());
+    let r = record(&id(7));
+    store.create(&r).unwrap();
+    // No log yet.
+    assert!(matches!(
+        store.open_log(&r.id),
+        Err(StoreError::NotFound(_))
+    ));
+    fs::write(store.run_dir(&r.id).join(LOG_FILE), "line 1\n").unwrap();
+    let (mut file, size) = store.open_log(&r.id).unwrap();
+    assert_eq!(size, 7);
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut file, &mut text).unwrap();
+    assert_eq!(text, "line 1\n");
+
+    assert!(matches!(store.open_log("../x"), Err(StoreError::BadId(_))));
+    assert!(matches!(
+        store.open_log(&id(8)),
+        Err(StoreError::NotFound(_))
+    ));
+    // A log that is a link is never followed.
+    let outside = dir.path().join("secret");
+    fs::write(&outside, "secret").unwrap();
+    let log = store.run_dir(&r.id).join(LOG_FILE);
+    fs::remove_file(&log).unwrap();
+    std::os::unix::fs::symlink(&outside, &log).unwrap();
+    assert!(matches!(
+        store.open_log(&r.id),
+        Err(StoreError::NotFound(_))
+    ));
+    // Nor a run folder that is a link.
+    let other = tempfile::tempdir().unwrap();
+    fs::write(other.path().join(LOG_FILE), "x").unwrap();
+    std::os::unix::fs::symlink(other.path(), store.run_dir(&id(9))).unwrap();
+    assert!(matches!(
+        store.open_log(&id(9)),
+        Err(StoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn only_a_running_run_is_marked_interrupted() {
+    let mut r = record(&id(1));
+    assert!(r.mark_interrupted());
+    assert_eq!(r.status, RunStatus::Error);
+    assert_eq!(r.message.as_deref(), Some(super::INTERRUPTED));
+    let mut done = record(&id(2));
+    done.status = RunStatus::Passed;
+    assert!(!done.mark_interrupted());
+    assert_eq!(done.status, RunStatus::Passed);
+    assert_eq!(done.message, None);
+}
