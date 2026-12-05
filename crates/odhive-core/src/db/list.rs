@@ -168,6 +168,10 @@ pub async fn list(
     let permits = Arc::new(Semaphore::new(PARALLEL));
     let mut tasks = JoinSet::new();
     for (name, size_bytes) in rows {
+        // A test run's own copy (M19) is never one to pick or open.
+        if crate::testrun::is_test_database(&name) {
+            continue;
+        }
         if !filter.allows(&name) {
             out.hidden += 1;
             continue;
@@ -246,7 +250,7 @@ pub(super) async fn owned_databases(
 }
 
 /// The server's own message (`Display` only says `db error`).
-pub(super) fn pg_message(e: &tokio_postgres::Error) -> String {
+pub(crate) fn pg_message(e: &tokio_postgres::Error) -> String {
     e.as_db_error()
         .map_or_else(|| e.to_string(), |d| d.message().to_owned())
 }

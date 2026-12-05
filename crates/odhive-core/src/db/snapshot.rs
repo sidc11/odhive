@@ -81,7 +81,7 @@ const BUSY_TRIES: u32 = 5;
 const MAX_DEPTH: usize = 16;
 
 /// Marks a new snapshot read-only and hidden.
-const MARK_SCRIPT: &str =
+pub(crate) const MARK_SCRIPT: &str =
     "ALTER DATABASE :\"name\" WITH IS_TEMPLATE true ALLOW_CONNECTIONS false;\n";
 
 /// Drops a database, a snapshot (template) or not.
@@ -337,7 +337,7 @@ impl Snapshots {
         self.backups_dir.join(SNAPSHOTS_DIR)
     }
 
-    async fn connect(&self) -> Result<Connection, SnapshotError> {
+    pub(crate) async fn connect(&self) -> Result<Connection, SnapshotError> {
         postgres::connect(&self.target, self.timeout)
             .await
             .map_err(|e| {
@@ -352,7 +352,7 @@ impl Snapshots {
 
     /// `psql` running `script` (from stdin) on the maintenance database,
     /// with `vars` as `psql` variables.
-    async fn psql(
+    pub(crate) async fn psql(
         &self,
         conn: &ConnInfo,
         step: SnapshotStep,
@@ -430,7 +430,7 @@ impl Snapshots {
 
     /// Copies `source` to `new` with `createdb --template`, ending other
     /// sessions on `source` first and trying again while it is busy.
-    async fn clone_db(
+    pub(crate) async fn clone_db(
         &self,
         conn: &ConnInfo,
         client: &Client,
@@ -468,7 +468,7 @@ impl Snapshots {
     }
 
     /// Drops `name` (a snapshot or a half-made copy) when it exists.
-    async fn drop_db(
+    pub(crate) async fn drop_db(
         &self,
         conn: &ConnInfo,
         client: &Client,
@@ -824,13 +824,13 @@ impl Snapshots {
 
 /// Where a connection reached the server, for the tools.
 #[derive(Debug, Clone)]
-struct ConnInfo {
+pub(crate) struct ConnInfo {
     place: Place,
     database: &'static str,
 }
 
 impl ConnInfo {
-    fn of(conn: &Connection) -> Self {
+    pub(crate) fn of(conn: &Connection) -> Self {
         Self {
             place: conn.place.clone(),
             database: conn.database,
@@ -922,7 +922,7 @@ async fn terminate(client: &Client, db: &str, on_event: &mut impl FnMut(Snapshot
     }
 }
 
-async fn db_exists(client: &Client, name: &str) -> Result<bool, SnapshotError> {
+pub(crate) async fn db_exists(client: &Client, name: &str) -> Result<bool, SnapshotError> {
     client
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = $1)",
@@ -991,7 +991,7 @@ fn ensure_dir(dir: &Path) -> Result<(), SnapshotError> {
 
 /// Removes `path`: a folder with its contents (links inside removed, never
 /// followed), or a file or link.
-fn remove_path(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_path(path: &Path) -> io::Result<()> {
     match path.symlink_metadata() {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
@@ -1002,14 +1002,14 @@ fn remove_path(path: &Path) -> io::Result<()> {
 
 /// What [`copy_tree`] did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct TreeCopy {
+pub(crate) struct TreeCopy {
     linked: u64,
     copied: u64,
     skipped: u64,
 }
 
 impl TreeCopy {
-    fn summary(&self) -> String {
+    pub(crate) fn summary(&self) -> String {
         let mut line = format!(
             "filestore: {} file(s) hard-linked, {} copied",
             self.linked, self.copied
@@ -1033,7 +1033,10 @@ impl Drop for CancelOnDrop {
     }
 }
 
-async fn copy_tree_blocking(src: PathBuf, dst: PathBuf) -> Result<TreeCopy, SnapshotError> {
+pub(crate) async fn copy_tree_blocking(
+    src: PathBuf,
+    dst: PathBuf,
+) -> Result<TreeCopy, SnapshotError> {
     let cancel = Arc::new(AtomicBool::new(false));
     let _stop = CancelOnDrop(cancel.clone());
     let at = dst.clone();

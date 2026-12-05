@@ -123,6 +123,7 @@ fn run_arguments() {
             "--workers=0",
             "--max-cron-threads=0",
             "--http-port=18069",
+            "--http-interface=127.0.0.1",
             "--screenshots=/p/test-runs/r1/screenshots",
             "--log-level=info",
         ]

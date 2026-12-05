@@ -55,6 +55,7 @@ pub use duplicate::{
     DuplicateError, DuplicateEvent, DuplicateRequest, DuplicateStep, DuplicatedDatabase, UUID_KEY,
     duplicate,
 };
+pub(crate) use list::pg_message;
 pub use list::{Database, DatabaseList, list};
 pub use mail_servers::{MAX_LISTED_SERVERS, MailServer, active_mail_servers};
 pub use make_safe::{
@@ -73,6 +74,7 @@ pub use restore::{
     FINALIZE_RESTORE_SCRIPT, NEUTRALIZED_KEY, PgTools, RestoreError, RestoreEvent, RestoreOptions,
     RestoreRequest, RestoreStep, RestoredDatabase, pg_path_option, restore, template_option,
 };
+pub(crate) use snapshot::{ConnInfo, MARK_SCRIPT, copy_tree_blocking, db_exists, remove_path};
 pub use snapshot::{
     MAX_SNAPSHOT_SOURCE_LEN, RESTORING_SUFFIX, RestoredSnapshot, SNAPSHOTS_DIR, Snapshot,
     SnapshotError, SnapshotEvent, SnapshotStep, Snapshots, parse_snapshot_name, snapshot_name,

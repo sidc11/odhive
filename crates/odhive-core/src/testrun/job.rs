@@ -282,7 +282,7 @@ impl RunRecord {
     }
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
@@ -521,6 +521,11 @@ impl RunStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum TestEvent {
+    /// A step of [`super::run_test_job`] started.
+    Step {
+        /// The step.
+        step: super::TestStep,
+    },
     /// A line of `odoo-bin` output.
     Output {
         /// The line.

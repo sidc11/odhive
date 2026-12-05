@@ -194,6 +194,8 @@ async fn lists_what_odoo_would_offer() {
         "CREATE DATABASE acme_main OWNER dev",
         "CREATE DATABASE acme_test OWNER dev",
         "CREATE DATABASE plain OWNER dev",
+        // A test run's copy (M19) is never listed.
+        "CREATE DATABASE odhive_test_0123456789abcdef OWNER dev",
         "CREATE DATABASE \"odd name;--\" OWNER dev",
         "CREATE DATABASE theirs OWNER other",
         "CREATE DATABASE tmpl OWNER dev IS_TEMPLATE true",
