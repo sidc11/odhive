@@ -5,7 +5,10 @@ Prints Odoo 19 / 20 style test logs for `-d <db> -i <modules> --test-enable
 --test-tags=<spec> --stop-after-init`. Its behaviour comes from the
 environment (the project's [env] in a real project):
 
-  FAKE_TEST_MODE   pass (default), fail, error, crash, exit-after-pass, hang
+  FAKE_TEST_MODE   pass (default), fail, error, setup-error, crash,
+                   exit-after-pass, hang
+  FAKE_ODOO_SERIES 19 (default) or 20: the log shape of that series (Odoo
+                   19 ends each record with a space, 20 doesn't)
   FAKE_ARGS_FILE   write the argument list there, one per line
   FAKE_PID_FILE    write this process's pid there (to check it was stopped)
 """
@@ -32,15 +35,19 @@ def opt(name):
 db = opt("-d")
 modules = (opt("-i") or opt("-u")).split(",")
 mode = os.environ.get("FAKE_TEST_MODE", "pass")
+series = os.environ.get("FAKE_ODOO_SERIES", "19")
+end = " " if series == "19" else ""
 pid = os.getpid()
 
 
-def log(level, logger, msg):
+def log(level, logger, msg, *lines, dbname=None):
+    """One log record; `lines` follow it in the same record (a traceback)."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S") + ",000"
-    print(f"{stamp} {pid} {level} {db} {logger}: {msg}", flush=True)
+    text = "\n".join([f"{stamp} {pid} {level} {dbname or db} {logger}: {msg}", *lines])
+    print(text + end, flush=True)
 
 
-log("INFO", "odoo", "Odoo version 19.0")
+log("INFO", "odoo", f"Odoo version {series}.0", dbname="?")
 for i, m in enumerate(modules, 1):
     log("INFO", "odoo.modules.loading", f"Loading module {m} ({i}/{len(modules)})")
 mod = modules[0]
@@ -64,23 +71,46 @@ if mode == "fail":
     failed = 1
     log("INFO", test_logger, "Starting TestBasic.test_fail ...")
     log("INFO", test_logger, "=" * 70)
-    log("ERROR", test_logger, "FAIL: TestBasic.test_fail")
-    print("Traceback (most recent call last):", flush=True)
-    print(f'  File "/addons/{mod}/tests/test_basic.py", line 12, in test_fail', flush=True)
-    print("    self.assertEqual(1, 2)", flush=True)
-    print("AssertionError: 1 != 2", flush=True)
+    log(
+        "ERROR",
+        test_logger,
+        "FAIL: TestBasic.test_fail",
+        "Traceback (most recent call last):",
+        f'  File "/addons/{mod}/tests/test_basic.py", line 12, in test_fail',
+        "    self.assertEqual(1, 2)",
+        "AssertionError: 1 != 2",
+    )
 if mode == "error":
     errors = 1
     log("INFO", test_logger, "Starting TestBasic.test_error ...")
     log("INFO", test_logger, "=" * 70)
-    log("ERROR", test_logger, "ERROR: TestBasic.test_error")
-    print("Traceback (most recent call last):", flush=True)
-    print("ZeroDivisionError: division by zero", flush=True)
+    log(
+        "ERROR",
+        test_logger,
+        "ERROR: TestBasic.test_error",
+        "Traceback (most recent call last):",
+        "ZeroDivisionError: division by zero",
+    )
 total = 2
+if mode == "setup-error":
+    # A class whose setUpClass raises: its tests never start, so Odoo counts
+    # one error and only the tests that ran.
+    errors = 1
+    total = 1
+    log("INFO", "odoo.tests.suite", "=" * 70)
+    log(
+        "ERROR",
+        "odoo.tests.suite",
+        f"ERROR: setUpClass (odoo.addons.{mod}.tests.test_broken.TestBroken)",
+        "Traceback (most recent call last):",
+        f'  File "/addons/{mod}/tests/test_broken.py", line 9, in setUpClass',
+        "    cls.partner = cls.env['res.partner'].create({'nam': 'x'})",
+        "ValueError: Invalid field 'nam' on model 'res.partner'",
+    )
 log("INFO", "odoo.tests.stats", f"{mod}: {total} tests 0.05s 12 queries")
 level = "ERROR" if failed or errors else "INFO"
-log(level, "odoo.tests.result", f"{failed} failed, {errors} error(s) of {total} tests when loading database '{db}'")
-log("INFO", "odoo.service.server", "Initiating shutdown")
+log(level, "odoo.service.server", f"{failed} failed, {errors} error(s) of {total} tests when loading database '{db}'")
+log("INFO", "odoo.service.server", "Initiating shutdown", dbname="?")
 if mode == "exit-after-pass":
     sys.exit(3)
 sys.exit(1 if failed or errors else 0)
