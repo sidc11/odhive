@@ -83,8 +83,8 @@
     <div class="min-w-0 flex-1">
       <h2 id="containers-heading" class="text-lg font-semibold tracking-tight">PostgreSQL in a container</h2>
       <p class="mt-1 text-sm text-fg-muted">
-        OdHive can run PostgreSQL for your projects in Docker or Podman, so you don't need it installed here. Odoo itself
-        still runs on this machine.
+        OdHive can run PostgreSQL for your projects in Docker or Podman, so you don't need it installed here. Turned on,
+        projects can also run Odoo itself in a container (below).
       </p>
     </div>
     {#if value?.enabled}

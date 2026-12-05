@@ -144,9 +144,9 @@ describe('explain', () => {
   })
 
   it('container refusals say what to do and link This machine where it helps', () => {
-    const off = explain(api('containers_off', 'PostgreSQL in a container is turned off'))
+    const off = explain(api('containers_off', 'containers are turned off'))
     expect(off.problem).toBeNull()
-    expect(off.sentence).toBe('PostgreSQL in a container is turned off.')
+    expect(off.sentence).toBe('Containers are turned off.')
     expect(off.fix).toMatchObject({ kind: 'link', href: '/environment' })
     const engine = explain(api('engine_unavailable', 'no socket'))
     expect(engine.sentence).toBe("OdHive can't reach Docker or Podman.")
@@ -154,6 +154,10 @@ describe('explain', () => {
     expect(helpHref('engine_unavailable')).toBe('/help/troubleshooting#engine_unavailable')
     expect(explain(api('container_in_use', 'stop shop/main first')).steps[0]?.text).toMatch(/Stop the Odoo servers/)
     expect(explain(api('not_ours', 'x')).sentence).toMatch(/not made by OdHive/)
+    expect(explain(api('odoo_container_in_use', 'x')).steps[0]?.text).toMatch(/Stop the project’s Odoo servers/)
+    expect(explain(api('not_in_container', 'x')).sentence).toMatch(/runs Odoo on this machine/)
+    expect(explain(api('setup_running', 'x')).sentence).toMatch(/still setting up/)
+    expect(explain(api('no_odoo_image', 'x')).sentence).toMatch(/no Odoo container/)
   })
 
   it('an unknown problem keeps its message and has no Details', () => {

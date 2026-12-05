@@ -218,11 +218,27 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
       return known('git_missing', "Git isn't installed. OdHive needs it to download Odoo.", message, [], checkMachine)
     case 'containers_off':
       return plain(
-        'PostgreSQL in a container is turned off.',
+        'Containers are turned off.',
         message,
-        [{ text: 'Turn it on under This machine, or use PostgreSQL on this machine.' }],
+        [{ text: 'Turn them on under This machine, or run PostgreSQL and Odoo on this machine.' }],
         checkMachine,
       )
+    case 'odoo_container_in_use':
+      return plain('An Odoo server of this project is running.', message, [
+        { text: 'Stop the project’s Odoo servers, then try again.' },
+      ])
+    case 'not_in_container':
+      return plain('This project runs Odoo on this machine, not in a container.', message, [
+        { text: 'Switch it under the project’s “Run Odoo” first.' },
+      ])
+    case 'setup_running':
+      return plain('OdHive is still setting up this project.', message, [
+        { text: 'Wait until the setup is done, then try again.' },
+      ])
+    case 'no_odoo_image':
+      return plain('OdHive has no Odoo container for this Odoo version.', message, [
+        { text: 'Run this project’s Odoo on this machine.' },
+      ])
     case 'engine_unavailable':
       return known(
         'engine_unavailable',

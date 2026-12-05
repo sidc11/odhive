@@ -2,15 +2,22 @@
   import { onMount } from 'svelte'
   import ContainersPanel from '../lib/containers/ContainersPanel.svelte'
   import type { ContainersStore } from '../lib/containers/containers.svelte'
+  import type { OdooContainersStore } from '../lib/containers/odoo-containers.svelte'
+  import OdooContainersPanel from '../lib/containers/OdooContainersPanel.svelte'
   import CheckCard from '../lib/environment/CheckCard.svelte'
   import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import { worstStatus, type EnvironmentStore } from '../lib/environment.svelte'
-  import { containers as defaultContainers, environment as defaultEnvironment } from '../lib/stores'
+  import {
+    containers as defaultContainers,
+    environment as defaultEnvironment,
+    odooContainers as defaultOdooContainers,
+  } from '../lib/stores'
 
   let {
     environment = defaultEnvironment,
     containers = defaultContainers,
-  }: { environment?: EnvironmentStore; containers?: ContainersStore } = $props()
+    odooContainers = defaultOdooContainers,
+  }: { environment?: EnvironmentStore; containers?: ContainersStore; odooContainers?: OdooContainersStore } = $props()
 
   const state = $derived(environment.state)
   const report = $derived(environment.report)
@@ -96,4 +103,11 @@
   <p class="mt-6 text-sm text-fg-muted">Checking PostgreSQL, Python, wkhtmltopdf, git, uv and Docker / Podman…</p>
 {/if}
 
-<ContainersPanel store={containers} onswitch={() => environment.check()} />
+<ContainersPanel
+  store={containers}
+  onswitch={() => {
+    void environment.check()
+    void odooContainers.load()
+  }}
+/>
+<OdooContainersPanel store={odooContainers} />

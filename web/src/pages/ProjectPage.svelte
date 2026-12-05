@@ -1,11 +1,13 @@
 <script lang="ts">
   import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
-  import { actions, api, mailAlerts, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
+  import { actions, api, containers, fixes, mailAlerts, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
   import AddServerDialog from '../lib/project/AddServerDialog.svelte'
+  import OdooRuntime from '../lib/project/OdooRuntime.svelte'
   import { routeHref, router } from '../lib/router.svelte'
+  import { upCount } from '../lib/status'
 
   let { name }: { name: string } = $props()
 
@@ -13,6 +15,10 @@
   const several = $derived((project?.instances.length ?? 0) > 1)
 
   $effect(() => usage.start())
+  // Whether containers are on decides if "Run Odoo" can switch to a container.
+  $effect(() => {
+    if (containers.state.status === 'idle') void containers.load()
+  })
 
   let adding = $state(false)
 
@@ -60,6 +66,19 @@
       </div>
     {/if}
   </section>
+
+  {#if !project.error}
+    <OdooRuntime
+      {project}
+      {api}
+      containersEnabled={containers.enabled}
+      running={upCount(project) > 0}
+      onswitched={(saved, setup) => {
+        void projects.load()
+        if (setup) void fixes.run({ kind: 'setup', label: 'Set up', project: saved.name, recreate: false })
+      }}
+    />
+  {/if}
 
   {#if adding}
     <AddServerDialog {project} {api} onclose={() => (adding = false)} onadded={() => void projects.load()} />

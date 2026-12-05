@@ -30,6 +30,25 @@ describe('ApiClient', () => {
     expect(calls[0]).toMatchObject({ method: 'PUT', headers: { 'X-OdHive': '1' }, body: { container: true } })
   })
 
+  it("lists, removes and rebuilds projects' Odoo containers", async () => {
+    const removed = { project: 'shop', containers: ['odhive-odoo-shop-main'], venv_removed: true }
+    const { fetcher, calls } = routedFetch({
+      'GET /odoo-containers': [200, { enabled: false, problem: null, projects: [] }],
+      'DELETE /odoo-containers/a%20b': [200, removed],
+      'POST /odoo-containers/shop/rebuild': [202, { id: 3 }],
+    })
+    const client = new ApiClient(fetcher)
+    expect((await client.listOdooContainers()).enabled).toBe(false)
+    expect(await client.removeOdooContainers('a b')).toEqual(removed)
+    expect((await client.rebuildOdooContainer('shop')).id).toBe(3)
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'GET /odoo-containers',
+      'DELETE /odoo-containers/a%20b',
+      'POST /odoo-containers/shop/rebuild',
+    ])
+    expect(calls[1]?.headers).toMatchObject({ 'X-OdHive': '1' })
+  })
+
   it('encodes path segments and query parameters', async () => {
     const page: LogPage = { records: [], next: 5, skipped: 0 }
     const { fetcher, calls } = routedFetch({

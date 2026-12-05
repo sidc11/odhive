@@ -2,9 +2,10 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiClient } from '../lib/api/client'
 import { ContainersStore } from '../lib/containers/containers.svelte'
+import { OdooContainersStore } from '../lib/containers/odoo-containers.svelte'
 import { EnvironmentStore } from '../lib/environment.svelte'
 import { JobsStore } from '../lib/jobs.svelte'
-import { containersState, envReport, routedFetch } from '../test-fixtures'
+import { containersState, envReport, odooContainersState, odooProject, routedFetch } from '../test-fixtures'
 import Environment from './Environment.svelte'
 
 const BROKEN = envReport({
@@ -22,6 +23,12 @@ const BROKEN = envReport({
   uv: { status: 'info', summary: 'Not installed: venvs and requirements use Python’s venv and pip' },
 })
 
+/** An Odoo containers store answering that containers are off. */
+function offOdooContainers(): OdooContainersStore {
+  const { fetcher } = routedFetch({ 'GET /odoo-containers': [200, odooContainersState()] })
+  return new OdooContainersStore(new ApiClient(fetcher), new JobsStore())
+}
+
 /** A containers store answering that the feature is off. */
 function offContainers(): ContainersStore {
   const { fetcher } = routedFetch({ 'GET /containers': [200, containersState()] })
@@ -31,7 +38,7 @@ function offContainers(): ContainersStore {
 function renderPage(report = BROKEN) {
   const { fetcher, calls } = routedFetch({ 'GET /environment': [200, report] })
   const environment = new EnvironmentStore(new ApiClient(fetcher))
-  render(Environment, { environment, containers: offContainers() })
+  render(Environment, { environment, containers: offContainers(), odooContainers: offOdooContainers() })
   return { calls, environment }
 }
 
@@ -153,9 +160,34 @@ describe('Environment', () => {
     expect(calls).toHaveLength(2)
   })
 
+  it("lists projects' Odoo containers next to PostgreSQL ones when containers are on", async () => {
+    const { fetcher } = routedFetch({ 'GET /environment': [200, BROKEN] })
+    const odoo = routedFetch({ 'GET /odoo-containers': [200, odooContainersState(true, [odooProject()])] })
+    const pg = routedFetch({ 'GET /containers': [200, containersState(true, [])] })
+    render(Environment, {
+      environment: new EnvironmentStore(new ApiClient(fetcher)),
+      containers: new ContainersStore(new ApiClient(pg.fetcher), new JobsStore()),
+      odooContainers: new OdooContainersStore(new ApiClient(odoo.fetcher), new JobsStore()),
+    })
+    const panel = await screen.findByTestId('odoo-containers-panel')
+    expect(within(panel).getByRole('heading', { name: 'Odoo in a container' })).toBeInTheDocument()
+    expect(within(panel).getAllByTestId('odoo-container-row')).toHaveLength(1)
+    expect(screen.getByTestId('containers-panel')).toBeInTheDocument()
+  })
+
+  it('shows no Odoo containers panel while containers are off', async () => {
+    renderPage()
+    await screen.findByText('Off. Projects use PostgreSQL on this machine.')
+    expect(screen.queryByTestId('odoo-containers-panel')).toBeNull()
+  })
+
   it('reports a failed check', async () => {
     const { fetcher } = routedFetch({ 'GET /environment': [500, { error: 'internal', message: 'config unreadable' }] })
-    render(Environment, { environment: new EnvironmentStore(new ApiClient(fetcher)), containers: offContainers() })
+    render(Environment, {
+      environment: new EnvironmentStore(new ApiClient(fetcher)),
+      containers: offContainers(),
+      odooContainers: offOdooContainers(),
+    })
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't run the check: config unreadable")
   })
 })

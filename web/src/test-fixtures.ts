@@ -12,6 +12,8 @@ import type {
   ModuleDetail,
   ModuleIndexList,
   ModuleSummary,
+  OdooContainers,
+  OdooProjectView,
   Snapshot,
   EnvCheck,
   EnvCheckReport,
@@ -178,6 +180,29 @@ export function containersState(on = false, containers: ContainerView[] = []): C
     ],
     containers: on ? containers : [],
   }
+}
+
+/** One project's Odoo in a container: `shop` on Odoo 19, a running `main` and the venv. */
+export function odooProject(overrides: Partial<OdooProjectView> = {}): OdooProjectView {
+  const name = overrides.project ?? 'shop'
+  return {
+    project: name,
+    registered: true,
+    in_container: true,
+    odoo_major: 19,
+    python: '3.12',
+    venv: `odhive-odoo-${name}-venv`,
+    venv_size: 314572800,
+    containers: [
+      { name: `odhive-odoo-${name}-main`, instance: 'main', state: 'running', running: true, http_port: 8069, loopback_only: true },
+    ],
+    ...overrides,
+  }
+}
+
+/** `GET /odoo-containers`: off by default; `on` lists `projects`. */
+export function odooContainersState(on = false, projects: OdooProjectView[] = []): OdooContainers {
+  return { enabled: on, problem: null, projects: on ? projects : [] }
 }
 
 /** An environment check report; `overrides` replace checks by id. */
