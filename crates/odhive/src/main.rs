@@ -357,6 +357,74 @@ mod tests {
     }
 
     #[test]
+    fn project_commands_choose_where_odoo_runs() {
+        use crate::cli::{OdooPlace, ProjectCommand};
+        let parse = |args: &[&str]| {
+            let mut all = vec!["odhive", "project"];
+            all.extend_from_slice(args);
+            match Cli::try_parse_from(all) {
+                Ok(Cli {
+                    command: Some(Command::Project(cmd)),
+                    ..
+                }) => Ok(cmd),
+                other => Err(format!("{other:?}")),
+            }
+        };
+        let Ok(ProjectCommand::Add(a)) = parse(&[
+            "create",
+            "shop",
+            "--source",
+            "odoo-19.0",
+            "--odoo-in-container",
+        ]) else {
+            panic!("create");
+        };
+        assert!(a.odoo_in_container);
+        let Ok(ProjectCommand::Add(a)) = parse(&["add", "shop", "--source", "odoo-19.0"]) else {
+            panic!("add");
+        };
+        assert!(!a.odoo_in_container, "on this machine by default");
+        assert!(
+            parse(&[
+                "add",
+                "shop",
+                "--source",
+                "odoo-19.0",
+                "--odoo-in-container",
+                "--python",
+                "/usr/bin/python3",
+            ])
+            .is_err(),
+            "a container brings its own Python"
+        );
+
+        let Ok(ProjectCommand::RunOdoo(r)) = parse(&["run-odoo", "shop", "container"]) else {
+            panic!("run-odoo");
+        };
+        assert_eq!((r.name.as_str(), r.place), ("shop", OdooPlace::Container));
+        assert!(!r.yes && !r.no_setup && !r.no_requirements);
+        let Ok(ProjectCommand::RunOdoo(r)) =
+            parse(&["run-odoo", "shop", "machine", "-y", "--no-setup"])
+        else {
+            panic!("run-odoo");
+        };
+        assert_eq!(r.place, OdooPlace::Machine);
+        assert!(r.yes && r.no_setup);
+        assert!(parse(&["run-odoo", "shop"]).is_err());
+        assert!(parse(&["run-odoo", "shop", "docker"]).is_err());
+        assert!(
+            parse(&[
+                "run-odoo",
+                "shop",
+                "machine",
+                "--no-setup",
+                "--no-requirements"
+            ])
+            .is_err()
+        );
+    }
+
+    #[test]
     fn pg_commands_parse() {
         use crate::cli::PgCommand;
         let parse = |args: &[&str]| {

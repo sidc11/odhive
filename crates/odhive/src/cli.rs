@@ -120,6 +120,7 @@ pub struct ServeArgs {
 #[derive(Debug, Subcommand)]
 pub enum ProjectCommand {
     /// Create a project in the workspace and set up its Python environment.
+    #[command(visible_alias = "create")]
     Add(ProjectAddArgs),
     /// Create or update a project's venv and install its requirements.
     Setup(ProjectSetupArgs),
@@ -130,6 +131,38 @@ pub enum ProjectCommand {
         /// Project name.
         name: String,
     },
+    /// Run a project's Odoo on this machine or in a container OdHive
+    /// manages (refused while one of its instances runs), then set it up
+    /// again. The other side's Odoo containers and venv volume are removed;
+    /// the project's `.venv` folder is kept.
+    RunOdoo(ProjectRunOdooArgs),
+}
+
+/// Where a project's Odoo runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum OdooPlace {
+    /// On this machine, with its own Python.
+    Machine,
+    /// In a container OdHive manages (needs containers on).
+    Container,
+}
+
+#[derive(Debug, Args)]
+pub struct ProjectRunOdooArgs {
+    /// Project name.
+    pub name: String,
+    /// Where its Odoo runs.
+    #[arg(value_enum)]
+    pub place: OdooPlace,
+    /// Switch without asking.
+    #[arg(short, long)]
+    pub yes: bool,
+    /// Only switch; set the project up later with `odhive project setup`.
+    #[arg(long)]
+    pub no_setup: bool,
+    /// Do not install Python requirements in the setup.
+    #[arg(long, conflicts_with = "no_setup")]
+    pub no_requirements: bool,
 }
 
 #[derive(Debug, Args)]
@@ -150,6 +183,10 @@ pub struct ProjectAddArgs {
     /// Only create the project; set up its venv later with `odhive project setup`.
     #[arg(long)]
     pub no_setup: bool,
+    /// Run Odoo (and its Python) in a container OdHive manages instead of
+    /// on this machine. Needs containers on (This machine in the web UI).
+    #[arg(long, conflicts_with = "python")]
+    pub odoo_in_container: bool,
 }
 
 #[derive(Debug, Args)]

@@ -319,6 +319,29 @@
             </p>
           </div>
 
+          {#if wizard.offersOdooContainer}
+            <fieldset class="flex flex-col gap-2" data-testid="wizard-odoo-runtime">
+              <legend class="mb-2 text-sm font-medium">Run Odoo</legend>
+              <label class="flex items-start gap-2 text-sm">
+                <input type="radio" name="wiz-odoo-runtime" class="mt-0.5 accent-accent" value={false} bind:group={wizard.odooContainer} />
+                <span>
+                  <span class="block font-medium">On this machine</span>
+                  <span class="block text-fg-muted">With a Python installed here.</span>
+                </span>
+              </label>
+              <label class="flex items-start gap-2 text-sm">
+                <input type="radio" name="wiz-odoo-runtime" class="mt-0.5 accent-accent" value={true} bind:group={wizard.odooContainer} />
+                <span>
+                  <span class="block font-medium">In a container (Python {wizard.containerPython})</span>
+                  <span class="block text-fg-muted"
+                    >OdHive builds an image with this Python and the system libraries Odoo needs. Use it when this machine's Python can't
+                    run this Odoo.</span
+                  >
+                </span>
+              </label>
+            </fieldset>
+          {/if}
+
           {#if wizard.offersContainers}
             <fieldset class="flex flex-col gap-2" data-testid="wizard-postgres">
               <legend class="mb-2 text-sm font-medium">Where should PostgreSQL run?</legend>
@@ -358,7 +381,7 @@
             <dd class="break-all">addons/{wizard.addons.filter((a) => a !== '').map((a) => `, ${a}`).join('')}</dd>
             <dt class="text-fg-muted">Python</dt>
             <dd class="break-all">
-              {wizard.python ?? 'Automatic'}{wizard.setupNow
+              {wizard.inContainer ? `In a container · Python ${wizard.containerPython}` : (wizard.python ?? 'Automatic')}{wizard.setupNow
                 ? wizard.installRequirements
                   ? ' · set up now, with the packages Odoo needs'
                   : ' · set up now, without installing packages'
@@ -379,7 +402,9 @@
             <div id="wiz-advanced" class="flex flex-col gap-4 rounded-md border border-line p-3">
               <fieldset class="flex flex-col gap-2">
                 <legend class="mb-2 text-sm font-medium" title="Interpreter of the project's virtual environment">Python</legend>
-                {#if wizard.pythons.status === 'loading' || wizard.pythons.status === 'idle'}
+                {#if wizard.inContainer}
+                  <p class="text-sm text-fg-muted">Odoo runs in a container with its own Python {wizard.containerPython}.</p>
+                {:else if wizard.pythons.status === 'loading' || wizard.pythons.status === 'idle'}
                   <p class="text-sm text-fg-muted" role="status">Looking for Python…</p>
                 {:else if wizard.pythons.status === 'error'}
                   <p class="text-sm text-state-crashed" role="alert">{wizard.pythons.message}</p>

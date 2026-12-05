@@ -72,6 +72,7 @@ describe('field checks', () => {
     expect(isAdvancedError('bad_addons_path')).toBe(false)
     expect(isAdvancedError('bad_path')).toBe(true)
     expect(isAdvancedError('unknown_container')).toBe(false)
+    expect(isAdvancedError('no_odoo_image')).toBe(false)
     expect(isAdvancedError('invalid_project')).toBe(true)
   })
 })
@@ -94,6 +95,37 @@ describe('ProjectWizard', () => {
     expect(on.wizard.request().postgres_container).toBe('pg17')
     on.wizard.postgresContainer = 'gone'
     expect(on.wizard.problem('create')).toMatch(/Choose a PostgreSQL container/)
+  })
+
+  it('offers running Odoo in a container with the series Python only while containers are on', async () => {
+    const off = setup({ 'GET /containers': [200, containersState()] })
+    await fillIn(off.wizard)
+    await off.wizard.loadContainers()
+    off.wizard.odooContainer = true
+    expect(off.wizard.offersOdooContainer).toBe(false)
+    expect(off.wizard.request().odoo_container).toBe(false)
+
+    const on = setup({ 'GET /containers': [200, containersState(true)] })
+    await fillIn(on.wizard)
+    await on.wizard.loadContainers()
+    expect(on.wizard.offersOdooContainer).toBe(true)
+    expect(on.wizard.containerPython).toBe('3.12')
+    expect(on.wizard.request().odoo_container).toBe(false)
+    // A container brings its own Python: a picked one is neither checked nor sent.
+    on.wizard.python = 'not absolute'
+    expect(on.wizard.problem('create')).toMatch(/absolute path/)
+    on.wizard.odooContainer = true
+    expect(on.wizard.problem('create')).toBeNull()
+    expect(on.wizard.request()).toMatchObject({ odoo_container: true, python: null })
+
+    // No image for the series: not offered, so not sent.
+    const images = { ...containersState(true), odoo_images: [{ odoo_major: 20, python: '3.13' }] }
+    const other = setup({ 'GET /containers': [200, images] })
+    await fillIn(other.wizard)
+    await other.wizard.loadContainers()
+    other.wizard.odooContainer = true
+    expect(other.wizard.containerPython).toBeNull()
+    expect(other.wizard.request().odoo_container).toBe(false)
   })
 
   it('drops a chosen container that no longer exists, and survives an unreadable list', async () => {
@@ -286,6 +318,7 @@ describe('ProjectWizard', () => {
       instance: { id: 'main', db: 'shop_db', http_port: 8070 },
       catch_mail: true,
       postgres_container: null,
+      odoo_container: false,
     })
     expect(calls.find((c) => c.path === '/projects/shop/setup')?.body).toEqual({ skip_requirements: true })
     // The sidebar learns about the project.

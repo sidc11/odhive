@@ -13,12 +13,17 @@ use odhive_core::names::validate_project_name;
 use odhive_server::api::odoo_containers::{
     OdooContainerView, OdooContainers, OdooProjectView, RemovedOdooContainers,
 };
+use odhive_server::api::projects::OdooRuntimeSwitched;
 use odhive_server::jobs::Job;
+use serde_json::json;
 
 use super::db::{ask, is_yes, size};
 use super::remote::follow_job;
 use super::{note, say, table};
-use crate::cli::{OdooContainerCommand, OdooContainerRebuildArgs, OdooContainerRemoveArgs};
+use crate::cli::{
+    EnvArgs, OdooContainerCommand, OdooContainerRebuildArgs, OdooContainerRemoveArgs, OdooPlace,
+    ProjectRunOdooArgs,
+};
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
 /// Shown when containers are off.
@@ -202,6 +207,101 @@ async fn rebuild(c: &Client, a: &OdooContainerRebuildArgs) -> anyhow::Result<Exi
     Ok(ExitCode::SUCCESS)
 }
 
+// ------------------------------------------------------- project run-odoo
+
+const fn place_words(place: OdooPlace) -> &'static str {
+    match place {
+        OdooPlace::Machine => "on this machine",
+        OdooPlace::Container => "in a container",
+    }
+}
+
+fn run_odoo_question(project: &str, place: OdooPlace) -> String {
+    let gone = match place {
+        OdooPlace::Machine => "Its Odoo containers and venv volume are removed",
+        OdooPlace::Container => {
+            "A venv volume left from before is removed, its own Python setting is dropped"
+        }
+    };
+    format!(
+        "Run the Odoo of {project} {}? {gone} and it is set up again; its .venv folder is kept. [y/N] ",
+        place_words(place)
+    )
+}
+
+/// What the switch did, one line each.
+fn switched_lines(project: &str, place: OdooPlace, s: &OdooRuntimeSwitched) -> Vec<String> {
+    if !s.changed {
+        return vec![format!(
+            "{project} already runs Odoo {}",
+            place_words(place)
+        )];
+    }
+    let mut out = vec![format!("{project} now runs Odoo {}", place_words(place))];
+    let removed = removed_line(&RemovedOdooContainers {
+        project: project.to_owned(),
+        containers: s.containers.clone(),
+        venv_removed: s.venv_removed,
+    });
+    if !removed.starts_with("nothing") {
+        out.push(removed);
+    }
+    if let Some(python) = &s.python_cleared {
+        out.push(format!(
+            "dropped its Python setting ({python}): the container brings its own"
+        ));
+    }
+    if s.engine_skipped {
+        out.push(format!(
+            "containers are off, so Docker / Podman was left alone: once they are on, \
+             `odhive odoo-container remove {project}` cleans up a venv volume left there"
+        ));
+    }
+    out
+}
+
+/// `odhive project run-odoo <project> machine|container`.
+pub async fn run_odoo(c: &Client, a: &ProjectRunOdooArgs) -> anyhow::Result<ExitCode> {
+    let project = &a.name;
+    validate_project_name(project).with_context(|| format!("invalid project name {project:?}"))?;
+    if !a.yes {
+        let answer = ask(&run_odoo_question(project, a.place)).await?;
+        if !is_yes(&answer) {
+            bail!("not switched");
+        }
+    }
+    let body = json!({ "container": a.place == OdooPlace::Container });
+    let switched: OdooRuntimeSwitched = c
+        .call(
+            Method::PUT,
+            &format!("{API}/projects/{project}/odoo-runtime"),
+            Some(&body),
+            SLOW_TIMEOUT,
+        )
+        .await?
+        .json()?;
+    let lines = switched_lines(project, a.place, &switched);
+    for line in &lines {
+        say(line);
+    }
+    if !switched.changed {
+        return Ok(ExitCode::SUCCESS);
+    }
+    if a.no_setup {
+        say(format!(
+            "next: `odhive project setup {project}`, then `odhive start {project}`"
+        ));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let env = EnvArgs {
+        python: None,
+        no_requirements: a.no_requirements,
+    };
+    super::remote::setup(c, project, &env, false).await?;
+    say(format!("ready: `odhive start {project}`"));
+    Ok(ExitCode::SUCCESS)
+}
+
 fn removed_line(r: &RemovedOdooContainers) -> String {
     let mut parts = Vec::new();
     match r.containers.len() {
@@ -296,6 +396,68 @@ mod tests {
         assert!(q.contains("venv volume are removed"), "{q}");
         assert!(q.contains("several minutes"), "{q}");
         assert!(q.ends_with("[y/N] "), "{q}");
+    }
+
+    fn switched(changed: bool) -> OdooRuntimeSwitched {
+        OdooRuntimeSwitched {
+            project: serde_json::from_value(json!({
+                "name": "shop", "path": "/p/shop", "odoo_version": "19.0",
+                "community": "odoo-19.0", "enterprise": null, "addons_paths": [], "git": [],
+                "has_venv": false, "postgres_container": null, "odoo_container": true,
+                "container_python": "3.12", "instances": [],
+            }))
+            .expect("project"),
+            changed,
+            containers: Vec::new(),
+            venv_removed: false,
+            python_cleared: None,
+            engine_skipped: false,
+        }
+    }
+
+    #[test]
+    fn the_switch_says_where_odoo_runs_and_what_went() {
+        assert_eq!(
+            switched_lines("shop", OdooPlace::Container, &switched(false)),
+            ["shop already runs Odoo in a container"]
+        );
+        assert_eq!(
+            switched_lines("shop", OdooPlace::Container, &switched(true)),
+            ["shop now runs Odoo in a container"]
+        );
+        let mut s = switched(true);
+        s.containers = vec!["odhive-odoo-shop-main".into()];
+        s.venv_removed = true;
+        s.python_cleared = Some("/usr/bin/python3.11".into());
+        let lines = switched_lines("shop", OdooPlace::Container, &s);
+        assert_eq!(lines[1], "removed 1 container and the venv volume of shop");
+        assert!(lines[2].contains("/usr/bin/python3.11"), "{lines:?}");
+        let mut s = switched(true);
+        s.engine_skipped = true;
+        let lines = switched_lines("shop", OdooPlace::Machine, &s);
+        assert_eq!(lines[0], "shop now runs Odoo on this machine");
+        assert!(
+            lines[1].contains("odhive odoo-container remove shop"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn the_switch_question_says_what_goes_and_what_stays() {
+        let q = run_odoo_question("shop", OdooPlace::Machine);
+        assert!(
+            q.contains("on this machine") && q.contains("venv volume"),
+            "{q}"
+        );
+        assert!(
+            q.contains(".venv folder is kept") && q.ends_with("[y/N] "),
+            "{q}"
+        );
+        let q = run_odoo_question("shop", OdooPlace::Container);
+        assert!(
+            q.contains("in a container") && q.contains("Python setting"),
+            "{q}"
+        );
     }
 
     #[test]

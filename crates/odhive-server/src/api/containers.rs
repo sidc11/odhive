@@ -92,6 +92,17 @@ pub struct PgVersion {
     pub default: bool,
 }
 
+/// An Odoo series OdHive can run in a container, with the image's Python.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct OdooImageView {
+    /// Odoo major version.
+    #[schema(example = 19)]
+    pub odoo_major: u8,
+    /// Python in the image.
+    #[schema(example = "3.12")]
+    pub python: String,
+}
+
 /// PostgreSQL in a container: whether it is on, the engine and OdHive's
 /// containers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -106,6 +117,9 @@ pub struct Containers {
     pub problem: Option<ErrorBody>,
     /// Versions a new container can have.
     pub versions: Vec<PgVersion>,
+    /// Odoo series a project can run in a container (**Run Odoo in a
+    /// container**), with their Python. Filled while the feature is off too.
+    pub odoo_images: Vec<OdooImageView>,
     /// OdHive's PostgreSQL containers, by name.
     pub containers: Vec<ContainerView>,
 }
@@ -166,6 +180,16 @@ fn versions() -> Vec<PgVersion> {
         .collect()
 }
 
+fn odoo_images() -> Vec<OdooImageView> {
+    odhive_core::container::odoo::IMAGES
+        .iter()
+        .map(|i| OdooImageView {
+            odoo_major: i.odoo_major,
+            python: i.python_label(),
+        })
+        .collect()
+}
+
 /// Projects set to use each container, by container name. Projects whose
 /// files cannot be read are left out.
 fn projects_on(cfg: &GlobalConfig) -> BTreeMap<String, Vec<String>> {
@@ -198,6 +222,7 @@ async fn view_all(svc: &Service) -> ApiResult<Containers> {
         engine: None,
         problem: None,
         versions: versions(),
+        odoo_images: odoo_images(),
         containers: Vec::new(),
     };
     if !cfg.containers.enabled {

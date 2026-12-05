@@ -49,6 +49,7 @@ const project: Project = {
   addons_paths: [],
   git: [{ repo: '/home/dev/OdHive/projects/shop', branch: 'main', commit: null }],
   has_venv: true,
+  odoo_container: false,
   instances: [
     {
       id: 'main',

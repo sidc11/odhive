@@ -81,6 +81,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(projects::get, projects::remove))
         .routes(routes!(projects::schema))
         .routes(routes!(projects::add_instance))
+        .routes(routes!(projects::odoo_runtime))
         .routes(routes!(options::get, options::put))
         .routes(routes!(options::preview))
         .routes(routes!(options::import))

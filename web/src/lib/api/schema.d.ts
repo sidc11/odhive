@@ -1191,6 +1191,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/odoo-runtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Runs project `name`'s Odoo in a container OdHive manages or on this
+         *     machine. Nothing is built: the other side's leftovers on the engine
+         *     (Odoo containers, venv volume) are removed and the setting is saved, so
+         *     the next setup (`POST /projects/{name}/setup`) makes the environment
+         *     afresh. The host `.venv` is kept. Turning the container on needs
+         *     containers on and an Odoo series OdHive has an image for, and drops the
+         *     project's `python`. Refused while one of its instances runs, it is being
+         *     set up, or one of its databases is being worked on. Asking for the
+         *     current setting changes nothing.
+         */
+        put: operations["switch_odoo_runtime"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/open-file": {
         parameters: {
             query?: never;
@@ -1955,6 +1982,11 @@ export interface components {
              */
             enabled: boolean;
             engine?: components["schemas"]["EngineView"] | null;
+            /**
+             * @description Odoo series a project can run in a container (**Run Odoo in a
+             *     container**), with their Python. Filled while the feature is off too.
+             */
+            odoo_images: components["schemas"]["OdooImageView"][];
             problem?: components["schemas"]["ErrorBody"] | null;
             /** @description Versions a new container can have. */
             versions: components["schemas"]["PgVersion"][];
@@ -2054,6 +2086,12 @@ export interface components {
              * @example shop
              */
             name: string;
+            /**
+             * @description Run Odoo (and its Python) in a container OdHive manages (`[odoo]
+             *     container`); omitted = on this machine. Needs containers on, an
+             *     Odoo series OdHive has an image for, and no `python`.
+             */
+            odoo_container?: boolean;
             /**
              * @description OdHive PostgreSQL container the project uses (`[postgres]
              *     container`, see `/containers`); omitted = PostgreSQL on this
@@ -3694,6 +3732,20 @@ export interface components {
              */
             projects: components["schemas"]["OdooProjectView"][];
         };
+        /** @description An Odoo series OdHive can run in a container, with the image's Python. */
+        OdooImageView: {
+            /**
+             * Format: int32
+             * @description Odoo major version.
+             * @example 19
+             */
+            odoo_major: number;
+            /**
+             * @description Python in the image.
+             * @example 3.12
+             */
+            python: string;
+        };
         /** @description One option, merged across all flags that share a config key. */
         OdooOption: components["schemas"]["OptionKind"] & {
             /** @description Default value, if Odoo declares one. */
@@ -3752,6 +3804,33 @@ export interface components {
              * @description Bytes the venv volume uses, when the engine reported it.
              */
             venv_size?: number | null;
+        };
+        /** @description Where a project's Odoo should run. */
+        OdooRuntimeRequest: {
+            /** @description `true`: in a container OdHive manages; `false`: on this machine. */
+            container: boolean;
+        };
+        /** @description What switching where Odoo runs did. */
+        OdooRuntimeSwitched: {
+            /** @description The setting changed (`false`: it was already so; nothing was done). */
+            changed: boolean;
+            /** @description Odoo containers removed, by name. */
+            containers: string[];
+            /**
+             * @description Containers are off, so Docker / Podman was not contacted: a venv
+             *     volume from the container may be left (remove it from This machine
+             *     once containers are on).
+             */
+            engine_skipped: boolean;
+            /** @description The project as saved. */
+            project: components["schemas"]["Project"];
+            /**
+             * @description The project's own Python setting, dropped because the container
+             *     brings its own.
+             */
+            python_cleared?: string | null;
+            /** @description The container's venv volume was removed. */
+            venv_removed: boolean;
         };
         /** @description A source location to open. */
         OpenFile: {
@@ -4016,6 +4095,12 @@ export interface components {
             addons_paths: string[];
             /** @description Community source id. */
             community?: string | null;
+            /**
+             * @description Python of the container image for its Odoo series (`3.12`), when
+             *     OdHive has one: what **Run Odoo in a container** would use.
+             * @example 3.12
+             */
+            container_python?: string | null;
             /** @description Enterprise source id. */
             enterprise?: string | null;
             /** @description Why the project could not be read; the fields below are empty then. */
@@ -4031,6 +4116,8 @@ export interface components {
             instances: components["schemas"]["InstanceView"][];
             /** @description Name. */
             name: string;
+            /** @description Odoo runs in a container OdHive manages; `false` = on this machine. */
+            odoo_container: boolean;
             /** @description Odoo series of its Community source, when that is registered. */
             odoo_version?: string | null;
             /** @description Project folder. */
@@ -5567,7 +5654,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The name or folder is taken, or PostgreSQL in a container is off */
+            /** @description The name or folder is taken, or containers are off */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7692,6 +7779,78 @@ export interface operations {
             };
             /** @description No such project */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    switch_odoo_runtime: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OdooRuntimeRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdooRuntimeSwitched"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Containers are off, or the project is in use */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No container for its Odoo series, or its tool container is at work */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Docker / Podman cannot be reached */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

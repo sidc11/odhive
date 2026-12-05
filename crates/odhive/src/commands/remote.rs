@@ -97,6 +97,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Modules(_)
         | Command::Pg(_)
         | Command::OdooContainer(_)
+        | Command::Project(ProjectCommand::RunOdoo(_))
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("dispatched by the commands module")
@@ -244,6 +245,7 @@ async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCo
         "enterprise": enterprise.map(|e| e.id),
         "addons_paths": addons,
         "python": python,
+        "odoo_container": args.odoo_in_container,
     });
     let project: Project = post_json(c, &format!("{API}/projects"), &body)
         .await?
@@ -269,7 +271,12 @@ async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCo
     Ok(ExitCode::SUCCESS)
 }
 
-async fn setup(c: &Client, name: &str, env: &EnvArgs, recreate: bool) -> anyhow::Result<()> {
+pub(super) async fn setup(
+    c: &Client,
+    name: &str,
+    env: &EnvArgs,
+    recreate: bool,
+) -> anyhow::Result<()> {
     let python = env
         .python
         .as_deref()

@@ -907,7 +907,7 @@
             }
           },
           "409": {
-            "description": "The name or folder is taken, or PostgreSQL in a container is off",
+            "description": "The name or folder is taken, or containers are off",
             "content": {
               "application/json": {
                 "schema": {
@@ -3899,6 +3899,98 @@
         }
       }
     },
+    "/api/v1/projects/{name}/odoo-runtime": {
+      "put": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Runs project `name`'s Odoo in a container OdHive manages or on this\nmachine. Nothing is built: the other side's leftovers on the engine\n(Odoo containers, venv volume) are removed and the setting is saved, so\nthe next setup (`POST /projects/{name}/setup`) makes the environment\nafresh. The host `.venv` is kept. Turning the container on needs\ncontainers on and an Odoo series OdHive has an image for, and drops the\nproject's `python`. Refused while one of its instances runs, it is being\nset up, or one of its databases is being worked on. Asking for the\ncurrent setting changes nothing.",
+        "operationId": "switch_odoo_runtime",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OdooRuntimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdooRuntimeSwitched"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Containers are off, or the project is in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No container for its Odoo series, or its tool container is at work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Docker / Podman cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/open-file": {
       "post": {
         "tags": [
@@ -6076,6 +6168,7 @@
         "required": [
           "enabled",
           "versions",
+          "odoo_images",
           "containers"
         ],
         "properties": {
@@ -6100,6 +6193,13 @@
                 "type": "null"
               }
             ]
+          },
+          "odoo_images": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OdooImageView"
+            },
+            "description": "Odoo series a project can run in a container (**Run Odoo in a\ncontainer**), with their Python. Filled while the feature is off too."
           },
           "problem": {
             "oneOf": [
@@ -6333,6 +6433,10 @@
             "type": "string",
             "description": "Project name (`^[a-z0-9][a-z0-9_-]{0,63}$`).",
             "example": "shop"
+          },
+          "odoo_container": {
+            "type": "boolean",
+            "description": "Run Odoo (and its Python) in a container OdHive manages (`[odoo]\ncontainer`); omitted = on this machine. Needs containers on, an\nOdoo series OdHive has an image for, and no `python`."
           },
           "postgres_container": {
             "type": [
@@ -10892,6 +10996,28 @@
           }
         }
       },
+      "OdooImageView": {
+        "type": "object",
+        "description": "An Odoo series OdHive can run in a container, with the image's Python.",
+        "required": [
+          "odoo_major",
+          "python"
+        ],
+        "properties": {
+          "odoo_major": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Odoo major version.",
+            "example": 19,
+            "minimum": 0
+          },
+          "python": {
+            "type": "string",
+            "description": "Python in the image.",
+            "example": "3.12"
+          }
+        }
+      },
       "OdooOption": {
         "allOf": [
           {
@@ -11024,6 +11150,63 @@
             "format": "int64",
             "description": "Bytes the venv volume uses, when the engine reported it.",
             "minimum": 0
+          }
+        }
+      },
+      "OdooRuntimeRequest": {
+        "type": "object",
+        "description": "Where a project's Odoo should run.",
+        "required": [
+          "container"
+        ],
+        "properties": {
+          "container": {
+            "type": "boolean",
+            "description": "`true`: in a container OdHive manages; `false`: on this machine."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OdooRuntimeSwitched": {
+        "type": "object",
+        "description": "What switching where Odoo runs did.",
+        "required": [
+          "project",
+          "changed",
+          "containers",
+          "venv_removed",
+          "engine_skipped"
+        ],
+        "properties": {
+          "changed": {
+            "type": "boolean",
+            "description": "The setting changed (`false`: it was already so; nothing was done)."
+          },
+          "containers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Odoo containers removed, by name."
+          },
+          "engine_skipped": {
+            "type": "boolean",
+            "description": "Containers are off, so Docker / Podman was not contacted: a venv\nvolume from the container may be left (remove it from This machine\nonce containers are on)."
+          },
+          "project": {
+            "$ref": "#/components/schemas/Project",
+            "description": "The project as saved."
+          },
+          "python_cleared": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The project's own Python setting, dropped because the container\nbrings its own."
+          },
+          "venv_removed": {
+            "type": "boolean",
+            "description": "The container's venv volume was removed."
           }
         }
       },
@@ -11660,6 +11843,7 @@
           "addons_paths",
           "git",
           "has_venv",
+          "odoo_container",
           "instances"
         ],
         "properties": {
@@ -11676,6 +11860,14 @@
               "null"
             ],
             "description": "Community source id."
+          },
+          "container_python": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Python of the container image for its Odoo series (`3.12`), when\nOdHive has one: what **Run Odoo in a container** would use.",
+            "example": "3.12"
           },
           "enterprise": {
             "type": [
@@ -11712,6 +11904,10 @@
           "name": {
             "type": "string",
             "description": "Name."
+          },
+          "odoo_container": {
+            "type": "boolean",
+            "description": "Odoo runs in a container OdHive manages; `false` = on this machine."
           },
           "odoo_version": {
             "type": [

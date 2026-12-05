@@ -68,6 +68,9 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Modules(cmd) => modules::run(&client, cmd).await,
             Command::Pg(cmd) => pg::run(&client, cmd).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
+            Command::Project(ProjectCommand::RunOdoo(args)) => {
+                odoo_container::run_odoo(&client, &args).await
+            }
             Command::Update(args) => remote::update(&client, &args).await,
             Command::Install(args) => remote::install(&client, &args).await,
             _ => unreachable!("needs_service lists these"),
@@ -114,6 +117,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         | Command::Modules(_)
         | Command::Pg(_)
         | Command::OdooContainer(_)
+        | Command::Project(ProjectCommand::RunOdoo(_))
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("run through the service")
@@ -133,6 +137,7 @@ fn needs_service(command: &Command) -> bool {
             | Command::Modules(_)
             | Command::Pg(_)
             | Command::OdooContainer(_)
+            | Command::Project(ProjectCommand::RunOdoo(_))
             | Command::Update(_)
             | Command::Install(_)
     )

@@ -56,6 +56,11 @@ pub struct CreateProject {
     #[serde(default)]
     #[schema(example = "pg17")]
     pub postgres_container: Option<String>,
+    /// Run Odoo (and its Python) in a container OdHive manages (`[odoo]
+    /// container`); omitted = on this machine. Needs containers on, an
+    /// Odoo series OdHive has an image for, and no `python`.
+    #[serde(default)]
+    pub odoo_container: bool,
 }
 
 /// Settings of a project's first instance.
@@ -149,6 +154,12 @@ pub struct Project {
     /// OdHive PostgreSQL container the project uses; `null` = PostgreSQL
     /// on this machine.
     pub postgres_container: Option<String>,
+    /// Odoo runs in a container OdHive manages; `false` = on this machine.
+    pub odoo_container: bool,
+    /// Python of the container image for its Odoo series (`3.12`), when
+    /// OdHive has one: what **Run Odoo in a container** would use.
+    #[schema(example = "3.12")]
+    pub container_python: Option<String>,
     /// Instances, in project order.
     pub instances: Vec<InstanceView>,
 }
@@ -165,6 +176,8 @@ fn broken(entry: &ProjectEntry, error: String) -> Project {
         git: Vec::new(),
         has_venv: false,
         postgres_container: None,
+        odoo_container: false,
+        container_python: None,
         instances: Vec::new(),
     }
 }
@@ -210,6 +223,10 @@ fn view(svc: &Service, cfg: &GlobalConfig, p: &LoadedProject) -> ApiResult<Proje
         git: git_heads(&c.resolved_addons_paths(p.dir())),
         has_venv: venv_python(&p.dir().join(VENV_DIR)).is_file(),
         postgres_container: c.postgres.container.clone(),
+        odoo_container: c.odoo.container,
+        container_python: setup::container_image(cfg, p)
+            .ok()
+            .map(|i| i.python_label()),
         instances,
     })
 }
@@ -264,7 +281,7 @@ pub(super) async fn get(
         (status = CREATED, description = "Created", body = Project),
         (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
         (status = NOT_FOUND, description = "Unknown source or container", body = ErrorBody),
-        (status = CONFLICT, description = "The name or folder is taken, or PostgreSQL in a container is off", body = ErrorBody),
+        (status = CONFLICT, description = "The name or folder is taken, or containers are off", body = ErrorBody),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid input", body = ErrorBody),
         (status = SERVICE_UNAVAILABLE, description = "Docker / Podman cannot be reached", body = ErrorBody),
     ))]
@@ -301,12 +318,77 @@ pub(super) async fn create(
                 instance: req.instance.clone().unwrap_or_default().into_instance(),
                 catch_mail: req.catch_mail,
                 postgres_container: req.postgres_container.clone(),
+                odoo_container: req.odoo_container,
             };
             let project = setup::create_project(cfg, &ws, &new)?;
             Ok((cfg.clone(), project))
         })
         .await?;
     Ok((StatusCode::CREATED, Json(view(&svc, &cfg, &project)?)))
+}
+
+/// Where a project's Odoo should run.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OdooRuntimeRequest {
+    /// `true`: in a container OdHive manages; `false`: on this machine.
+    pub container: bool,
+}
+
+/// What switching where Odoo runs did.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, ToSchema)]
+pub struct OdooRuntimeSwitched {
+    /// The project as saved.
+    pub project: Project,
+    /// The setting changed (`false`: it was already so; nothing was done).
+    pub changed: bool,
+    /// Odoo containers removed, by name.
+    pub containers: Vec<String>,
+    /// The container's venv volume was removed.
+    pub venv_removed: bool,
+    /// The project's own Python setting, dropped because the container
+    /// brings its own.
+    pub python_cleared: Option<String>,
+    /// Containers are off, so Docker / Podman was not contacted: a venv
+    /// volume from the container may be left (remove it from This machine
+    /// once containers are on).
+    pub engine_skipped: bool,
+}
+
+/// Runs project `name`'s Odoo in a container OdHive manages or on this
+/// machine. Nothing is built: the other side's leftovers on the engine
+/// (Odoo containers, venv volume) are removed and the setting is saved, so
+/// the next setup (`POST /projects/{name}/setup`) makes the environment
+/// afresh. The host `.venv` is kept. Turning the container on needs
+/// containers on and an Odoo series OdHive has an image for, and drops the
+/// project's `python`. Refused while one of its instances runs, it is being
+/// set up, or one of its databases is being worked on. Asking for the
+/// current setting changes nothing.
+#[utoipa::path(operation_id = "switch_odoo_runtime", put, path = "/projects/{name}/odoo-runtime", tag = "projects",
+    params(("name" = String, Path, description = "Project name")),
+    request_body = OdooRuntimeRequest,
+    responses(
+        (status = OK, description = "Saved", body = OdooRuntimeSwitched),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+        (status = CONFLICT, description = "Containers are off, or the project is in use", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "No container for its Odoo series, or its tool container is at work", body = ErrorBody),
+        (status = SERVICE_UNAVAILABLE, description = "Docker / Podman cannot be reached", body = ErrorBody),
+    ))]
+pub(super) async fn odoo_runtime(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+    Body(req): Body<OdooRuntimeRequest>,
+) -> ApiResult<Json<OdooRuntimeSwitched>> {
+    let (cfg, project, switched) = svc.switch_odoo_runtime(&name, req.container).await?;
+    Ok(Json(OdooRuntimeSwitched {
+        project: view(&svc, &cfg, &project)?,
+        changed: switched.changed,
+        containers: switched.containers,
+        venv_removed: switched.venv_removed,
+        python_cleared: switched.python_cleared.map(|p| p.display().to_string()),
+        engine_skipped: switched.engine_skipped,
+    }))
 }
 
 /// Only registered source ids are accepted; registering paths is `/sources`'

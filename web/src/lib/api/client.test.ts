@@ -23,6 +23,13 @@ describe('ApiClient', () => {
     })
   })
 
+  it('switches where a project runs Odoo with PUT', async () => {
+    const switched = { project: project('shop'), changed: true, containers: [], venv_removed: false, python_cleared: null, engine_skipped: false }
+    const { fetcher, calls } = routedFetch({ 'PUT /projects/shop/odoo-runtime': [200, switched] })
+    expect(await new ApiClient(fetcher).switchOdooRuntime('shop', true)).toEqual(switched)
+    expect(calls[0]).toMatchObject({ method: 'PUT', headers: { 'X-OdHive': '1' }, body: { container: true } })
+  })
+
   it('encodes path segments and query parameters', async () => {
     const page: LogPage = { records: [], next: 5, skipped: 0 }
     const { fetcher, calls } = routedFetch({
