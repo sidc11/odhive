@@ -26,6 +26,7 @@ const HELP = [
   'help:client-database',
   'help:mail',
   'help:postgres-container',
+  'help:odoo-container',
   'help:logs',
   'help:settings',
   'help:troubleshooting',
@@ -53,6 +54,7 @@ describe('buildCommands', () => {
     expect(search(commands, 'smtp')[0]?.command.id).toBe('help:mail')
     expect(search(commands, 'uninstall')[0]?.command.id).toBe('help:modules')
     expect(search(commands, 'rootless')[0]?.command.id).toBe('help:postgres-container')
+    expect(search(commands, 'rebuild')[0]?.command.id).toBe('help:odoo-container')
     expect(search(commands, 'anonymize')[0]?.command.id).toBe('help:client-database')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })

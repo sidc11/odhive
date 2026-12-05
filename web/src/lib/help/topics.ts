@@ -16,6 +16,7 @@ export const HELP_TOPIC_IDS = [
   'client-database',
   'mail',
   'postgres-container',
+  'odoo-container',
   'logs',
   'settings',
   'troubleshooting',
@@ -178,13 +179,13 @@ export const PROBLEM_HELP: Record<Problem, Omit<Section, 'id'>> = {
   engine_unavailable: {
     heading: "OdHive can't reach Docker or Podman",
     blocks: [
-      p('A project set to an OdHive PostgreSQL container needs the engine running. The **Docker / Podman** check on [This machine](/environment) says what is wrong:'),
+      p('A project set to an OdHive PostgreSQL container, or to run Odoo in a container, needs the engine running. The **Docker / Podman** check on [This machine](/environment) says what is wrong:'),
       list(
         '**No Docker or Podman socket found** — Podman (or Docker) isn’t installed, or its socket isn’t started. For rootless Podman: `systemctl --user enable --now podman.socket`.',
         '**The container engine is not running** — start it with the command the check shows, then press **Check again**.',
         '**No permission to use** the socket — it belongs to another user or to root. Use rootless Podman rather than joining the `docker` group.',
       ),
-      tip('The project can go back to PostgreSQL on this machine: remove `[postgres]` from its `odhive.toml`. See [PostgreSQL in a container](/help/postgres-container).'),
+      tip('The project can go back to PostgreSQL on this machine: remove `[postgres]` from its `odhive.toml`. See [PostgreSQL in a container](/help/postgres-container). A project that runs Odoo in a container can go back with **Run on this machine…** on its page; see [Run Odoo in a container](/help/odoo-container).'),
     ],
   },
   unreachable: {
@@ -637,7 +638,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'turn-on',
         heading: 'Turn it on',
         blocks: [
-          p('OdHive can run PostgreSQL for your projects in Docker or Podman. Odoo itself still runs on this machine. The feature is off until you turn it on: until then OdHive doesn’t touch Docker or Podman at all.'),
+          p('OdHive can run PostgreSQL for your projects in Docker or Podman. Odoo itself runs on this machine, unless a project [runs Odoo in a container](/help/odoo-container) too. The feature is off until you turn it on: until then OdHive doesn’t touch Docker or Podman at all.'),
           steps(
             'Install Podman and start its socket for your user — the **Docker / Podman** check on [This machine](/environment) shows the commands.',
             'On [This machine](/environment), under **PostgreSQL in a container**, press **Turn on**.',
@@ -700,6 +701,112 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive pg stop pg17'),
           command('odhive pg remove pg17'),
           p('`create` takes `--version` and `--port`; `start` and `stop` take the name. `remove` keeps the data; `--delete-data` deletes it after you type the name (`--yes` skips that). Turning the feature on or off stays on [This machine](/environment).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'odoo-container',
+    group: 'How to',
+    title: 'Run Odoo in a container',
+    summary: 'When this machine’s Python can’t run your Odoo, run it in a container with the right Python.',
+    keywords: ['docker', 'podman', 'container', 'python', 'image', 'venv', 'rebuild', 'wkhtmltopdf', 'too old', 'odoo-container'],
+    sections: [
+      {
+        id: 'when',
+        heading: 'When to use it',
+        blocks: [
+          p('Odoo 19 and 20 need a recent Python and some system libraries. When this machine’s Python is too old or missing pieces, a project can run its Odoo in a container instead: OdHive builds an image with the right Python, Odoo’s system libraries and `wkhtmltopdf` (for PDF reports). Then only Docker or Podman is needed on this machine — no Python, no build headers, and with an OdHive [PostgreSQL container](/help/postgres-container) no PostgreSQL either.'),
+          p('Everything else works as for a project on this machine: Smart Reload, logs, installing a missing Python package, tracebacks that open in your editor, databases and module updates.'),
+          tip('It is off by default and chosen per project. The **Python** check on [This machine](/environment) suggests it when no Python here can run your Odoo and containers are on.'),
+        ],
+      },
+      {
+        id: 'turn-on',
+        heading: 'Turn containers on',
+        blocks: [
+          p('Running Odoo in a container uses the same switch as PostgreSQL in a container. Until it is on, OdHive doesn’t touch Docker or Podman at all.'),
+          steps(
+            'Install Podman and start its socket for your user — the **Docker / Podman** check on [This machine](/environment) shows the commands.',
+            'On [This machine](/environment), under **PostgreSQL in a container**, press **Turn on**.',
+          ),
+          command('systemctl --user enable --now podman.socket'),
+          tip('Rootless Podman is preferred. Whoever can use Docker’s socket can do anything root can, so OdHive never asks you to join the `docker` group.'),
+        ],
+      },
+      {
+        id: 'new-project',
+        heading: 'A new project',
+        blocks: [
+          p('In **New project**, under **Run Odoo**, choose **In a container**. The choice names the Python the container gets: 3.12 for Odoo 19, 3.13 for Odoo 20.'),
+          p('The first setup builds the image, which takes a few minutes and needs the network. Odoo’s Python packages and your modules’ requirements are then installed in a container volume of the project; the project gets no `.venv` here. Projects on the same Odoo version share the image.'),
+        ],
+      },
+      {
+        id: 'switch',
+        heading: 'Switch an existing project',
+        blocks: [
+          p('On the project page, under **Run Odoo**, press **Run in a container…** (or **Run on this machine…** to go back). Stop the project’s Odoo servers first.'),
+          p('Going back to this machine removes the project’s Odoo containers and their Python packages; going into a container leaves the project’s `.venv` alone. With **Set it up now** checked, OdHive installs the packages for the new place straight away. Your databases, modules and settings stay.'),
+        ],
+      },
+      {
+        id: 'postgres',
+        heading: 'Reaching PostgreSQL',
+        blocks: [
+          list(
+            'With an OdHive PostgreSQL container, Odoo’s container joins its network: nothing more to set up.',
+            'With PostgreSQL on this machine, Odoo reaches it through the engine’s gateway (`host.containers.internal`). PostgreSQL must listen on more than `localhost`: set `listen_addresses = \'*\'` in `postgresql.conf`, allow the container network in `pg_hba.conf`, then restart PostgreSQL. OdHive checks this before starting and never changes PostgreSQL’s settings.',
+          ),
+        ],
+      },
+      {
+        id: 'differences',
+        heading: 'What is different',
+        blocks: [
+          list(
+            'Each Odoo server runs in its own container, on the same port as before, published on `127.0.0.1` only.',
+            'Tracebacks show paths like `/odhive/addons/…`; OdHive maps them back, so a `file:line` link still opens the file on this machine.',
+            'Odoo’s zip backup needs `pg_dump` next to Odoo, which the image doesn’t have: back up with the **Database only (.dump)** format instead.',
+            'CPU and memory come from Docker or Podman.',
+          ),
+        ],
+      },
+      {
+        id: 'manage',
+        heading: 'Rebuild and remove',
+        blocks: [
+          p('[This machine](/environment) lists each project’s Odoo containers and their Python packages under **Odoo in a container**.'),
+          list(
+            '**Rebuild…** builds the image again from scratch and installs the packages again. Use it when packages got into a bad state.',
+            '**Remove…** removes the project’s containers and packages. The project’s next setup installs them again.',
+          ),
+          p('Both wait until the project’s Odoo servers are stopped.'),
+        ],
+      },
+      {
+        id: 'safety',
+        heading: 'What OdHive touches',
+        blocks: [
+          list(
+            'Odoo runs as you, so files it writes in your module folders stay yours.',
+            'Odoo’s source is mounted read-only; only your module folders and the project’s data folder can be written.',
+            'No privileged mode, no extra capabilities, a read-only system, and never the Docker or Podman socket inside.',
+            'Only containers and volumes carrying OdHive’s labels are listed, started, stopped or removed. A container published beyond `127.0.0.1` isn’t started.',
+            'The image is built from the official `python` image pinned to an exact build; `wkhtmltopdf` is checked against a fixed checksum. Commands run with a list of arguments, never through a shell.',
+          ),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive project add shop --source odoo-19.0 --odoo-in-container'),
+          command('odhive project run-odoo shop container'),
+          command('odhive odoo-container list'),
+          command('odhive odoo-container rebuild shop'),
+          command('odhive odoo-container remove shop'),
+          p('`run-odoo` takes `machine` or `container`, asks first (`--yes` skips that) and sets the project up again (`--no-setup` leaves that for later). `rebuild` and `remove` ask first too.'),
         ],
       },
     ],

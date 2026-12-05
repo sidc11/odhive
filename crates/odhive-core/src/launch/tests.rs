@@ -334,6 +334,31 @@ fn container_fixture(f: &mut Fixture, socket: &Path) {
 }
 
 #[tokio::test]
+async fn a_native_project_never_touches_the_engine_with_containers_on() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let socket = dir.path().join("engine.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).expect("bind");
+    let mut f = fixture();
+    f.cfg.containers.enabled = true;
+    f.cfg.containers.socket = Some(socket.clone());
+    assert!(!f.project.config.odoo.container);
+    fake_venv(&f.project);
+    let all = f.project.select(&Target::project("shop")).expect("all");
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    assert!(prepared.container_conf.is_none());
+    assert!(prepared.odoo_tools.is_none());
+    assert!(!f.project.dir().join(CONTAINER_CONF_FILE).exists());
+    let accepted =
+        tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept()).await;
+    assert!(
+        accepted.is_err(),
+        "a native project connected to the engine"
+    );
+}
+
+#[tokio::test]
 async fn a_container_project_with_containers_off_touches_no_engine_and_needs_no_host_venv() {
     let mut f = fixture();
     f.project.config.odoo.container = true;
