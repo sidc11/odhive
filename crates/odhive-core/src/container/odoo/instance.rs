@@ -53,10 +53,6 @@ pub const PATH_OPTIONS: &[&str] = &[
 /// Odoo options holding a comma-separated list of paths.
 pub const PATH_LIST_OPTIONS: &[&str] = &["upgrade_path", "pre_upgrade_scripts"];
 
-/// `db_host` values meaning "PostgreSQL on this machine" (Odoo's default
-/// is its unix socket).
-const LOCAL_DB_HOSTS: &[&str] = &["", "localhost", "127.0.0.1", "::1", "False", "None"];
-
 /// How long [`wait_instance`] waits for an instance to exit (it runs until
 /// stopped; the engine answers when it does).
 pub const WAIT_TIMEOUT: Duration = Duration::from_secs(366 * 24 * 60 * 60);
@@ -179,8 +175,7 @@ pub fn container_conf(
     o.0.insert("http_interface".into(), LISTEN_ALL.into());
     match pg {
         PgReach::Host => {
-            let host = o.0.get("db_host").map_or("", |h| h.trim());
-            if LOCAL_DB_HOSTS.contains(&host) || host.starts_with('/') {
+            if super::reach::is_local_db_host(o.0.get("db_host").map(String::as_str)) {
                 o.0.insert("db_host".into(), HOST_ALIAS.into());
             }
         }

@@ -707,5 +707,8 @@ pub use tool::ToolEnv;
 
 pub mod instance;
 
+pub mod reach;
+pub use reach::PgPlan;
+
 #[cfg(test)]
 mod tests;
