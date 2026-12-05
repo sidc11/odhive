@@ -4,8 +4,10 @@
 //! [`launch`] creates and starts the container ([`start_instance`]), a task
 //! waits for its exit ([`wait_instance`]), a stop asks the engine
 //! ([`stop_instance`]: `SIGTERM`, killed after the stop timeout), and
-//! [`finish_instance`] reads its last lines and removes it. There is no host
-//! process: statuses carry pid `0` and no PID file is written (a container
+//! the container is removed. Its log is followed while it runs ([`follow`]),
+//! so Odoo's lines show as they come, as for a host process; only when the
+//! follow brought nothing does [`finish_instance`] read the last lines.
+//! There is no host process: statuses carry pid `0` and no PID file is written (a container
 //! left behind is found by its name and labels instead).
 //!
 //! The engine publishes the ports on `127.0.0.1` and accepts connections
@@ -18,8 +20,10 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::sync::mpsc;
 
 use super::LaunchSpec;
+use crate::container::logs::follow::{LogStream, open};
 use crate::container::odoo::instance::{finish_instance, instance_argv, start_instance};
 use crate::container::odoo::{OdooContainer, OdooContainerSpec, remove};
 use crate::container::{ContainerError, Engine};
@@ -132,10 +136,18 @@ pub(super) async fn launch(
     })
 }
 
-/// Reads the container's last lines and removes it; the error, if any,
-/// as a line for the exit tail.
-pub(super) async fn finish(r: &mut Running) -> (Vec<String>, Option<String>) {
-    match finish_instance(&r.engine, &r.project, &r.instance).await {
+/// Removes the container; with `want_tail` (nothing came through the
+/// follow), reads its last lines first. The error, if any, as a line for
+/// the exit tail.
+pub(super) async fn finish(r: &mut Running, want_tail: bool) -> (Vec<String>, Option<String>) {
+    let done = if want_tail {
+        finish_instance(&r.engine, &r.project, &r.instance).await
+    } else {
+        remove(&r.engine, &r.project, Some(&r.instance))
+            .await
+            .map(|_| Vec::new())
+    };
+    match done {
         Ok(tail) => {
             r.disarm();
             (tail, None)
@@ -148,6 +160,62 @@ pub(super) async fn finish(r: &mut Running) -> (Vec<String>, Option<String>) {
             Vec::new(),
             Some(format!("removing the container failed: {e}")),
         ),
+    }
+}
+
+/// Starts following the container's log; lines arrive on the returned
+/// channel until the container stops (the channel closes then). The
+/// connection is made before this returns, so it reaches the engine before
+/// any later call. `None` (logged) when the engine can't be reached: the
+/// last lines are read at the exit instead.
+pub(super) async fn follow(r: &Running) -> Option<(Follower, LogLines)> {
+    match open(&r.engine, &r.container.id).await {
+        Ok(f) => {
+            let (tx, rx) = mpsc::unbounded_channel();
+            let project = r.project.clone();
+            let instance = r.instance.clone();
+            let task = tokio::spawn(async move {
+                if let Err(e) = f.run(tx).await {
+                    tracing::warn!(
+                        project,
+                        instance,
+                        error = %e,
+                        "following the instance container's log failed"
+                    );
+                }
+            });
+            Some((Follower(task), rx))
+        }
+        Err(e) => {
+            tracing::warn!(
+                project = r.project,
+                instance = r.instance,
+                error = %e,
+                "could not follow the instance container's log"
+            );
+            None
+        }
+    }
+}
+
+/// Lines of the container's log, with the output they came from.
+pub(super) type LogLines = mpsc::UnboundedReceiver<(LogStream, String)>;
+
+/// The task following a container's log; stopped when dropped.
+#[derive(Debug)]
+pub(super) struct Follower(tokio::task::JoinHandle<()>);
+
+impl Drop for Follower {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// The supervisor's stream for a container log line.
+pub(super) fn stream_of(s: LogStream) -> super::Stream {
+    match s {
+        LogStream::Stdout => super::Stream::Stdout,
+        LogStream::Stderr => super::Stream::Stderr,
     }
 }
 

@@ -250,6 +250,16 @@ where
 
 /// Reads the response head; returns its status and the bytes read past it.
 async fn read_head<R: AsyncRead + Unpin>(rd: &mut R) -> Result<(u16, Vec<u8>), ContainerError> {
+    let (status, _, rest) = read_head_full(rd).await?;
+    Ok((status, rest))
+}
+
+/// Reads the response head; returns its status, the head (lossy text,
+/// without the blank line) and the bytes read past it. An error status is
+/// turned into the engine's message.
+pub(crate) async fn read_head_full<R: AsyncRead + Unpin>(
+    rd: &mut R,
+) -> Result<(u16, String, Vec<u8>), ContainerError> {
     let mut raw = Vec::new();
     let mut buf = [0u8; 4096];
     loop {
@@ -263,7 +273,8 @@ async fn read_head<R: AsyncRead + Unpin>(rd: &mut R) -> Result<(u16, Vec<u8>), C
                     return Err(super::api_error(&full));
                 }
             }
-            return Ok((status, raw[end + 4..].to_vec()));
+            let head = String::from_utf8_lossy(&raw[..end]).into_owned();
+            return Ok((status, head, raw[end + 4..].to_vec()));
         }
         if raw.len() > MAX_HEAD_BYTES {
             return Err(ContainerError::Http(HttpError::TooLarge));

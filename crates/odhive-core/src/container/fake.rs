@@ -120,5 +120,10 @@ pub(crate) fn step(prefix: &str, status: &str, body: &str) -> (String, String) {
 
 /// A step answered only after `after` later steps were answered.
 pub(crate) fn held(prefix: &str, after: usize, status: &str, body: &str) -> (String, String) {
-    (format!("{HELD}{after}:{prefix}"), reply(status, body))
+    held_raw(prefix, after, reply(status, body))
+}
+
+/// [`held`] with a whole raw `answer` (head and body).
+pub(crate) fn held_raw(prefix: &str, after: usize, answer: String) -> (String, String) {
+    (format!("{HELD}{after}:{prefix}"), answer)
 }

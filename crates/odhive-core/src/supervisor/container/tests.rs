@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::*;
-use crate::container::fake::{Seen, engine_with, held, step};
+use crate::container::fake::{Seen, engine_with, held, held_raw, step};
 use crate::container::odoo::check_safe;
 use crate::container::odoo::instance::tests::{
     INSPECT, create_steps, inspected, launch as launch_spec, log_reply, spec as container_spec,
@@ -54,6 +54,38 @@ fn start_steps() -> Vec<(String, String)> {
         step(INSPECT, "200 OK", &inspected("running")),
     ]);
     script
+}
+
+const FOLLOW: &str = "GET /v1.41/containers/c0ffee/logs?follow=1&stdout=1&stderr=1 ";
+
+/// The followed log, answered once `after` later steps were answered:
+/// `(1 = stdout | 2 = stderr, line)` frames, chunked like Docker does.
+fn follow_step(after: usize, lines: &[(u8, &str)]) -> (String, String) {
+    let mut body = Vec::new();
+    for (kind, text) in lines {
+        let payload = format!("{text}\n");
+        body.extend_from_slice(&[*kind, 0, 0, 0]);
+        body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+        body.extend_from_slice(payload.as_bytes());
+    }
+    let mut answer = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+    );
+    if !body.is_empty() {
+        answer.push_str(&format!("{:x}\r\n", body.len()));
+        answer.push_str(&String::from_utf8(body).unwrap());
+        answer.push_str("\r\n");
+    }
+    answer.push_str("0\r\n\r\n");
+    held_raw(FOLLOW, after, answer)
+}
+
+/// The container removed after its log was followed.
+fn removed_steps() -> Vec<(String, String)> {
+    vec![
+        step(INSPECT, "200 OK", &inspected("exited")),
+        step(DELETE, "204 No Content", ""),
+    ]
 }
 
 /// Logs read back and the container removed.
@@ -115,11 +147,17 @@ fn created(seen: &[Seen]) -> Value {
 #[tokio::test]
 async fn a_container_that_exits_by_itself_is_crashed_with_its_last_lines() {
     let mut script = start_steps();
+    script.push(follow_step(
+        1,
+        &[
+            (2, "INFO odoo: Odoo version 19.0"),
+            (1, "print from an addon"),
+            (2, "Traceback (most recent call last):"),
+            (2, "boom"),
+        ],
+    ));
     script.push(step(WAIT_CALL, "200 OK", r#"{"StatusCode":1}"#));
-    script.extend(finish_steps(&[
-        "Traceback (most recent call last):",
-        "boom",
-    ]));
+    script.extend(removed_steps());
     let (_d, engine, server) = engine_with(script);
     let reg = PortRegistry::new();
     let ports = reserve(&reg, 14_600);
@@ -142,13 +180,30 @@ async fn a_container_that_exits_by_itself_is_crashed_with_its_last_lines() {
         all.first(),
         Some(Event::Spawned { pid: 0, http_port, .. }) if *http_port == http
     ));
-    assert!(
-        all.iter()
-            .any(|e| matches!(e, Event::Output { stream: Stream::Stderr, line } if line == "boom"))
+    let output: Vec<(Stream, &str)> = all
+        .iter()
+        .filter_map(|e| match e {
+            Event::Output { stream, line } => Some((*stream, line.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        output,
+        [
+            (Stream::Stderr, "INFO odoo: Odoo version 19.0"),
+            (Stream::Stdout, "print from an addon"),
+            (Stream::Stderr, "Traceback (most recent call last):"),
+            (Stream::Stderr, "boom"),
+        ],
+        "each line once, with its stream"
     );
 
     let seen = server.await.unwrap();
     assert!(seen.last().unwrap().line.starts_with(DELETE), "removed");
+    assert!(
+        !seen.iter().any(|s| s.line.contains("tail=")),
+        "followed lines are not read again"
+    );
     let body = created(&seen);
     check_safe(&body).unwrap();
     let cmd: Vec<&str> = body["Cmd"]
@@ -182,7 +237,8 @@ async fn a_stop_goes_through_the_engine_once_odoo_answers() {
     let ports = reserve(&reg, 14_700);
     let odoo = odoo_answering(ports.http()).await;
     let mut script = start_steps();
-    // The wait answers once the stop went through.
+    // The follow and the wait answer once the stop went through.
+    script.push(follow_step(3, &[(2, "odoo: Initiating shutdown")]));
     script.push(held(WAIT_CALL, 3, "200 OK", r#"{"StatusCode":143}"#));
     script.extend([
         step(INSPECT, "200 OK", &inspected("running")),
@@ -193,7 +249,7 @@ async fn a_stop_goes_through_the_engine_once_odoo_answers() {
         ),
         step(INSPECT, "200 OK", &inspected("exited")),
     ]);
-    script.extend(finish_steps(&["odoo: Initiating shutdown"]));
+    script.extend(removed_steps());
     let (_d, engine, server) = engine_with(script);
     let events = Events::default();
     let sup = supervisor::start(
@@ -271,6 +327,7 @@ async fn a_container_that_will_not_start_fails_to_start() {
 async fn dropping_the_supervisor_removes_its_container() {
     let mut script = start_steps();
     // Never answered before the container is removed.
+    script.push(follow_step(99, &[]));
     script.push(held(WAIT_CALL, 99, "200 OK", r#"{"StatusCode":137}"#));
     script.extend([
         // remove of a running container: get, stop (get, stop, get), delete
@@ -392,8 +449,9 @@ async fn spawned(events: &Events, n: usize) {
     tokio::time::sleep(Duration::from_millis(150)).await;
 }
 
-fn stop_steps(wait_code: i64) -> Vec<(String, String)> {
+fn stop_steps(wait_code: i64, line: &str) -> Vec<(String, String)> {
     vec![
+        follow_step(3, &[(2, line)]),
         held(
             WAIT_CALL,
             3,
@@ -413,11 +471,11 @@ fn stop_steps(wait_code: i64) -> Vec<(String, String)> {
 #[tokio::test]
 async fn a_restart_replaces_the_container_with_the_one_off_arguments() {
     let mut script = start_steps();
-    script.extend(stop_steps(143));
-    script.extend(finish_steps(&["first"]));
+    script.extend(stop_steps(143, "first"));
+    script.extend(removed_steps());
     script.extend(start_steps());
-    script.extend(stop_steps(0));
-    script.extend(finish_steps(&["second"]));
+    script.extend(stop_steps(0, "second"));
+    script.extend(removed_steps());
     let (_d, engine, server) = engine_with(script);
     let reg = PortRegistry::new();
     let events = Events::default();
@@ -464,4 +522,65 @@ async fn a_restart_replaces_the_container_with_the_one_off_arguments() {
         ["web", "-u"],
         "only the restart has them"
     );
+}
+
+#[tokio::test]
+async fn without_a_follow_the_last_lines_are_read_at_the_exit() {
+    let mut script = start_steps();
+    script.push(step(
+        FOLLOW,
+        "500 Internal Server Error",
+        r#"{"message":"logs are not available"}"#,
+    ));
+    script.push(step(WAIT_CALL, "200 OK", r#"{"StatusCode":3}"#));
+    script.extend(finish_steps(&["read at the exit"]));
+    let (_d, engine, server) = engine_with(script);
+    let reg = PortRegistry::new();
+    let events = Events::default();
+    let sup = supervisor::start(
+        in_container(engine),
+        reserve(&reg, 14_980),
+        SuperviseOptions::default(),
+        events.sink(),
+    )
+    .unwrap();
+    let status = until(&sup, Status::is_terminal).await;
+    let Status::Crashed { exit } = status else {
+        panic!("{status:?}")
+    };
+    assert_eq!(exit.code, Some(3));
+    assert_eq!(exit.tail, "read at the exit");
+    assert!(events.all().iter().any(|e| matches!(
+        e,
+        Event::Output { stream: Stream::Stderr, line } if line == "read at the exit"
+    )));
+    let seen = server.await.unwrap();
+    assert!(seen.iter().any(|s| s.line.contains("tail=20")));
+    assert!(seen.last().unwrap().line.starts_with(DELETE), "removed");
+}
+
+#[tokio::test]
+async fn a_followed_port_clash_is_flagged() {
+    let mut script = start_steps();
+    script.push(follow_step(
+        1,
+        &[(2, "OSError: [Errno 98] Address already in use")],
+    ));
+    script.push(step(WAIT_CALL, "200 OK", r#"{"StatusCode":1}"#));
+    script.extend(removed_steps());
+    let (_d, engine, server) = engine_with(script);
+    let reg = PortRegistry::new();
+    let sup = supervisor::start(
+        in_container(engine),
+        reserve(&reg, 14_990),
+        SuperviseOptions::default(),
+        |_| {},
+    )
+    .unwrap();
+    let status = until(&sup, Status::is_terminal).await;
+    let Status::Crashed { exit } = status else {
+        panic!("{status:?}")
+    };
+    assert!(exit.port_in_use);
+    server.await.unwrap();
 }
