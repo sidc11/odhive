@@ -29,6 +29,8 @@ export interface CommandDeps {
   settings: (project: string, instance: string) => void
   /** Opens the keyboard shortcuts list. */
   shortcuts: () => void
+  /** Re-runs the tests that failed in the project's newest test run; no entry without it. */
+  retest?: (project: string) => void
 }
 
 const ACTION_TITLE: Record<InstanceAction, string> = {
@@ -40,7 +42,7 @@ const ACTION_TITLE: Record<InstanceAction, string> = {
 const ACTION_ORDER: InstanceAction[] = ['start', 'stop', 'restart', 'update']
 
 export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[] {
-  const { navigate, act, settings, shortcuts } = deps
+  const { navigate, act, settings, shortcuts, retest } = deps
   const commands: Command[] = [
     {
       id: 'page-dashboard',
@@ -156,6 +158,24 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       keywords: ['module', 'modules', 'addon', 'addons', 'apps', 'install', 'manifest', 'depends'],
       run: () => navigate(routeHref({ name: 'modules', project: project.name })),
     })
+    actionCommands.push({
+      id: `tests:${project.name}`,
+      group: 'Actions',
+      title: `Tests of ${project.name}`,
+      hint: "Run Odoo's tests of a module on a throwaway database",
+      keywords: ['test', 'tests', 'run', 'unittest', 'tour', 'failing', 'test-tags'],
+      run: () => navigate(routeHref({ name: 'tests', project: project.name })),
+    })
+    if (retest) {
+      actionCommands.push({
+        id: `retest:${project.name}`,
+        group: 'Actions',
+        title: `Re-run failed tests of ${project.name}`,
+        hint: 'Only the tests that failed in the last run',
+        keywords: ['test', 'tests', 'rerun', 'failed', 'again'],
+        run: () => retest(project.name),
+      })
+    }
     for (const view of project.instances) {
       const name = `${project.name}/${view.id}`
       const status = instanceState(view)

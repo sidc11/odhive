@@ -21,6 +21,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/projects/shop/databases')).toEqual({ name: 'databases', project: 'shop' })
     expect(parseRoute('/projects/shop/mail')).toEqual({ name: 'mail', project: 'shop' })
     expect(parseRoute('/projects/shop/modules')).toEqual({ name: 'modules', project: 'shop' })
+    expect(parseRoute('/projects/shop/tests')).toEqual({ name: 'tests', project: 'shop' })
   })
 
   it('decodes segments', () => {
@@ -39,6 +40,7 @@ describe('parseRoute', () => {
       '/projects/shop/databases/x',
       '/projects/shop/mail/x',
       '/projects/shop/modules/x',
+      '/projects/shop/tests/x',
       '/projects/shop/instances/main/extra',
       '/projects/%E0%A4%A', // invalid percent-encoding
       '/projects/a%2Fb', // encoded slash must not become a second segment
@@ -57,6 +59,7 @@ describe('parseRoute', () => {
       { name: 'databases', project: 'a b?#' },
       { name: 'mail', project: 'a b?#' },
       { name: 'modules', project: 'a b?#' },
+      { name: 'tests', project: 'a b?#' },
       { name: 'instance', project: 'shop', instance: 'main/x' },
     ] as const
     for (const route of routes) {

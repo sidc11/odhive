@@ -26,6 +26,8 @@ import type {
   ServerMessage,
   Status,
   StoredMail,
+  RunRecord,
+  TestResult,
 } from './lib/api'
 import type { DatabaseJob } from './lib/databases/progress'
 import type { SocketLike } from './lib/live.svelte'
@@ -436,4 +438,41 @@ export function moduleDetail(name: string, overrides: Partial<ModuleDetail> = {}
     states: { shop_main: { state: 'uninstalled', installed_version: null, needs_update: false } },
     ...overrides,
   }
+}
+
+/** A test run record (finished, passed); `extra` overrides. */
+export function runRecord(id: string, extra: Partial<RunRecord> = {}): RunRecord {
+  return {
+    id,
+    chrome: true,
+    database: `odhive_test_${'0'.repeat(16)}`,
+    modules: ['shop_sale'],
+    scope: { kind: 'module', module: 'shop_sale' },
+    spec: '/shop_sale',
+    started_at: 1_000,
+    finished_at: 65_000,
+    status: 'passed',
+    counts: { passed: 2, failed: 0, errors: 0, skipped: 0, total: 2, unfinished: 0 },
+    ...extra,
+  }
+}
+
+/** One test's result (passed). */
+export function testResult(cls: string, method: string, extra: Partial<TestResult> = {}): TestResult {
+  return { class: cls, method, module: 'shop_sale', status: 'passed', ...extra }
+}
+
+/** A running test job of project `shop`. */
+export function testJob(id: number, extra: Partial<Job> = {}): Job {
+  return {
+    id,
+    kind: 'test_run',
+    project: 'shop',
+    state: 'running',
+    started_at: 1,
+    steps: [],
+    output: [],
+    output_dropped: 0,
+    ...extra,
+  } as Job
 }

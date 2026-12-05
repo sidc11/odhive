@@ -6,12 +6,16 @@
   import { STATE_LABELS } from '../status'
   import {
     actions as defaultActions,
+    api,
+    jobs,
     palette as defaultPalette,
     projects as defaultProjects,
     settingsDrawer,
     shortcuts,
+    toasts,
     updateDialog,
   } from '../stores'
+  import { rerunFailedFrom } from '../tests/tests.svelte'
   import { buildCommands, highlight, search, type CommandDeps, type Match } from './commands'
   import { isPaletteShortcut, type PaletteStore } from './palette.svelte'
 
@@ -24,6 +28,8 @@
         action === 'update' ? updateDialog.show(project, instance) : void defaultActions.run(action, project, instance),
       settings: (project, instance) => settingsDrawer.show(project, instance),
       shortcuts: () => shortcuts.show(),
+      retest: (project) =>
+        void rerunFailedFrom({ api, jobs, toasts, navigate: (href) => router.navigate(href) }, project),
     },
   }: { palette?: PaletteStore; projects?: Pick<ProjectsStore, 'state'>; deps?: CommandDeps } = $props()
 

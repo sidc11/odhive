@@ -23,6 +23,7 @@
   import NewProject from './pages/NewProject.svelte'
   import NotFound from './pages/NotFound.svelte'
   import ProjectPage from './pages/ProjectPage.svelte'
+  import TestsPage from './pages/TestsPage.svelte'
 
   const route = $derived(router.route)
 
@@ -46,6 +47,8 @@
         return `${route.project} mail · OdHive`
       case 'modules':
         return `${route.project} modules · OdHive`
+      case 'tests':
+        return `${route.project} tests · OdHive`
       case 'logs':
         return 'Logs · OdHive'
       case 'help':
@@ -90,6 +93,10 @@
   {:else if route.name === 'modules'}
     {#key route.project}
       <ModulesPage project={route.project} />
+    {/key}
+  {:else if route.name === 'tests'}
+    {#key route.project}
+      <TestsPage project={route.project} />
     {/key}
   {:else if route.name === 'logs'}
     <LogsPage panes={route.panes} />
