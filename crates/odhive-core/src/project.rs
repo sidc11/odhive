@@ -188,6 +188,12 @@ pub enum ProjectError {
         "odoo option {0} is set by the OdHive PostgreSQL container in [postgres]; remove it from the project's Odoo options"
     )]
     ContainerOption(String),
+    /// `python` is set for a project whose Odoo runs in a container (the
+    /// container brings its own Python).
+    #[error(
+        "python is set, but [odoo] container runs Odoo with the container's own Python; remove python"
+    )]
+    PythonInContainer,
     /// A relative addons path leaves the project folder.
     #[error("addons path {0:?} must be absolute or stay inside the project folder")]
     BadAddonsPath(PathBuf),
@@ -428,6 +434,25 @@ impl PostgresSettings {
     }
 }
 
+/// The `[odoo]` section: where the project's Odoo runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OdooRuntime {
+    /// Run Odoo (and its Python) in a container OdHive manages
+    /// ([`crate::container::odoo`]); `false` (the default) = on this machine.
+    /// Needs `[containers] enabled` in the global config.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub container: bool,
+}
+
+impl OdooRuntime {
+    /// Whether every value is the default.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        !self.container
+    }
+}
+
 /// Contents of `odhive.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectConfig {
@@ -468,6 +493,9 @@ pub struct ProjectConfig {
     /// PostgreSQL server: this machine (default) or an OdHive container.
     #[serde(default, skip_serializing_if = "PostgresSettings::is_default")]
     pub postgres: PostgresSettings,
+    /// Where Odoo runs: this machine (default) or an OdHive container.
+    #[serde(default, skip_serializing_if = "OdooRuntime::is_default")]
+    pub odoo: OdooRuntime,
     /// Instances (at least one).
     pub instances: Vec<Instance>,
 }
@@ -493,6 +521,7 @@ impl ProjectConfig {
             backups: BackupSettings::default(),
             mail: MailSettings::default(),
             postgres: PostgresSettings::default(),
+            odoo: OdooRuntime::default(),
             instances: vec![Instance::new(DEFAULT_INSTANCE)],
         }
     }
@@ -510,6 +539,9 @@ impl ProjectConfig {
             && !py.is_absolute()
         {
             return Err(ProjectError::RelativePython(py.clone()));
+        }
+        if self.odoo.container && self.python.is_some() {
+            return Err(ProjectError::PythonInContainer);
         }
         for p in &self.addons_paths {
             check_addons_path(p)?;
@@ -1260,6 +1292,28 @@ mod tests {
         q.validate().expect("valid");
 
         let unknown = "version = 1\nname = \"s\"\ninstances = [{ id = \"main\" }]\n[sources]\ncommunity = \"c\"\n[postgres]\nimage = \"x\"\n";
+        assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
+    }
+
+    #[test]
+    fn odoo_section_runs_odoo_in_a_container_only_when_asked() {
+        let mut p = ProjectConfig::new("shop", "odoo-19");
+        assert!(!p.odoo.container, "on this machine by default");
+        assert!(!p.to_toml().expect("toml").contains("[odoo]"));
+
+        p.odoo.container = true;
+        p.validate().expect("valid");
+        let text = p.to_toml().expect("toml");
+        assert!(text.contains("[odoo]\ncontainer = true"), "{text}");
+        assert_eq!(
+            ProjectConfig::from_toml(&text, Path::new("t")).expect("parse"),
+            p
+        );
+
+        p.python = Some("/usr/bin/python3".into());
+        assert!(matches!(err(&p), ProjectError::PythonInContainer));
+
+        let unknown = "version = 1\nname = \"s\"\ninstances = [{ id = \"main\" }]\n[sources]\ncommunity = \"c\"\n[odoo]\npython = \"3.12\"\n";
         assert!(ProjectConfig::from_toml(unknown, Path::new("t")).is_err());
     }
 }

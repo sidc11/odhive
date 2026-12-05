@@ -3,16 +3,21 @@
 Run only inside an image build, as `python3 -I build.py <url> <sha256> <package>...`
 with fixed values from OdHive's embedded build context. Every command is an
 argument list; no shell is used. The wkhtmltopdf package is refused unless its
-SHA-256 matches the one pinned in OdHive.
+SHA-256 matches the one pinned in OdHive. It also makes the venv mount point
+writable for the container's user.
 """
 
 import hashlib
+import os
 import shutil
 import subprocess
 import sys
 import urllib.request
 
 DEB = "/odhive-build/wkhtmltox.deb"
+# Mount point of the project's venv volume. A new volume takes this folder's
+# mode, so the container's user (the host uid, not root) can create the venv.
+VENV = "/odhive/venv"
 
 
 def run(*argv):
@@ -41,6 +46,8 @@ def main(url, sha256, *packages):
     run("apt-get", "install", "-y", "--no-install-recommends", DEB)
     run("apt-get", "clean")
     shutil.rmtree("/var/lib/apt/lists", ignore_errors=True)
+    os.makedirs(VENV, exist_ok=True)
+    os.chmod(VENV, 0o1777)
     shutil.rmtree("/odhive-build", ignore_errors=True)
 
 

@@ -33,6 +33,18 @@ describe('setupStages', () => {
     expect(states(job([PYTHON, VENV_START, VENV_DONE, COLLECTED], { state: 'succeeded' }))).toEqual(['done', 'done', 'done'])
   })
 
+  it('follows a setup of Odoo in a container', () => {
+    const IMAGE: JobStep = { job: 'setup', step: 'container_image', image: 'localhost/odhive-odoo:19-abc', python: '3.12' }
+    const VOLUME: JobStep = { job: 'setup', step: 'container_venv', volume: 'odhive-odoo-shop-venv', python: '3.12' }
+    expect(states(job([IMAGE]))).toEqual(['done', 'active', 'pending'])
+    expect(states(job([IMAGE, VOLUME]))).toEqual(['done', 'done', 'active'])
+    const stages = setupStages(job([IMAGE, VOLUME, COLLECTED], { state: 'succeeded' }))
+    expect(stages.map((s) => s.state)).toEqual(['done', 'done', 'done'])
+    expect(stages[0]?.detail).toBe('Python 3.12 · container image')
+    expect(stages[1]?.detail).toBe('Python 3.12 · volume odhive-odoo-shop-venv')
+    expect(states(job([IMAGE], { state: 'failed' }))).toEqual(['done', 'failed', 'pending'])
+  })
+
   it('marks where it failed, a kept venv and skipped requirements', () => {
     expect(states(job([PYTHON, VENV_START], { state: 'failed' }))).toEqual(['done', 'failed', 'pending'])
     const kept = setupStages(job([{ job: 'setup', step: 'venv_kept', dir: '/p/.venv' }], { state: 'succeeded' }), false)

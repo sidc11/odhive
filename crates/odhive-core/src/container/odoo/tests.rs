@@ -84,6 +84,9 @@ fn the_build_script_checks_the_download_and_uses_no_shell() {
     assert!(BUILD_PY.contains("https://"));
     assert!(!BUILD_PY.contains("shell=True"));
     assert!(!BUILD_PY.contains("os.system"));
+    // The venv volume's mount point is writable for the host uid.
+    assert!(BUILD_PY.contains(&format!("VENV = \"{VENV_TARGET}\"")));
+    assert!(BUILD_PY.contains("os.chmod(VENV, 0o1777)"));
 }
 
 #[test]
@@ -285,8 +288,16 @@ fn bind_sources_are_checked() {
         "/etc",
         "/proc/self",
         "/usr/lib",
+        "/run/media",
+        "/run/media/dev",
+        "/run/mediax/dev/disk",
+        "/run/media/../user/1000/podman",
     ] {
         assert!(check_bind_source(Path::new(bad)).is_err(), "{bad}");
+    }
+    // Folders on a disk mounted under /run/media/<user>/<volume> are fine.
+    for good in ["/run/media/dev/disk", "/run/media/dev/disk/work/odhive"] {
+        check_bind_source(Path::new(good)).unwrap();
     }
     let dir = tempfile::tempdir().unwrap();
     check_bind_source(dir.path()).unwrap();

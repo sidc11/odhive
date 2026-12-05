@@ -12728,6 +12728,56 @@
               }
             ],
             "description": "Requirements install progress."
+          },
+          {
+            "type": "object",
+            "description": "Odoo runs in a container: the project's image is ready (built now or\nreused).",
+            "required": [
+              "image",
+              "python",
+              "step"
+            ],
+            "properties": {
+              "image": {
+                "type": "string",
+                "description": "Image tag."
+              },
+              "python": {
+                "type": "string",
+                "description": "Python `major.minor` inside."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "container_image"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Odoo runs in a container: the venv in the project's venv volume is\nready.",
+            "required": [
+              "volume",
+              "python",
+              "step"
+            ],
+            "properties": {
+              "python": {
+                "type": "string",
+                "description": "Python `major.minor` of the venv."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "container_venv"
+                ]
+              },
+              "volume": {
+                "type": "string",
+                "description": "Volume name."
+              }
+            }
           }
         ],
         "description": "Progress of [`setup_env`]."

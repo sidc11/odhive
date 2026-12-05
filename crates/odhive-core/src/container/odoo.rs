@@ -340,9 +340,20 @@ pub const REFUSED_BIND_ROOTS: &[&str] = &[
     "/lib64", "/var/lib",
 ];
 
+/// Where removable and extra disks are mounted (udisks2:
+/// `/run/media/<user>/<volume>`). Folders on such a disk may be mounted
+/// although they are under `/run`; `/run/media` and `/run/media/<user>`
+/// themselves may not. No engine socket lives there.
+pub const MEDIA_ROOT: &str = "/run/media";
+
+fn on_media_disk(p: &Path) -> bool {
+    p.strip_prefix(MEDIA_ROOT)
+        .is_ok_and(|rest| rest.components().count() >= 2)
+}
+
 /// Checks a host path before it is bind-mounted: absolute, no `.` / `..`,
-/// not `/`, not under [`REFUSED_BIND_ROOTS`] (also after resolving links),
-/// and not a socket.
+/// not `/`, not under [`REFUSED_BIND_ROOTS`] unless on a disk under
+/// [`MEDIA_ROOT`] (also after resolving links), and not a socket.
 ///
 /// # Errors
 /// [`ContainerError::Invalid`] saying why.
@@ -362,8 +373,10 @@ pub fn check_bind_source(path: &Path) -> Result<(), ContainerError> {
     {
         return bad("contains . or ..");
     }
-    let refused =
-        |p: &Path| p == Path::new("/") || REFUSED_BIND_ROOTS.iter().any(|r| p.starts_with(r));
+    let refused = |p: &Path| {
+        p == Path::new("/")
+            || (!on_media_disk(p) && REFUSED_BIND_ROOTS.iter().any(|r| p.starts_with(r)))
+    };
     if refused(path) {
         return bad("system folder");
     }
@@ -656,6 +669,9 @@ pub fn python_fits(image: &OdooImage, version: OdooVersion) -> bool {
 
 mod lifecycle;
 pub use lifecycle::*;
+
+pub mod tool;
+pub use tool::ToolEnv;
 
 #[cfg(test)]
 mod tests;

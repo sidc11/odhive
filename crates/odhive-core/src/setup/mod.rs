@@ -335,6 +335,22 @@ pub enum SetupEvent {
     },
     /// Requirements install progress.
     Install(InstallEvent),
+    /// Odoo runs in a container: the project's image is ready (built now or
+    /// reused).
+    ContainerImage {
+        /// Image tag.
+        image: String,
+        /// Python `major.minor` inside.
+        python: String,
+    },
+    /// Odoo runs in a container: the venv in the project's venv volume is
+    /// ready.
+    ContainerVenv {
+        /// Volume name.
+        volume: String,
+        /// Python `major.minor` of the venv.
+        python: String,
+    },
 }
 
 /// What [`setup_env`] did.
@@ -361,6 +377,9 @@ pub async fn setup_env(
     opts: &EnvOptions,
     mut on_event: impl FnMut(SetupEvent),
 ) -> Result<EnvReport, SetupError> {
+    if project.config.odoo.container {
+        return setup_container_env(cfg, project, opts, on_event).await;
+    }
     let dir = project.entry.path.clone();
     let (community, enterprise) = project.config.resolve_sources(cfg)?;
     let (community, enterprise) = (community.clone(), enterprise.cloned());
@@ -416,6 +435,71 @@ pub async fn setup_env(
     Ok(EnvReport {
         base,
         python,
+        installed,
+    })
+}
+
+/// [`setup_env`] for a project whose Odoo runs in a container: builds (or
+/// reuses) the project's image, creates the venv in its venv volume through
+/// a tool container and installs the requirements there. Nothing is created
+/// on the host; `opts.python` is refused (the image brings its Python).
+async fn setup_container_env(
+    cfg: &GlobalConfig,
+    project: &LoadedProject,
+    opts: &EnvOptions,
+    mut on_event: impl FnMut(SetupEvent),
+) -> Result<EnvReport, SetupError> {
+    if opts.python.is_some() {
+        return Err(SetupError::Project(ProjectError::PythonInContainer));
+    }
+    let (community, enterprise) = project.config.resolve_sources(cfg)?;
+    let env = crate::launch::tool_env(cfg, project, community, enterprise);
+    // Read the requirements before touching the engine: a bad file fails
+    // without building anything.
+    let plan = if opts.install {
+        let plan = requirements::collect(&community.path, &env.mounts.addons)?;
+        Some(plan)
+    } else {
+        None
+    };
+    let engine = env.connect().await.map_err(RequirementsError::from)?;
+    let prepared = env
+        .prepare(&engine)
+        .await
+        .map_err(RequirementsError::from)?;
+    on_event(SetupEvent::ContainerImage {
+        image: prepared.image.clone(),
+        python: prepared.python.clone(),
+    });
+    env.ensure_venv(&engine, &prepared, opts.recreate, |line| {
+        on_event(SetupEvent::Venv(VenvEvent::Output { line }));
+    })
+    .await?;
+    on_event(SetupEvent::ContainerVenv {
+        volume: env.venv_volume(),
+        python: prepared.python.clone(),
+    });
+    let mut installed = 0;
+    if let Some(plan) = plan {
+        on_event(SetupEvent::Collected {
+            count: plan.requirements.len(),
+            modules: plan.modules,
+            skipped: plan.skipped.clone(),
+            warnings: plan.warnings.clone(),
+        });
+        env.install_with(
+            &engine,
+            &prepared,
+            &plan,
+            requirements::DEFAULT_TIMEOUT,
+            |e| on_event(SetupEvent::Install(e)),
+        )
+        .await?;
+        installed = plan.requirements.len();
+    }
+    Ok(EnvReport {
+        base: None,
+        python: PathBuf::from(crate::container::odoo::tool::VENV_PYTHON),
         installed,
     })
 }
