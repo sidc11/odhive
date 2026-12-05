@@ -822,14 +822,26 @@ async fn load_and_finish(
         on_event(RestoreEvent::Step {
             step: RestoreStep::Neutralize,
         });
-        let cmd = odoo.command(&[
+        let args = [
             "neutralize".into(),
             "-c".into(),
             odoo.conf.display().to_string(),
             "-d".into(),
             req.name.clone(),
-        ]);
-        run_tool(&odoo.python, RestoreStep::Neutralize, cmd, on_event).await?;
+        ];
+        let done = odoo
+            .run(&args, &[], None, TAIL_LINES, |line| {
+                on_event(RestoreEvent::Output { line });
+            })
+            .await
+            .map_err(|e| run_error(&odoo.python, RestoreStep::Neutralize, e))?;
+        if !done.status.success() {
+            return Err(RestoreError::Failed {
+                step: RestoreStep::Neutralize,
+                code: done.status.code(),
+                tail: done.tail,
+            });
+        }
         if !is_neutralized(&client)
             .await
             .map_err(|e| RestoreError::Server(pg_message(&e)))?
@@ -849,29 +861,34 @@ async fn load_and_finish(
     on_event(RestoreEvent::Step {
         step: RestoreStep::Finalize,
     });
-    let mut cmd = odoo.command(&[
+    let args = [
         "shell".into(),
         "-c".into(),
         odoo.conf.display().to_string(),
         "-d".into(),
         req.name.clone(),
         "--no-http".into(),
-    ]);
-    cmd.env("ODHIVE_DB_NEW_UUID", if req.copy { "1" } else { "0" });
+    ];
+    let env = [(
+        "ODHIVE_DB_NEW_UUID",
+        if req.copy { "1" } else { "0" }.to_owned(),
+    )];
     let mut ready = false;
-    let done = proc::run_streaming_with_input(
-        cmd,
-        Some(FINALIZE_RESTORE_SCRIPT.as_bytes().to_vec()),
-        TAIL_LINES,
-        |line| {
-            if line.trim() == READY_MARKER {
-                ready = true;
-            }
-            on_event(RestoreEvent::Output { line });
-        },
-    )
-    .await
-    .map_err(|e| run_error(&odoo.python, RestoreStep::Finalize, e))?;
+    let done = odoo
+        .run(
+            &args,
+            &env,
+            Some(FINALIZE_RESTORE_SCRIPT.as_bytes().to_vec()),
+            TAIL_LINES,
+            |line| {
+                if line.trim() == READY_MARKER {
+                    ready = true;
+                }
+                on_event(RestoreEvent::Output { line });
+            },
+        )
+        .await
+        .map_err(|e| run_error(&odoo.python, RestoreStep::Finalize, e))?;
     if !done.status.success() || !ready {
         return Err(RestoreError::Failed {
             step: RestoreStep::Finalize,

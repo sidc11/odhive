@@ -25,7 +25,7 @@ use super::{
     remove_venv, start, user_plan, venv_volume_name,
 };
 use crate::container::http::Method;
-use crate::container::logs::{logs_path, parse_body};
+use crate::container::logs::{follow, logs_path, parse_body};
 use crate::container::{ContainerError, ContainerSettings, Engine};
 use crate::requirements::{InstallEvent, InstallPlan, RequirementsError};
 use crate::version::OdooVersion;
@@ -352,6 +352,108 @@ pub async fn run_tool(
     timeout: Duration,
     on_line: &mut impl FnMut(String),
 ) -> Result<ToolRun, ContainerError> {
+    let (id, mut cleanup) = begin(engine, spec).await?;
+    let exit_code = wait_for(engine, &id, timeout).await?;
+    let mut tail = Vec::new();
+    read_log(engine, &id, &mut tail, on_line).await?;
+    cleanup.armed = false;
+    remove(engine, &spec.project, None).await?;
+    Ok(ToolRun { exit_code, tail })
+}
+
+/// [`run_tool`] that hands the output on while the command runs: the
+/// container's log is followed from its start (`logs?follow=1`), as an
+/// instance's is. When the follow can't be opened or brings nothing, the
+/// log is read once the command ended instead.
+///
+/// # Errors
+/// As [`run_tool`].
+pub async fn run_tool_live(
+    engine: &Engine,
+    spec: &OdooContainerSpec,
+    timeout: Duration,
+    on_line: &mut impl FnMut(String),
+) -> Result<ToolRun, ContainerError> {
+    let (id, mut cleanup) = begin(engine, spec).await?;
+    let mut tail = Vec::new();
+    let mut followed = 0usize;
+    let mut keep = |line: String, tail: &mut Vec<String>| {
+        if tail.len() == OUTPUT_TAIL_LINES {
+            tail.remove(0);
+        }
+        tail.push(line.clone());
+        on_line(line);
+    };
+    // Opened before the wait, so the follow reaches the engine first.
+    let follow = match follow::open(engine, &id).await {
+        Ok(f) => {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            let task = tokio::spawn(async move {
+                if let Err(e) = f.run(tx).await {
+                    tracing::warn!(error = %e, "following the tool container's log failed");
+                }
+            });
+            Some((AbortOnDrop(task), rx))
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "could not follow the tool container's log");
+            None
+        }
+    };
+    let wait = wait_for(engine, &id, timeout);
+    tokio::pin!(wait);
+    let exit_code = match follow {
+        Some((task, mut lines)) => {
+            let code = loop {
+                tokio::select! {
+                    code = &mut wait => break code?,
+                    Some((_, line)) = lines.recv() => {
+                        followed += 1;
+                        keep(line, &mut tail);
+                    }
+                }
+            };
+            // The engine ends the follow once the container stopped: take
+            // what is left, but never hang on a follow that doesn't end.
+            let _ = tokio::time::timeout(FOLLOW_DRAIN, async {
+                while let Some((_, line)) = lines.recv().await {
+                    followed += 1;
+                    keep(line, &mut tail);
+                }
+            })
+            .await;
+            drop(task);
+            code
+        }
+        None => wait.await?,
+    };
+    if followed == 0 {
+        read_log(engine, &id, &mut tail, &mut |line| on_line(line)).await?;
+    }
+    cleanup.armed = false;
+    remove(engine, &spec.project, None).await?;
+    Ok(ToolRun { exit_code, tail })
+}
+
+/// How long the rest of a followed log may take to arrive once the command
+/// ended.
+const FOLLOW_DRAIN: Duration = Duration::from_secs(10);
+
+/// Aborts a task when dropped.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Makes room for and starts the tool container of `spec`; returns its id
+/// and the guard that removes it if the run is dropped.
+async fn begin(
+    engine: &Engine,
+    spec: &OdooContainerSpec,
+) -> Result<(String, Cleanup), ContainerError> {
     if spec.instance.is_some() || spec.ports.is_some() {
         return Err(ContainerError::Invalid(
             "a tool container has no instance and no ports".into(),
@@ -370,29 +472,39 @@ pub async fn run_tool(
         Err(e) => return Err(e),
     }
     let created = create(engine, spec).await?;
-    let mut cleanup = Cleanup {
+    let cleanup = Cleanup {
         engine: engine.clone(),
         project: project.to_owned(),
         armed: true,
     };
     start(engine, project, None).await?;
+    Ok((created.id, cleanup))
+}
+
+/// Waits for container `id` to stop; its exit code.
+async fn wait_for(engine: &Engine, id: &str, timeout: Duration) -> Result<i64, ContainerError> {
     let r = engine
         .call_with_timeout(
             Method::Post,
-            &format!("/containers/{}/wait", created.id),
+            &format!("/containers/{id}/wait"),
             None,
             timeout + Duration::from_secs(30),
         )
         .await?;
-    let exit_code = parse_wait(&r.body)?;
+    parse_wait(&r.body)
+}
+
+/// Reads container `id`'s log (up to [`MAX_TOOL_LOG_LINES`]) into `tail`
+/// and `on_line`.
+async fn read_log(
+    engine: &Engine,
+    id: &str,
+    tail: &mut Vec<String>,
+    on_line: &mut impl FnMut(String),
+) -> Result<(), ContainerError> {
     let r = engine
-        .call(
-            Method::Get,
-            &logs_path(&created.id, None, MAX_TOOL_LOG_LINES),
-            None,
-        )
+        .call(Method::Get, &logs_path(id, None, MAX_TOOL_LOG_LINES), None)
         .await?;
-    let mut tail = Vec::new();
     for line in parse_body(&r.body) {
         if tail.len() == OUTPUT_TAIL_LINES {
             tail.remove(0);
@@ -400,9 +512,7 @@ pub async fn run_tool(
         tail.push(line.text.clone());
         on_line(line.text);
     }
-    cleanup.armed = false;
-    remove(engine, project, None).await?;
-    Ok(ToolRun { exit_code, tail })
+    Ok(())
 }
 
 /// Reads a `POST /containers/{id}/wait` body (`{"StatusCode": n}`).

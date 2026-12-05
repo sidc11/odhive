@@ -25,6 +25,7 @@ mod list;
 mod mail_servers;
 mod make_safe;
 mod module_states;
+mod odoo_run;
 mod pgclient;
 pub(crate) mod pgpass;
 mod restore;
@@ -39,8 +40,8 @@ use serde::Serialize;
 pub use activity::{Activity, LONG_QUERY_MS, MAX_QUERY_LEN, MAX_SESSIONS, Session, activity};
 pub use backup::{
     Backup, BackupError, BackupEvent, BackupFormat, BackupRequest, BackupStep, MAX_BACKUP_NAME_LEN,
-    backup, backup_file_name, check_backup_client, delete_backup, list_backups, open_backup,
-    prune_backups, validate_backup_name,
+    backup, backup_file_name, check_backup_client, check_backup_odoo, delete_backup, list_backups,
+    open_backup, prune_backups, validate_backup_name,
 };
 pub use create::{
     CreateError, CreateEvent, CreateStep, CreatedDatabase, DEFAULT_LANGUAGE, DEFAULT_LOGIN,
@@ -61,6 +62,9 @@ pub use make_safe::{
 };
 pub use module_states::{
     DatabaseModule, DatabaseModules, MAX_DATABASE_MODULES, ModuleState, module_states,
+};
+pub use odoo_run::{
+    MAX_CONTAINER_INPUT, ODOO_TOOL_TIMEOUT, OdooInContainer, STDIN_BOOTSTRAP, STDIN_ENV,
 };
 pub use pgclient::{
     CONTAINER_TOOL_TIMEOUT, ContainerTools, PgClient, ToolDone, ToolInput, ToolOutput,

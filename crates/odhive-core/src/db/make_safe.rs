@@ -30,7 +30,7 @@ use super::safety::{self, SafetyError, SafetyLevel, SafetyPlan, SafetyReport};
 use super::snapshot::{Snapshot, SnapshotError, SnapshotEvent, Snapshots};
 use crate::envcheck::postgres;
 use crate::names::{self, NameError};
-use crate::proc::{self, RunError};
+use crate::proc::RunError;
 
 /// What to make safe.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -244,19 +244,22 @@ pub async fn make_safe(
         tail,
         snapshot: snapshot.name.clone(),
     };
-    let done = proc::run_streaming(
-        odoo.command(&neutralize_args(&odoo.conf, &req.database)),
-        TAIL_LINES,
-        |line| on_event(MakeSafeEvent::Output { line }),
-    )
-    .await
-    .map_err(|e| match e {
-        RunError::Spawn(source) => MakeSafeError::Spawn {
-            program: odoo.python.clone(),
-            source,
-        },
-        RunError::Io(e) => neutralize_failed(None, e.to_string()),
-    })?;
+    let done = odoo
+        .run(
+            &neutralize_args(&odoo.conf, &req.database),
+            &[],
+            None,
+            TAIL_LINES,
+            |line| on_event(MakeSafeEvent::Output { line }),
+        )
+        .await
+        .map_err(|e| match e {
+            RunError::Spawn(source) => MakeSafeError::Spawn {
+                program: odoo.python.clone(),
+                source,
+            },
+            RunError::Io(e) => neutralize_failed(None, e.to_string()),
+        })?;
     if !done.status.success() {
         return Err(neutralize_failed(done.status.code(), done.tail));
     }

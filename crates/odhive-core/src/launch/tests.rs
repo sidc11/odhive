@@ -144,6 +144,10 @@ async fn prepare_writes_a_loopback_conf_without_empty_addons_and_builds_plans() 
         .await
         .expect("prepare");
 
+    assert!(
+        prepared.odoo_tools.is_none(),
+        "odoo-bin runs on this machine"
+    );
     let conf = fs::read_to_string(&prepared.conf).expect("conf");
     assert!(conf.contains("http_interface = 127.0.0.1"), "{conf}");
     let addons = conf
@@ -380,6 +384,13 @@ async fn a_container_project_starts_its_instances_in_containers() {
     let path = f.project.dir().join(CONTAINER_CONF_FILE);
     assert_eq!(prepared.container_conf.as_deref(), Some(path.as_path()));
     assert_eq!(prepared.container_note, None);
+    // The database tools run odoo-bin in the tool container, with the
+    // container's conf and the instances' network.
+    let tools = prepared.odoo_tools.as_ref().expect("odoo tools");
+    assert_eq!(tools.tool.project, "shop");
+    assert_eq!(tools.tool.mounts.conf.as_deref(), Some(path.as_path()));
+    assert_eq!(tools.tool.mounts.addons, vec![f.base.join("custom")]);
+    assert_eq!(tools.network, None);
     let inside = fs::read_to_string(&path).expect("container conf");
     assert!(!inside.contains(&*f.base.to_string_lossy()), "{inside}");
     let addons = inside

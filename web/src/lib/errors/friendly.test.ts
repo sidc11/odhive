@@ -30,6 +30,13 @@ describe('explain', () => {
     expect(friendly.steps[0]?.text).toMatch(/dump format/)
   })
 
+  it('a zip backup of an Odoo-in-a-container project points to the dump format', () => {
+    const friendly = explain(api('zip_needs_host_odoo', 'an Odoo zip backup runs pg_dump next to Odoo'))
+    expect(friendly.problem).toBe('postgres_tools_missing')
+    expect(friendly.sentence).toMatch(/container/)
+    expect(friendly.steps[0]?.text).toMatch(/dump format/)
+  })
+
   it('port taken: names the range it tried', () => {
     const friendly = explain(api('ports_unavailable', 'no free port in range 8069..=8169'))
     expect(friendly.problem).toBe('port_taken')

@@ -130,6 +130,13 @@ export function explain(failure: Failure, context: Context = {}): Friendly {
         [{ text: 'Choose the dump format, or install that version of the PostgreSQL client package and try again.' }],
         checkMachine,
       )
+    case 'zip_needs_host_odoo':
+      return known(
+        'postgres_tools_missing',
+        "This project's Odoo runs in a container without PostgreSQL's tools, so it can't make a zip backup.",
+        message,
+        [{ text: 'Choose the dump format: OdHive makes it with the PostgreSQL tools it already uses.' }],
+      )
     case 'ports_unavailable': {
       const range = PORT_RANGE.exec(message)
       const single = range !== null && range[1] === range[2]

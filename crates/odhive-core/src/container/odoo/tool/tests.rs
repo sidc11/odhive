@@ -58,8 +58,12 @@ fn plan(lines: &[&str]) -> InstallPlan {
 
 /// What the engine answers on inspect for the tool container of `cmd`.
 fn inspected(cmd: Vec<String>, state: &str) -> String {
-    let spec = env().spec(&prepared(), cmd);
-    let body = create_body(&spec).expect("body");
+    inspected_spec(&env().spec(&prepared(), cmd), state)
+}
+
+/// What the engine answers on inspect for the tool container `spec`.
+pub(crate) fn inspected_spec(spec: &OdooContainerSpec, state: &str) -> String {
+    let body = create_body(spec).expect("body");
     let name = container_name("shop", None).expect("name");
     json!({
         "Id": "c0ffee",
@@ -151,6 +155,111 @@ pub(crate) fn whole_run(cmd: &[String], code: i64, logs: &[(u8, &str)]) -> Vec<(
         step(INSPECT, "200 OK", &ins("exited")),
         step("DELETE /v1.41/containers/c0ffee", "204 No Content", ""),
     ]
+}
+
+const FOLLOW: &str = "GET /v1.41/containers/c0ffee/logs?follow=1&stdout=1&stderr=1 ";
+
+/// The followed log, answered once `after` later steps were answered,
+/// chunked like Docker does.
+pub(crate) fn follow_step(after: usize, lines: &[(u8, &str)]) -> (String, String) {
+    let mut body = Vec::new();
+    for (kind, text) in lines {
+        let payload = format!("{text}\n");
+        body.extend_from_slice(&[*kind, 0, 0, 0]);
+        body.extend_from_slice(&u32::try_from(payload.len()).unwrap().to_be_bytes());
+        body.extend_from_slice(payload.as_bytes());
+    }
+    let mut answer = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nTransfer-Encoding: chunked\r\n\r\n",
+    );
+    if !body.is_empty() {
+        answer.push_str(&format!("{:x}\r\n", body.len()));
+        answer.push_str(&String::from_utf8(body).unwrap());
+        answer.push_str("\r\n");
+    }
+    answer.push_str("0\r\n\r\n");
+    crate::container::fake::held_raw(FOLLOW, after, answer)
+}
+
+/// The engine calls of one whole [`run_tool_live`] of `spec` whose followed
+/// log brings `logs` and that exits with `code`.
+pub(crate) fn live_run(
+    spec: &OdooContainerSpec,
+    code: i64,
+    logs: &[(u8, &str)],
+) -> Vec<(String, String)> {
+    let ins = |state: &str| inspected_spec(spec, state);
+    vec![
+        step(INSPECT, "404 Not Found", "{}"),
+        step(
+            &format!("GET /v1.41/images/{}/json", spec.image),
+            "200 OK",
+            &image_json(),
+        ),
+        step(INSPECT, "404 Not Found", "{}"),
+        step(
+            "GET /v1.41/volumes/odhive-odoo-shop-venv",
+            "200 OK",
+            &volume_json(),
+        ),
+        step(
+            "POST /v1.41/containers/create?name=odhive-odoo-shop_tool",
+            "201 Created",
+            r#"{"Id":"c0ffee"}"#,
+        ),
+        step(INSPECT, "200 OK", &ins("created")),
+        step(INSPECT, "200 OK", &ins("created")),
+        step("POST /v1.41/containers/c0ffee/start", "204 No Content", ""),
+        step(INSPECT, "200 OK", &ins("running")),
+        follow_step(1, logs),
+        step(
+            "POST /v1.41/containers/c0ffee/wait",
+            "200 OK",
+            &format!(r#"{{"StatusCode":{code}}}"#),
+        ),
+        step(INSPECT, "200 OK", &ins("exited")),
+        step("DELETE /v1.41/containers/c0ffee", "204 No Content", ""),
+    ]
+}
+
+#[tokio::test]
+async fn a_live_run_hands_on_the_followed_log_and_removes_the_container() {
+    let spec = env().spec(&prepared(), venv_argv());
+    let (_d, engine, server) = engine_with(live_run(&spec, 4, &[(1, "first"), (2, "second")]));
+    let mut lines = Vec::new();
+    let run = run_tool_live(&engine, &spec, Duration::from_secs(30), &mut |l| {
+        lines.push(l);
+    })
+    .await
+    .unwrap();
+    assert_eq!(lines, ["first", "second"]);
+    assert_eq!(run.exit_code, 4);
+    assert_eq!(run.tail, ["first", "second"]);
+    let seen = server.await.unwrap();
+    assert_eq!(seen.len(), 13, "no log read at the end, removed");
+    assert!(seen.iter().all(|s| !s.line.contains("logs?stdout")));
+}
+
+#[tokio::test]
+async fn a_live_run_whose_follow_brings_nothing_reads_the_log_at_the_end() {
+    let spec = env().spec(&prepared(), venv_argv());
+    let mut script = live_run(&spec, 0, &[]);
+    let tail = script.split_off(11);
+    script.push((
+        "GET /v1.41/containers/c0ffee/logs?stdout=1&stderr=1".to_owned(),
+        raw_reply(&log_body(&[(2, "read at the exit")])),
+    ));
+    script.extend(tail);
+    let (_d, engine, server) = engine_with(script);
+    let mut lines = Vec::new();
+    let run = run_tool_live(&engine, &spec, Duration::from_secs(30), &mut |l| {
+        lines.push(l);
+    })
+    .await
+    .unwrap();
+    assert_eq!(lines, ["read at the exit"]);
+    assert_eq!(run.exit_code, 0);
+    assert_eq!(server.await.unwrap().len(), 14);
 }
 
 #[test]

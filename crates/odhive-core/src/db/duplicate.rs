@@ -30,7 +30,7 @@ use super::restore::NEUTRALIZED_KEY;
 use super::safety::{self, SafetyError, SafetyLevel, SafetyPlan, SafetyReport};
 use crate::envcheck::postgres;
 use crate::names::{self, NameError};
-use crate::proc::{self, RunError};
+use crate::proc::RunError;
 
 /// Odoo's `ir.config_parameter` key holding the database UUID.
 pub const UUID_KEY: &str = "database.uuid";
@@ -333,21 +333,22 @@ async fn copy_and_check(
     on_event(DuplicateEvent::Step {
         step: DuplicateStep::Copy,
     });
-    let done = proc::run_streaming(odoo.command(&req.args(&odoo.conf)), TAIL_LINES, |line| {
-        on_event(DuplicateEvent::Output { line });
-    })
-    .await
-    .map_err(|e| match e {
-        RunError::Spawn(source) => DuplicateError::Spawn {
-            program: odoo.python.clone(),
-            source,
-        },
-        RunError::Io(e) => DuplicateError::Failed {
-            step: DuplicateStep::Copy,
-            code: None,
-            tail: e.to_string(),
-        },
-    })?;
+    let done = odoo
+        .run(&req.args(&odoo.conf), &[], None, TAIL_LINES, |line| {
+            on_event(DuplicateEvent::Output { line });
+        })
+        .await
+        .map_err(|e| match e {
+            RunError::Spawn(source) => DuplicateError::Spawn {
+                program: odoo.python.clone(),
+                source,
+            },
+            RunError::Io(e) => DuplicateError::Failed {
+                step: DuplicateStep::Copy,
+                code: None,
+                tail: e.to_string(),
+            },
+        })?;
     if !done.status.success() {
         return Err(DuplicateError::Failed {
             step: DuplicateStep::Copy,

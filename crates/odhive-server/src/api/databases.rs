@@ -5,7 +5,7 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::os::unix::fs::DirBuilderExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::Json;
 use axum::extract::{Extension, State};
@@ -27,7 +27,7 @@ use odhive_core::envcheck::Requirement;
 use odhive_core::launch;
 use odhive_core::pgsource;
 use odhive_core::ports::PortOwner;
-use odhive_core::project::{BackupSettings, ProjectConfig};
+use odhive_core::project::{BackupSettings, EnvVars, ProjectConfig};
 use odhive_core::setup::BACKUPS_DIR;
 use odhive_core::venv::{VENV_DIR, venv_python};
 use serde::Deserialize;
@@ -250,10 +250,7 @@ pub(super) async fn create(
     svc.ensure_not_setting_up(&name)?;
     let (community, enterprise) = project.config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
-    }
+    let python = host_python(&project.config, dir)?;
     let mut addons = launch::start_conf(&project.config, dir, community, enterprise, None)
         .ctx
         .addons_paths;
@@ -274,13 +271,13 @@ pub(super) async fn create(
         return Err(db::CreateError::Exists(new.name).into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
+    let odoo = odoo_command(
         python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: project.config.env.clone(),
-    };
+        &community.path,
+        prepared,
+        dir,
+        project.config.env.clone(),
+    )?;
     let kind = JobKind::CreateDatabase {
         project: name,
         database: new.name.clone(),
@@ -385,10 +382,7 @@ pub(super) async fn restore(
     svc.ensure_not_setting_up(&name)?;
     let (community, _) = project.config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
-    }
+    let python = host_python(&project.config, dir)?;
     let config = &project.config;
     let options = &config.odoo_options;
     let (target, conn) = svc.pg_target_and_connection(&cfg, config, true).await?;
@@ -434,13 +428,7 @@ pub(super) async fn restore(
         .into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
-        python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: config.env.clone(),
-    };
+    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
     let opts = RestoreOptions {
         filestore_root,
         staging: staging.path().to_path_buf(),
@@ -519,10 +507,7 @@ pub(super) async fn delete(
     svc.ensure_database_idle(&name, &database)?;
     let (community, _) = project.config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
-    }
+    let python = host_python(&project.config, dir)?;
     let running: Vec<String> = svc
         .instances_on(&project.config, &database)?
         .into_iter()
@@ -542,13 +527,7 @@ pub(super) async fn delete(
         return Err(DeleteError::NotFound(database).into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
-        python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: config.env.clone(),
-    };
+    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
     let filestore_root = dir.join(DATA_DIR).join(FILESTORE_DIR);
     let timeout = opts.timeout;
     let snaps = if req.snapshot {
@@ -720,10 +699,7 @@ pub(super) async fn duplicate(
     svc.ensure_database_idle(&name, &dup.name)?;
     let (community, _) = project.config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
-    }
+    let python = host_python(&project.config, dir)?;
     let config = &project.config;
     let target = svc.pg_target_ready(&cfg, config).await?;
     let timeout = svc.env_options().timeout;
@@ -746,13 +722,7 @@ pub(super) async fn duplicate(
         return Err(DuplicateError::FilestoreExists(filestore_root.join(&dup.name)).into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
-        python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: config.env.clone(),
-    };
+    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
     let kind = JobKind::DuplicateDatabase {
         project: name.clone(),
         database: dup.name.clone(),
@@ -911,10 +881,7 @@ pub(super) async fn make_safe(
     svc.ensure_database_idle(&name, &database)?;
     let (community, _) = config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
-    }
+    let python = host_python(&project.config, dir)?;
     let timeout = svc.env_options().timeout;
     let snaps = project_snapshots(&svc, &cfg, true, config, dir, timeout).await?;
     if !lists(&svc, config, &snaps.target, &database).await? {
@@ -929,13 +896,7 @@ pub(super) async fn make_safe(
         .into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
-        python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: config.env.clone(),
-    };
+    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
     let safe = MakeSafeRequest {
         http_port: instance_port(config, &database),
         database: database.clone(),
@@ -1403,9 +1364,9 @@ pub(super) async fn backup(
     svc.ensure_database_idle(&name, &database)?;
     let (community, _) = project.config.resolve_sources(&cfg)?;
     let dir = project.dir();
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
-        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), name.clone()).into());
+    let python = host_python(&project.config, dir)?;
+    if req.format == BackupFormat::Zip && project.config.odoo.container {
+        return Err(BackupError::ZipNeedsHostOdoo.into());
     }
     let config = &project.config;
     let (target, conn) = svc.pg_target_and_connection(&cfg, config, true).await?;
@@ -1416,13 +1377,7 @@ pub(super) async fn backup(
         return Err(BackupError::NotFound(database).into());
     }
     let prepared = svc.prepare(&cfg, &project, &[]).await?;
-    let odoo = OdooCommand {
-        python,
-        odoo_bin: community.path.join("odoo-bin"),
-        conf: prepared.conf,
-        cwd: dir.to_path_buf(),
-        env: config.env.clone(),
-    };
+    let odoo = odoo_command(python, &community.path, prepared, dir, config.env.clone())?;
     let backups_dir = dir.join(BACKUPS_DIR);
     let request = BackupRequest {
         database: database.clone(),
@@ -1592,4 +1547,39 @@ async fn receive(body: axum::body::Body, path: &Path, limits: UploadLimits) -> A
         .await
         .map_err(|e| ApiError::internal(format!("cannot write the upload: {e}")))?;
     Ok(total)
+}
+
+/// The project's venv Python on this machine, refused when missing. A
+/// project whose Odoo runs in a container has none here: `launch::prepare`
+/// checks its venv volume instead.
+fn host_python(config: &ProjectConfig, dir: &Path) -> Result<PathBuf, ApiError> {
+    let python = venv_python(&dir.join(VENV_DIR));
+    if !config.odoo.container && !python.is_file() {
+        return Err(launch::LaunchError::NoVenv(dir.join(VENV_DIR), config.name.clone()).into());
+    }
+    Ok(python)
+}
+
+/// How a database tool runs the project's `odoo-bin`: with the venv Python
+/// on this machine, or in the project's tool container when its Odoo runs in
+/// a container (`prepared` then says where).
+fn odoo_command(
+    python: PathBuf,
+    community: &Path,
+    prepared: launch::Prepared,
+    dir: &Path,
+    env: EnvVars,
+) -> Result<OdooCommand, ApiError> {
+    match prepared.odoo_tools {
+        Some(tools) => OdooCommand::in_container(tools, dir.to_path_buf(), env)
+            .map_err(|e| ApiError::from(launch::LaunchError::from(e))),
+        None => Ok(OdooCommand {
+            python,
+            odoo_bin: community.join("odoo-bin"),
+            conf: prepared.conf,
+            cwd: dir.to_path_buf(),
+            env,
+            container: None,
+        }),
+    }
 }
