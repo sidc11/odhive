@@ -741,7 +741,24 @@ impl Task {
             .clone()
             .ok_or_else(|| "no container to launch".to_owned())?;
         let (http, gevent) = (self.ports.http(), self.ports.gevent());
-        match container::launch(&launch, &self.spec, http, gevent, once).await {
+        let mut tries = 1;
+        let launched = loop {
+            let r = container::launch(&launch, &self.spec, http, gevent, once).await;
+            // A restart (Smart Reload, auto-fix, the user) keeps the ports;
+            // the old container's publish may not have let go of them yet.
+            match r {
+                Err(e)
+                    if !first
+                        && tries < container::RESTART_TRIES
+                        && container::host_port_taken(&e) =>
+                {
+                    tries += 1;
+                    tokio::time::sleep(container::RESTART_RETRY_DELAY).await;
+                }
+                r => break r,
+            }
+        };
+        match launched {
             Ok(r) => {
                 (self.on_event)(Event::Spawned {
                     pid: 0,

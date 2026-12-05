@@ -10,6 +10,12 @@
 //! There is no host process: statuses carry pid `0` and no PID file is written (a container
 //! left behind is found by its name and labels instead).
 //!
+//! A restart (Smart Reload's restart or `-u <modules>`, an auto-fix, the
+//! user) replaces the container on the same ports. The old container's
+//! publish can hold the host port a moment after it was removed, so a
+//! restart whose start the engine refuses with "port is already allocated"
+//! / "address already in use" tries again a few times ([`RESTART_TRIES`]).
+//!
 //! The engine publishes the ports on `127.0.0.1` and accepts connections
 //! there as soon as the container runs, before Odoo listens, so readiness
 //! needs an answer from behind the publish ([`answers_http`]).
@@ -43,6 +49,24 @@ pub struct ContainerLaunch {
 /// Set on every instance container unless the project sets it: Odoo's
 /// output reaches the engine's log line by line.
 const UNBUFFERED: (&str, &str) = ("PYTHONUNBUFFERED", "1");
+
+/// How many times a restart tries to start the new container while the
+/// engine says its host port is still taken.
+pub(super) const RESTART_TRIES: u32 = 4;
+
+/// Pause between those tries.
+pub(super) const RESTART_RETRY_DELAY: Duration = Duration::from_millis(300);
+
+/// Whether the engine refused a start because a published host port is
+/// still taken: Docker says "port is already allocated", Podman (and
+/// rootlessport / pasta) "address already in use".
+pub(super) fn host_port_taken(e: &ContainerError) -> bool {
+    let ContainerError::Api { message, .. } = e else {
+        return false;
+    };
+    let m = message.to_ascii_lowercase();
+    m.contains("port is already allocated") || m.contains("address already in use")
+}
 
 /// Longest a readiness probe waits for the first byte of an answer.
 const ANSWER_TIMEOUT: Duration = Duration::from_millis(500);
@@ -245,4 +269,4 @@ pub async fn answers_http(addr: SocketAddr) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

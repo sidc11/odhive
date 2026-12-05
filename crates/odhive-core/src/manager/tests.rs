@@ -376,3 +376,182 @@ fn empty_lists_left_out_of_json_read_back() {
         notice
     );
 }
+
+/// Smart Reload of an instance whose Odoo runs in a container: the watcher
+/// stays on this machine, on the host addons folder, and the restart with
+/// `-u <module>` replaces the container through the engine.
+mod in_container {
+    use std::fs;
+    use std::time::Duration;
+
+    use serde_json::Value;
+
+    use super::*;
+    use crate::container::fake::engine_with;
+    use crate::container::odoo::instance::tests::spec as container_spec;
+    use crate::events::Delivery;
+    use crate::project::ReloadMode;
+    use crate::reload::watch::WatchOptions;
+    use crate::supervisor::container::tests::{removed_steps, start_steps, stop_steps};
+    use crate::supervisor::{ContainerLaunch, Event};
+
+    const WAIT: Duration = Duration::from_secs(20);
+
+    async fn until(
+        rx: &mut Subscription<ManagerEvent>,
+        seen: &mut Vec<ManagerEvent>,
+        mut done: impl FnMut(&[ManagerEvent]) -> bool,
+    ) {
+        let r = tokio::time::timeout(WAIT, async {
+            while !done(seen) {
+                match rx.recv().await.expect("bus open") {
+                    Delivery::Event(e) => seen.push(e),
+                    Delivery::Lagged { missed } => panic!("lagged by {missed}"),
+                }
+            }
+        })
+        .await;
+        assert!(r.is_ok(), "timed out; events so far: {seen:#?}");
+    }
+
+    fn spawns(events: &[ManagerEvent]) -> usize {
+        events
+            .iter()
+            .filter(|e| matches!(e.event, InstanceEvent::Supervisor(Event::Spawned { .. })))
+            .count()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_edited_view_replaces_the_container_with_an_update_of_its_module() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let addons = dir.path().join("addons");
+        let module = addons.join("m1");
+        fs::create_dir_all(module.join("views")).expect("mkdir");
+        fs::write(module.join("__manifest__.py"), "{'name': 'x'}").expect("manifest");
+        fs::write(module.join("views/x.xml"), "<odoo/>").expect("view");
+        fs::write(module.join("models.py"), "").expect("py");
+        // Let the setup's writes pass before anything watches.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let mut script = start_steps();
+        script.extend(stop_steps(143, "first"));
+        script.extend(removed_steps());
+        script.extend(start_steps());
+        script.extend(stop_steps(0, "second"));
+        script.extend(removed_steps());
+        let (_d, engine, server) = engine_with(script);
+
+        let p = ProjectConfig::new("shop", "odoo-19.0");
+        let mut plan = InstancePlan::for_instance(
+            &p,
+            dir.path(),
+            "main",
+            dir.path().join(".venv/bin/python"),
+            dir.path().join("source/odoo-bin"),
+            Some(dir.path().join("odoo.container.conf")),
+        )
+        .expect("plan");
+        plan.logs_dir = None;
+        plan.spec.container = Some(ContainerLaunch {
+            engine,
+            spec: container_spec(),
+        });
+        plan.reload = Some(Reload {
+            mode: ReloadMode::Auto,
+            roots: vec![addons.clone()],
+            watch: WatchOptions {
+                debounce: Duration::from_millis(150),
+                max_delay: Duration::from_secs(2),
+            },
+        });
+        let m = Manager::new(ManagerOptions {
+            alloc: AllocOptions {
+                http_start: 15_100,
+                gevent_start: 15_150,
+                scan: 40,
+            },
+            stop_timeout: Duration::from_secs(15),
+            port_retry: false,
+            ..ManagerOptions::default()
+        });
+        let mut rx = m.subscribe();
+        let owner = PortOwner::new("shop", "main");
+        m.start(plan).await.expect("start");
+        let mut seen = Vec::new();
+        until(&mut rx, &mut seen, |ev| {
+            spawns(ev) == 1
+                && ev.iter().any(|e| {
+                    matches!(
+                        e.event,
+                        InstanceEvent::Manager(Notice::ReloadWatching { .. })
+                    )
+                })
+        })
+        .await;
+        // The wait call reaches the engine.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        let view = module.join("views/x.xml");
+        fs::write(&view, "<odoo><!-- changed --></odoo>").expect("write");
+        until(&mut rx, &mut seen, |ev| spawns(ev) == 2).await;
+        let action = seen.iter().find_map(|e| match &e.event {
+            InstanceEvent::Manager(Notice::Reload { action, files, .. }) => {
+                Some((action.clone(), files.clone()))
+            }
+            _ => None,
+        });
+        assert_eq!(
+            action,
+            Some((
+                Action::Update {
+                    modules: vec!["m1".into()]
+                },
+                vec![fs::canonicalize(&view).expect("canonical")]
+            ))
+        );
+        let ports: Vec<u16> = seen
+            .iter()
+            .filter_map(|e| match &e.event {
+                InstanceEvent::Supervisor(Event::Spawned { pid, http_port, .. }) => {
+                    assert_eq!(*pid, 0, "no host process");
+                    Some(*http_port)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ports[0], ports[1], "the restart keeps the port");
+        // Not running yet (nothing answers behind the publish): the update
+        // stays pending until a container that has it runs.
+        let info = m.get(&owner).expect("info");
+        assert_eq!(
+            info.reload.expect("reload").pending_update,
+            ["m1".to_owned()]
+        );
+        // The wait call of the new container reaches the engine.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        m.shutdown().await;
+        let seen = server.await.expect("engine");
+        let creates: Vec<Vec<String>> = seen
+            .iter()
+            .filter(|s| s.line.starts_with("POST /v1.41/containers/create"))
+            .map(|s| {
+                let v: Value = serde_json::from_str(&s.body).expect("json");
+                v["Cmd"]
+                    .as_array()
+                    .expect("cmd")
+                    .iter()
+                    .map(|a| a.as_str().expect("str").to_owned())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(creates.len(), 2, "one container replaced by one");
+        assert!(!creates[0].iter().any(|a| a == "-u"));
+        assert_eq!(&creates[1][creates[1].len() - 2..], ["-u", "m1"]);
+        assert!(
+            creates[1][0].starts_with("/odhive/"),
+            "the container's Python, not the host's: {:?}",
+            creates[1]
+        );
+    }
+}
