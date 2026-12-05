@@ -180,6 +180,27 @@ impl SafetyStep {
         }
     }
 
+    /// The same step on a table shape an Odoo version renamed: its
+    /// `(table, column)` pairs and statement, used when [`Self::needs`] is
+    /// not met but these are. Odoo 20 renamed `res_partner_bank.acc_number`
+    /// to `account_number` (and the sanitized column with it).
+    #[must_use]
+    pub const fn renamed(self) -> Option<(&'static [(&'static str, &'static str)], &'static str)> {
+        match self {
+            Self::BankAccounts => Some((
+                &[
+                    ("res_partner_bank", "account_number"),
+                    ("res_partner_bank", "sanitized_account_number"),
+                ],
+                "UPDATE public.res_partner_bank \
+                 SET account_number = 'ANON-' || id, sanitized_account_number = 'ANON-' || id \
+                 WHERE account_number IS DISTINCT FROM 'ANON-' || id \
+                 OR sanitized_account_number IS DISTINCT FROM 'ANON-' || id",
+            )),
+            _ => None,
+        }
+    }
+
     /// The step's statement. Fixed text; values are `$n` parameters.
     pub(super) const fn sql(self) -> &'static str {
         match self {
@@ -202,9 +223,13 @@ impl SafetyStep {
             }
             Self::BaseUrl => {
                 "INSERT INTO public.ir_config_parameter (key, value) VALUES ('web.base.url', $1) \
-                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value \
+                 WHERE public.ir_config_parameter.value IS DISTINCT FROM EXCLUDED.value"
             }
-            Self::Passwords => "UPDATE public.res_users SET password = $1 WHERE active",
+            Self::Passwords => {
+                "UPDATE public.res_users SET password = $1 \
+                 WHERE active AND password IS DISTINCT FROM $1"
+            }
             Self::TwoFactor => {
                 "UPDATE public.res_users SET totp_secret = NULL WHERE totp_secret IS NOT NULL"
             }
@@ -502,18 +527,26 @@ pub async fn apply(
         let columns = present_columns(&tx).await.map_err(server)?;
         let mut steps = Vec::new();
         for step in SafetyStep::for_level(plan.level) {
-            if let Some(&(table, column)) = step
-                .needs()
-                .iter()
-                .find(|(t, c)| !columns.contains(&((*t).to_owned(), (*c).to_owned())))
-            {
-                let why = if columns.iter().any(|(t, _)| t == table) {
-                    format!("no column {table}.{column}")
-                } else {
-                    format!("no table {table} (module not installed)")
-                };
-                steps.push(skipped(step, why));
-                continue;
+            let missing = |needs: &'static [(&'static str, &'static str)]| {
+                needs
+                    .iter()
+                    .find(|(t, c)| !columns.contains(&((*t).to_owned(), (*c).to_owned())))
+                    .copied()
+            };
+            let mut sql = step.sql();
+            if let Some((table, column)) = missing(step.needs()) {
+                match step.renamed() {
+                    Some((needs, renamed_sql)) if missing(needs).is_none() => sql = renamed_sql,
+                    _ => {
+                        let why = if columns.iter().any(|(t, _)| t == table) {
+                            format!("no column {table}.{column}")
+                        } else {
+                            format!("no table {table} (module not installed)")
+                        };
+                        steps.push(skipped(step, why));
+                        continue;
+                    }
+                }
             }
             let failed = |e: tokio_postgres::Error| SafetyError::Step {
                 step,
@@ -525,15 +558,17 @@ pub async fn apply(
                         steps.push(skipped(step, "the database UUID was kept, as asked".into()));
                         continue;
                     };
-                    run(&tx, step, &[uuid]).await.map_err(failed)?
+                    run(&tx, sql, &[uuid]).await.map_err(failed)?
                 }
                 SafetyStep::BaseUrl => {
                     let freeze_value = if freeze { "True" } else { "" };
-                    run(&tx, step, &[&base_url]).await.map_err(failed)?
+                    run(&tx, sql, &[&base_url]).await.map_err(failed)?
                         + tx.execute(
                             "INSERT INTO public.ir_config_parameter (key, value) \
                              VALUES ('web.base.url.freeze', $1) \
-                             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value \
+                             WHERE public.ir_config_parameter.value \
+                                   IS DISTINCT FROM EXCLUDED.value",
                             &[&freeze_value],
                         )
                         .await
@@ -541,9 +576,9 @@ pub async fn apply(
                 }
                 SafetyStep::Passwords => {
                     let hash = password_hash.as_deref().unwrap_or_default();
-                    run(&tx, step, &[&hash]).await.map_err(failed)?
+                    run(&tx, sql, &[&hash]).await.map_err(failed)?
                 }
-                _ => run(&tx, step, &[]).await.map_err(failed)?,
+                _ => run(&tx, sql, &[]).await.map_err(failed)?,
             };
             steps.push(SafetyStepReport {
                 step,
@@ -606,10 +641,10 @@ fn server(e: tokio_postgres::Error) -> SafetyError {
 
 async fn run(
     tx: &tokio_postgres::Transaction<'_>,
-    step: SafetyStep,
+    sql: &str,
     params: &[&(dyn ToSql + Sync)],
 ) -> Result<u64, tokio_postgres::Error> {
-    tx.execute(step.sql(), params).await
+    tx.execute(sql, params).await
 }
 
 /// Every `(table, column)` of `public` in the tables some step needs.
@@ -618,7 +653,12 @@ async fn present_columns(
 ) -> Result<HashSet<(String, String)>, tokio_postgres::Error> {
     let mut tables: Vec<&str> = SafetyStep::ALL
         .iter()
-        .flat_map(|s| s.needs().iter().map(|(t, _)| *t))
+        .flat_map(|s| {
+            s.needs()
+                .iter()
+                .chain(s.renamed().map_or(&[][..], |(needs, _)| needs))
+                .map(|(t, _)| *t)
+        })
         .collect();
     tables.sort_unstable();
     tables.dedup();
