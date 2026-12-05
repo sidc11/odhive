@@ -21,14 +21,27 @@ pub(crate) fn reply(status: &str, body: &str) -> String {
     )
 }
 
+/// Marks a step whose answer is held back ([`held`]).
+const HELD: &str = "\u{1}held:";
+
 /// Answers requests in order: each request line must start with the next
-/// expected prefix, or the fake answers 500 and the test sees it.
+/// expected prefix, or the fake answers 500 and the test sees it. A
+/// [`held`] step's answer is sent only once the given number of later
+/// steps were answered (a long `/wait` while other calls go on).
 pub(crate) async fn fake_engine(
     listener: UnixListener,
     script: Vec<(String, String)>,
 ) -> Vec<Seen> {
     let mut seen = Vec::new();
+    let mut pending: Vec<(usize, tokio::net::UnixStream, String)> = Vec::new();
     for (want, answer) in script {
+        let (hold, want) = match want.strip_prefix(HELD) {
+            Some(rest) => {
+                let (n, prefix) = rest.split_once(':').expect("held step");
+                (Some(n.parse::<usize>().expect("count")), prefix.to_owned())
+            }
+            None => (None, want),
+        };
         let (mut s, _) = listener.accept().await.expect("accept");
         let mut got = Vec::new();
         let mut buf = vec![0u8; 8192];
@@ -60,9 +73,28 @@ pub(crate) async fn fake_engine(
                 &format!(r#"{{"message":"expected {want}"}}"#),
             )
         };
+        seen.push(Seen { line, body });
+        if let Some(n) = hold {
+            pending.push((n, s, out));
+            continue;
+        }
         s.write_all(out.as_bytes()).await.expect("write");
         s.shutdown().await.ok();
-        seen.push(Seen { line, body });
+        let mut still = Vec::new();
+        for (n, mut held, out) in pending.drain(..) {
+            if n <= 1 {
+                // The client may have given up on it already.
+                let _ = held.write_all(out.as_bytes()).await;
+                held.shutdown().await.ok();
+            } else {
+                still.push((n - 1, held, out));
+            }
+        }
+        pending = still;
+    }
+    for (_, mut held, out) in pending {
+        let _ = held.write_all(out.as_bytes()).await;
+        held.shutdown().await.ok();
     }
     seen
 }
@@ -84,4 +116,9 @@ pub(crate) fn engine_with(
 
 pub(crate) fn step(prefix: &str, status: &str, body: &str) -> (String, String) {
     (prefix.to_owned(), reply(status, body))
+}
+
+/// A step answered only after `after` later steps were answered.
+pub(crate) fn held(prefix: &str, after: usize, status: &str, body: &str) -> (String, String) {
+    (format!("{HELD}{after}:{prefix}"), reply(status, body))
 }

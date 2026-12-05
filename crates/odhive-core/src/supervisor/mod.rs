@@ -24,6 +24,11 @@
 //! With [`SuperviseOptions::run_dir`] set, every spawned process gets a PID
 //! file (see [`crate::pidfile`]) that is removed once the process is gone, so
 //! an instance left behind by an OdHive that was killed hard can be found.
+//!
+//! With [`LaunchSpec::container`] set, Odoo runs in the instance's own
+//! container instead (see [`container`]): the same statuses and events,
+//! with pid `0`, no PID file, and the stop and exit going through the
+//! engine.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -49,6 +54,9 @@ use crate::ports::{PortChange, PortOwner, Reservation};
 use crate::proc::{self, GroupKill};
 use crate::project::{self, EnvVars, MAX_WORKERS};
 
+pub mod container;
+pub use container::ContainerLaunch;
+
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +74,10 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Output lines kept in [`ExitInfo::tail`].
 const TAIL_LINES: usize = 20;
+
+/// How long after its stop timeout a container's exit is still awaited
+/// before it is given up on and removed.
+const CONTAINER_STOP_SLACK: Duration = Duration::from_secs(10);
 
 /// Errors returned by the supervisor.
 #[derive(Debug, Error)]
@@ -127,6 +139,9 @@ pub struct LaunchSpec {
     pub extra_args: Vec<String>,
     /// Environment variables set on top of OdHive's own environment.
     pub env: EnvVars,
+    /// Run Odoo in the instance's container instead of a host process
+    /// (`python` and `odoo_bin` are then unused; the container's are).
+    pub container: Option<ContainerLaunch>,
 }
 
 impl LaunchSpec {
@@ -143,6 +158,7 @@ impl LaunchSpec {
             sql_log: false,
             extra_args: Vec::new(),
             env: EnvVars::default(),
+            container: None,
         }
     }
 
@@ -422,6 +438,9 @@ pub fn start(
     spec.validate()?;
     let (http, gevent) = (ports.http(), ports.gevent());
     let once = std::mem::take(&mut opts.once);
+    if spec.container.is_some() {
+        return Ok(start_container(spec, ports, opts, on_event, once));
+    }
     let child = spec.spawn(http, gevent, &once)?;
     let pid = child.id().unwrap_or_default();
     let me = opts.run_dir.as_ref().and_then(|_| ProcessId::current());
@@ -463,8 +482,45 @@ pub fn start(
         gevent,
         cmds,
         status,
-        task: Some(tokio::spawn(task.run(child))),
+        task: Some(tokio::spawn(
+            task.run(Some(Proc::Native(child)), Vec::new()),
+        )),
     })
+}
+
+/// [`start`] of an instance in a container: the container is created and
+/// started by the task, which reports [`Event::Spawned`] once it runs, or
+/// `failed_to_start` when it can't.
+fn start_container(
+    spec: LaunchSpec,
+    ports: Reservation,
+    opts: SuperviseOptions,
+    on_event: impl FnMut(Event) + Send + 'static,
+    once: Vec<OsString>,
+) -> Supervised {
+    let (http, gevent) = (ports.http(), ports.gevent());
+    let (status_tx, status) = watch::channel(Status::Starting { pid: 0 });
+    let (cmds, cmd_rx) = mpsc::unbounded_channel();
+    let owner = ports.owner().clone();
+    let task = Task {
+        spec,
+        opts,
+        ports,
+        on_event: Box::new(on_event),
+        status: status_tx,
+        cmds: cmd_rx,
+        cmds_open: true,
+        me: None,
+        pid_file: None,
+    };
+    Supervised {
+        owner,
+        http,
+        gevent,
+        cmds,
+        status,
+        task: Some(tokio::spawn(task.run(None, once))),
+    }
 }
 
 impl Supervised {
@@ -580,6 +636,12 @@ impl Drop for Supervised {
     }
 }
 
+/// What runs Odoo: a host process or a container.
+enum Proc {
+    Native(Child),
+    Container(Box<container::Running>),
+}
+
 /// What a command asked for while a process ran.
 enum Requested {
     Stop(Option<oneshot::Sender<Status>>),
@@ -631,18 +693,26 @@ fn track(
 }
 
 impl Task {
-    async fn run(mut self, first: Child) {
-        let mut child = Some(first);
+    /// Supervises `first`; without one (a container), launches it first
+    /// with `once`.
+    async fn run(mut self, first: Option<Proc>, once: Vec<OsString>) {
+        let mut child = match first {
+            Some(p) => Some(p),
+            None => self.launch_container(&once, true).await.ok(),
+        };
         loop {
             if let Some(c) = child.take() {
-                let (status, requested) = self.run_process(c).await;
+                let (status, requested) = match c {
+                    Proc::Native(c) => self.run_process(c).await,
+                    Proc::Container(r) => self.run_container(*r).await,
+                };
                 self.set(status.clone());
                 match requested {
                     Some(Requested::Stop(Some(reply))) => {
                         let _ = reply.send(status);
                     }
                     Some(Requested::Restart(reply, once)) => {
-                        child = self.respawn(reply, &once);
+                        child = self.respawn(reply, &once).await;
                         continue;
                     }
                     Some(Requested::Stop(None)) | None => {}
@@ -657,12 +727,59 @@ impl Task {
                 Some(Cmd::Stop(reply)) => {
                     let _ = reply.send(self.status.borrow().clone());
                 }
-                Some(Cmd::Restart(reply, once)) => child = self.respawn(reply, &once),
+                Some(Cmd::Restart(reply, once)) => child = self.respawn(reply, &once).await,
             }
         }
     }
 
-    fn respawn(
+    /// Creates and starts the instance's container; reports
+    /// [`Event::Spawned`] and `starting`, or `failed_to_start`.
+    async fn launch_container(&mut self, once: &[OsString], first: bool) -> Result<Proc, String> {
+        let launch = self
+            .spec
+            .container
+            .clone()
+            .ok_or_else(|| "no container to launch".to_owned())?;
+        let (http, gevent) = (self.ports.http(), self.ports.gevent());
+        match container::launch(&launch, &self.spec, http, gevent, once).await {
+            Ok(r) => {
+                (self.on_event)(Event::Spawned {
+                    pid: 0,
+                    http_port: http,
+                    gevent_port: gevent,
+                    changes: if first {
+                        self.ports.changes().to_vec()
+                    } else {
+                        Vec::new()
+                    },
+                });
+                self.set(Status::Starting { pid: 0 });
+                Ok(Proc::Container(Box::new(r)))
+            }
+            Err(e) => {
+                let error = format!("could not start the Odoo container: {e}");
+                self.set(Status::FailedToStart {
+                    error: error.clone(),
+                });
+                Err(error)
+            }
+        }
+    }
+
+    async fn respawn(
+        &mut self,
+        reply: oneshot::Sender<Result<u32, String>>,
+        once: &[OsString],
+    ) -> Option<Proc> {
+        if self.spec.container.is_some() {
+            let r = self.launch_container(once, false).await;
+            let _ = reply.send(r.as_ref().map(|_| 0).map_err(Clone::clone));
+            return r.ok();
+        }
+        self.respawn_native(reply, once).map(Proc::Native)
+    }
+
+    fn respawn_native(
         &mut self,
         reply: oneshot::Sender<Result<u32, String>>,
         once: &[OsString],
@@ -790,6 +907,106 @@ impl Task {
                 port_in_use: tail.port_in_use,
                 tail: format!("{}\nwaiting for the process failed: {e}", tail.joined()),
             },
+        };
+        let status = if requested.is_some() || info.success() {
+            Status::Stopped { exit: info }
+        } else {
+            Status::Crashed { exit: info }
+        };
+        (status, requested)
+    }
+
+    /// Runs one instance container until it exits; like [`Task::run_process`].
+    async fn run_container(&mut self, mut r: container::Running) -> (Status, Option<Requested>) {
+        let engine = r.engine.clone();
+        let c = r.container.clone();
+        let mut wait = tokio::spawn(async move {
+            crate::container::odoo::instance::wait_instance(&engine, &c).await
+        });
+        let http = SocketAddr::from((Ipv4Addr::LOCALHOST, self.ports.http()));
+        let mut ready_tick = tokio::time::interval(READY_POLL);
+        ready_tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut ready = false;
+        let mut requested: Option<Requested> = None;
+        let mut give_up_at: Option<Instant> = None;
+
+        let exit: Result<i64, String> = loop {
+            tokio::select! {
+                res = &mut wait => break match res {
+                    Ok(Ok(code)) => Ok(code),
+                    Ok(Err(e)) => Err(format!("waiting for the container failed: {e}")),
+                    Err(e) => Err(format!("waiting for the container failed: {e}")),
+                },
+                cmd = self.cmds.recv(), if requested.is_none() && self.cmds_open => {
+                    requested = Some(match cmd {
+                        Some(Cmd::Stop(reply)) => Requested::Stop(Some(reply)),
+                        Some(Cmd::Restart(reply, once)) => Requested::Restart(reply, once),
+                        None => {
+                            self.cmds_open = false;
+                            Requested::Stop(None)
+                        }
+                    });
+                    let (engine, project, instance) =
+                        (r.engine.clone(), r.project.clone(), r.instance.clone());
+                    let grace = self.opts.stop_timeout;
+                    tokio::spawn(async move {
+                        if let Err(e) = crate::container::odoo::instance::stop_instance(
+                            &engine, &project, &instance, grace,
+                        )
+                        .await
+                        {
+                            tracing::warn!(
+                                project,
+                                instance,
+                                error = %e,
+                                "could not stop the instance container"
+                            );
+                        }
+                    });
+                    // The engine kills it after `grace`; past this, it is
+                    // given up on and removed below.
+                    give_up_at = Some(Instant::now() + grace + CONTAINER_STOP_SLACK);
+                    self.set(Status::Stopping { pid: 0 });
+                },
+                () = sleep_until(give_up_at), if give_up_at.is_some() => {
+                    wait.abort();
+                    break Err("the engine did not report the container's exit".into());
+                },
+                _ = ready_tick.tick(), if !ready && requested.is_none() => {
+                    if container::answers_http(http).await {
+                        ready = true;
+                        self.set(Status::Running { pid: 0 });
+                    }
+                },
+            }
+        };
+        let (lines, finish_error) = container::finish(&mut r).await;
+        let mut tail = Tail::default();
+        for line in lines {
+            // The engine's log merges both streams; Odoo logs to stderr.
+            self.output((Stream::Stderr, line), &mut tail);
+        }
+        let mut notes: Vec<String> = Vec::new();
+        let (code, signal) = match &exit {
+            Ok(code) => crate::container::odoo::instance::split_exit_code(*code),
+            Err(e) => {
+                notes.push(e.clone());
+                (None, None)
+            }
+        };
+        notes.extend(finish_error);
+        let mut text = tail.joined();
+        for n in notes {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&n);
+        }
+        let info = ExitInfo {
+            code,
+            signal,
+            port_in_use: tail.port_in_use,
+            tail: text,
         };
         let status = if requested.is_some() || info.success() {
             Status::Stopped { exit: info }
