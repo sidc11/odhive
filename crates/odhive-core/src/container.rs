@@ -11,6 +11,8 @@
 //! [`ensure_ours`] is checked before any change to a container.
 
 pub mod exec;
+#[cfg(test)]
+pub(crate) mod fake;
 pub mod http;
 pub mod logs;
 pub mod odoo;
@@ -117,6 +119,9 @@ pub enum ContainerError {
     /// No OdHive container (or volume) has this name.
     #[error("no OdHive PostgreSQL named {0}")]
     NotFound(String),
+    /// No OdHive Odoo container (or venv volume, or image) has this name.
+    #[error("no OdHive Odoo container named {0}")]
+    OdooNotFound(String),
     /// Reading or writing a file OdHive keeps for a container failed.
     #[error("{}: {source}", path.display())]
     Io {
@@ -431,9 +436,26 @@ impl Engine {
         body: Option<&serde_json::Value>,
         timeout: Duration,
     ) -> Result<Response, ContainerError> {
-        let target = format!("{API_PREFIX}{path}");
         let body = body.map(|b| b.to_string().into_bytes());
-        let r = http::request(&self.socket, method, &target, body.as_deref(), timeout)
+        self.call_raw(method, path, body.as_deref(), http::JSON, timeout)
+            .await
+    }
+
+    /// [`Engine::call_with_timeout`] with a raw body of `content_type` (an
+    /// image build sends its context as [`http::TAR`]).
+    ///
+    /// # Errors
+    /// See [`Engine::call`].
+    pub async fn call_raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&[u8]>,
+        content_type: &'static str,
+        timeout: Duration,
+    ) -> Result<Response, ContainerError> {
+        let target = format!("{API_PREFIX}{path}");
+        let r = http::request_typed(&self.socket, method, &target, body, content_type, timeout)
             .await
             .map_err(|e| classify(e, &self.socket))?;
         if r.is_success() {

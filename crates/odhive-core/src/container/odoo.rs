@@ -609,7 +609,7 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
     }
     if !host["SecurityOpt"]
         .as_array()
-        .is_some_and(|o| o.iter().any(|v| v.as_str() == Some("no-new-privileges")))
+        .is_some_and(|o| o.iter().filter_map(Value::as_str).any(is_no_new_privileges))
     {
         return fail("no-new-privileges missing");
     }
@@ -639,12 +639,23 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
     Ok(())
 }
 
+/// `no-new-privileges` as engines write it back on inspect (`:true`, `=true`).
+fn is_no_new_privileges(opt: &str) -> bool {
+    matches!(
+        opt,
+        "no-new-privileges" | "no-new-privileges:true" | "no-new-privileges=true"
+    )
+}
+
 /// True when `image`'s Python is inside what Odoo `version` supports.
 #[must_use]
 pub fn python_fits(image: &OdooImage, version: OdooVersion) -> bool {
     let s = PySupport::for_odoo(version);
     (s.min..=s.max).contains(&image.python)
 }
+
+mod lifecycle;
+pub use lifecycle::*;
 
 #[cfg(test)]
 mod tests;
