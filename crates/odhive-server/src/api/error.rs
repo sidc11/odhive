@@ -258,7 +258,9 @@ impl From<ContainerError> for ApiError {
             | ContainerError::Http(_) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "engine_unavailable", msg)
             }
-            ContainerError::NotFound(_) => Self::not_found("unknown_container", msg),
+            ContainerError::NotFound(_) | ContainerError::OdooNotFound(_) => {
+                Self::not_found("unknown_container", msg)
+            }
             ContainerError::NotOurs(_) => Self::conflict("not_ours", msg),
             ContainerError::Invalid(_) => Self::invalid("invalid_container", msg),
             ContainerError::Api { .. } | ContainerError::BadResponse(_) => {

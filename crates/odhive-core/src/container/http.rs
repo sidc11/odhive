@@ -108,8 +108,14 @@ pub fn encode_request(
     target: &str,
     body: Option<&[u8]>,
 ) -> Result<Vec<u8>, HttpError> {
-    encode(method, target, body, "Connection: close\r\n")
+    encode(method, target, body, JSON, "Connection: close\r\n")
 }
+
+/// `Content-Type` of JSON bodies.
+pub const JSON: &str = "application/json";
+
+/// `Content-Type` of an image build context.
+pub const TAR: &str = "application/x-tar";
 
 /// Builds a request that asks the engine to hand the connection over to a
 /// raw stream (`Connection: Upgrade`, `Upgrade: tcp`), as an exec start does.
@@ -125,6 +131,7 @@ pub fn encode_upgrade_request(
         method,
         target,
         body,
+        JSON,
         "Connection: Upgrade\r\nUpgrade: tcp\r\n",
     )
 }
@@ -133,6 +140,7 @@ fn encode(
     method: Method,
     target: &str,
     body: Option<&[u8]>,
+    content_type: &'static str,
     connection: &str,
 ) -> Result<Vec<u8>, HttpError> {
     if !valid_target(target) {
@@ -144,7 +152,7 @@ fn encode(
     );
     match body {
         Some(b) => {
-            out.push_str("Content-Type: application/json\r\n");
+            out.push_str(&format!("Content-Type: {content_type}\r\n"));
             out.push_str(&format!("Content-Length: {}\r\n\r\n", b.len()));
             let mut bytes = out.into_bytes();
             bytes.extend_from_slice(b);
@@ -273,7 +281,22 @@ pub async fn request(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<Response, HttpError> {
-    let bytes = encode_request(method, target, body)?;
+    request_typed(socket, method, target, body, JSON, timeout).await
+}
+
+/// [`request`] with a body of `content_type` ([`JSON`] or [`TAR`]).
+///
+/// # Errors
+/// See [`request`].
+pub async fn request_typed(
+    socket: &Path,
+    method: Method,
+    target: &str,
+    body: Option<&[u8]>,
+    content_type: &'static str,
+    timeout: Duration,
+) -> Result<Response, HttpError> {
+    let bytes = encode(method, target, body, content_type, "Connection: close\r\n")?;
     let run = async {
         let mut stream = UnixStream::connect(socket).await?;
         stream.write_all(&bytes).await?;
@@ -305,6 +328,22 @@ mod tests {
         assert!(text.contains("Connection: close\r\n"));
         assert!(!text.contains("Content-Length"));
         assert!(text.ends_with("\r\n\r\n"));
+    }
+
+    #[test]
+    fn a_build_context_is_sent_as_tar() {
+        let req = encode(
+            Method::Post,
+            "/v1.41/build?t=x",
+            Some(b"\0\0"),
+            TAR,
+            "Connection: close\r\n",
+        )
+        .expect("encode");
+        let text = String::from_utf8(req).expect("utf8");
+        assert!(text.contains("Content-Type: application/x-tar\r\n"));
+        assert!(!text.contains("application/json\r\nContent-Length"));
+        assert!(text.ends_with("Content-Length: 2\r\n\r\n\0\0"));
     }
 
     #[test]

@@ -201,6 +201,18 @@ fn refused_networks_and_commands() {
 }
 
 #[test]
+fn check_safe_reads_no_new_privileges_as_engines_report_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = create_body(&spec(dir.path())).unwrap();
+    for opt in ["no-new-privileges:true", "no-new-privileges=true"] {
+        body["HostConfig"]["SecurityOpt"] = json!(["label=disable", opt]);
+        check_safe(&body).unwrap();
+    }
+    body["HostConfig"]["SecurityOpt"] = json!(["no-new-privileges:false"]);
+    assert!(check_safe(&body).is_err());
+}
+
+#[test]
 fn check_safe_refuses_each_broken_rule() {
     let dir = tempfile::tempdir().unwrap();
     let good = create_body(&spec(dir.path())).unwrap();

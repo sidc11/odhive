@@ -471,7 +471,7 @@ pub fn parse_inspect(what: &str, body: &[u8]) -> Result<PgContainer, ContainerEr
 
 /// Errors reported inside a `POST /images/create` progress stream (the
 /// status stays `200`).
-fn pull_error(body: &[u8]) -> Option<String> {
+pub(crate) fn pull_error(body: &[u8]) -> Option<String> {
     #[derive(Deserialize)]
     struct Line {
         #[serde(default)]
@@ -771,7 +771,7 @@ async fn create_with(
     get(engine, &spec.name).await
 }
 
-fn foreign_name(cname: &str) -> ContainerError {
+pub(crate) fn foreign_name(cname: &str) -> ContainerError {
     ContainerError::Invalid(format!(
         "a container named {cname} already exists and is not managed by OdHive"
     ))
@@ -779,7 +779,7 @@ fn foreign_name(cname: &str) -> ContainerError {
 
 /// Docker answers a taken container name with `409`; Podman's compatible
 /// API with `500` and "already in use".
-fn is_name_conflict(e: &ContainerError) -> bool {
+pub(crate) fn is_name_conflict(e: &ContainerError) -> bool {
     match e {
         ContainerError::Api { status: 409, .. } => true,
         ContainerError::Api {
@@ -831,7 +831,7 @@ pub async fn stop(engine: &Engine, name: &str) -> Result<PgContainer, ContainerE
 }
 
 /// `304 Not Modified` (already started / stopped) is not an error.
-fn accept_not_modified(
+pub(crate) fn accept_not_modified(
     r: Result<super::http::Response, ContainerError>,
 ) -> Result<(), ContainerError> {
     match r {
