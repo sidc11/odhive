@@ -21,7 +21,8 @@ use std::process::Stdio;
 use tokio::process::Command;
 
 use crate::config::GlobalConfig;
-use crate::launch::LoadedProject;
+use crate::container::odoo::CONTAINER_ROOT;
+use crate::launch::{self, LoadedProject};
 use crate::paths::{self, PathError};
 use crate::python::find_executable;
 
@@ -310,6 +311,39 @@ pub fn project_roots(cfg: &GlobalConfig, project: &LoadedProject) -> Vec<PathBuf
         roots.extend(enterprise.map(|e| e.path.clone()));
     }
     roots
+}
+
+/// Host path of a path logged inside the project's Odoo container
+/// (`[odoo] container`), e.g. `/odhive/addons/0/sale_x/models/order.py`.
+/// The container's mounts are worked out as for the project's containers
+/// ([`launch::tool_env`]) and mapped back by [`PathMap::to_host`]
+/// (longest mount, whole components, no `.` / `..`).
+///
+/// `None` for a native project, a path that is not a container path, or one
+/// outside every mount (the venv, the image's Python): those are then
+/// checked as they are by [`allowed_file`], which refuses them unless they
+/// are inside the project's roots. A mapped path is checked by
+/// [`allowed_file`] like any other.
+///
+/// [`PathMap::to_host`]: crate::container::odoo::PathMap::to_host
+#[must_use]
+pub fn container_host_path(
+    cfg: &GlobalConfig,
+    project: &LoadedProject,
+    path: &str,
+) -> Option<PathBuf> {
+    if !project.config.odoo.container || path.contains('\0') {
+        return None;
+    }
+    let raw = Path::new(path);
+    if !raw.starts_with(CONTAINER_ROOT) {
+        return None;
+    }
+    let (community, enterprise) = project.config.resolve_sources(cfg).ok()?;
+    launch::tool_env(cfg, project, community, enterprise)
+        .mounts
+        .path_map()
+        .to_host(raw)
 }
 
 /// Checks a `path`/`line` taken from a log: `path` must be absolute and,

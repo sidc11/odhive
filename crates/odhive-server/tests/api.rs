@@ -1462,6 +1462,80 @@ async fn open_file_starts_the_editor_only_inside_allowed_roots() {
     );
 }
 
+#[tokio::test]
+async fn open_file_maps_container_paths_of_an_odoo_in_a_container_project() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let url = "/api/v1/projects/shop/open-file";
+    let project = env.project_dir("shop");
+    let module = project.join("addons/sale_x");
+    std::fs::create_dir_all(module.join("models")).expect("mkdir");
+    std::fs::write(module.join("__manifest__.py"), "{'name': 'X'}\n").expect("write");
+    let file = module.join("models/order.py");
+    std::fs::write(&file, "x = 1\n").expect("write");
+    let mut config = odhive_core::project::ProjectConfig::load(&project).expect("load");
+    config.odoo.container = true;
+    config.python = None;
+    config.save(&project).expect("save");
+
+    let out = env.home.join("editor-args.txt");
+    let editor = env.home.join("fake-editor");
+    std::fs::write(
+        &editor,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" END > '{}'\n",
+            out.display()
+        ),
+    )
+    .expect("write");
+    std::fs::set_permissions(&editor, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let mut cfg = odhive_core::config::GlobalConfig::load(&env.paths.config_file())
+        .expect("load")
+        .expect("exists");
+    cfg.editor = Some(vec![
+        editor.to_str().expect("utf8").to_owned(),
+        "{file}:{line}".into(),
+    ]);
+    cfg.save(&env.paths.config_file()).expect("save");
+
+    // Refused: the container's venv and image, and escapes out of a mount.
+    for path in [
+        "/odhive/venv/lib/python3.12/site-packages/werkzeug/serving.py",
+        "/usr/local/lib/python3.12/threading.py",
+        "/odhive/addons/0/../../../../etc/passwd",
+    ] {
+        let (status, body) = api
+            .post(url, Some(json!({ "path": path, "line": 1 })))
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path} → {body}");
+        assert_eq!(body["error"], "path_not_allowed");
+    }
+    assert!(!out.exists(), "nothing refused may start the editor");
+
+    // A frame in an addon and one in the Odoo source open the host files.
+    for (logged, host) in [
+        ("/odhive/addons/0/sale_x/models/order.py", file.clone()),
+        (
+            "/odhive/source/odoo/release.py",
+            env.source_dir().join("odoo/release.py"),
+        ),
+    ] {
+        let (status, body) = api
+            .post(url, Some(json!({ "path": logged, "line": 7 })))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{logged} → {body}");
+        assert_eq!(
+            editor_args(&out).await,
+            format!("{}:7\nEND\n", host.display())
+        );
+        std::fs::remove_file(&out).expect("rm");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn install_module_restarts_with_i_once() {
     let env = Env::new();

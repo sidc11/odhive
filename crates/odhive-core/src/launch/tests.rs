@@ -480,3 +480,50 @@ async fn postgres_on_this_machine_is_checked_before_a_container_start() {
     );
     assert!(inside.contains(&format!("db_port = {port}")), "{inside}");
 }
+
+#[test]
+fn container_traceback_paths_map_back_to_host_files() {
+    use crate::editor::{allowed_file, container_host_path, project_roots};
+
+    let mut f = fixture();
+    let host = |p: &str| container_host_path(&f.cfg, &f.project, p);
+    // A native project never maps: its log already names host files.
+    assert_eq!(host("/odhive/addons/0/my_mod/models/x.py"), None);
+
+    f.project.config.odoo.container = true;
+    let host = |p: &str| container_host_path(&f.cfg, &f.project, p);
+    // The mounts of the project's containers: source, addons in
+    // `addons_path` order (only folders holding modules), data.
+    assert_eq!(
+        host("/odhive/source/odoo/release.py"),
+        Some(f.base.join("odoo-src/odoo/release.py"))
+    );
+    assert_eq!(
+        host("/odhive/addons/0/my_mod/__manifest__.py"),
+        Some(f.base.join("custom/my_mod/__manifest__.py"))
+    );
+    assert_eq!(
+        host("/odhive/data/filestore/x"),
+        Some(f.project.dir().join("data/filestore/x"))
+    );
+    // Not a mount, or not a container path: left as logged.
+    for p in [
+        "/odhive/venv/lib/python3.12/site-packages/x.py",
+        "/usr/local/lib/python3.12/threading.py",
+        "/odhive/addons/1/x.py",
+        "/odhive/addons/0/../../../etc/passwd",
+        "/odhive/addonsX/0/x.py",
+        "odhive/addons/0/x.py",
+        "/odhive/source\0/x.py",
+    ] {
+        assert_eq!(host(p), None, "{p}");
+    }
+
+    // The mapped path still goes through the root check.
+    let roots = project_roots(&f.cfg, &f.project);
+    let file = host("/odhive/addons/0/my_mod/__manifest__.py").expect("mapped");
+    assert_eq!(
+        allowed_file(&roots, file.to_str().expect("utf8"), 3).expect("allowed"),
+        f.base.join("custom/my_mod/__manifest__.py")
+    );
+}

@@ -3608,7 +3608,9 @@ export interface components {
             /**
              * @description Absolute path, as logged. It must be a file inside the project
              *     folder, its addons folders or its Odoo sources (after resolving
-             *     symlinks).
+             *     symlinks). For a project whose Odoo runs in a container, a container
+             *     path (`/odhive/source/…`, `/odhive/addons/<n>/…`, `/odhive/data/…`)
+             *     is mapped back to the host file first.
              * @example /home/me/OdHive/projects/shop/addons/sale_x/models/order.py
              */
             path: string;
