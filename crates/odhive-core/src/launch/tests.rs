@@ -318,6 +318,7 @@ fn container_prepare_script(volume: (&str, String)) -> Vec<(String, String)> {
             &image_json(),
         ),
         step("GET /v1.41/version", "200 OK", version),
+        crate::container::odoo::tool::tests::info_step(),
         step(
             "GET /v1.41/volumes/odhive-odoo-shop-venv",
             volume.0,
@@ -373,7 +374,7 @@ async fn a_container_project_starts_its_instances_in_containers() {
     let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
         .await
         .expect("prepare");
-    assert_eq!(server.await.expect("server").len(), 5);
+    assert_eq!(server.await.expect("server").len(), 6);
     assert!(!f.project.dir().join(VENV_DIR).exists(), "no host venv");
 
     // The project's own odoo.conf keeps host paths.
@@ -456,7 +457,7 @@ async fn a_container_project_without_its_venv_volume_is_told_to_run_setup() {
         "{e}"
     );
     assert!(e.to_string().contains("odhive project setup shop"), "{e}");
-    assert_eq!(server.await.expect("server").len(), 5);
+    assert_eq!(server.await.expect("server").len(), 6);
     assert!(!f.project.dir().join(CONTAINER_CONF_FILE).exists());
 }
 

@@ -706,7 +706,15 @@ impl Task {
                     Proc::Native(c) => self.run_process(c).await,
                     Proc::Container(r) => self.run_container(*r).await,
                 };
-                self.set(status.clone());
+                // A container's restart creates the new one through the
+                // engine, which takes a while: it stays `stopping` until
+                // then, so nobody takes the old one's `stopped` for the end
+                // of the instance (a foreground `odhive start` would quit).
+                let restarting_container = self.spec.container.is_some()
+                    && matches!(requested, Some(Requested::Restart(..)));
+                if !restarting_container {
+                    self.set(status.clone());
+                }
                 match requested {
                     Some(Requested::Stop(Some(reply))) => {
                         let _ = reply.send(status);

@@ -524,6 +524,77 @@ async fn a_restart_replaces_the_container_with_the_one_off_arguments() {
     );
 }
 
+/// A restart is not the end of the instance: between the old container
+/// and the new one it is `stopping`, never `stopped` (a foreground
+/// `odhive start` ends once every instance is stopped).
+#[tokio::test]
+async fn a_restart_never_reports_stopped_before_the_new_container() {
+    let mut script = start_steps();
+    script.extend(stop_steps(143, "first"));
+    script.extend(removed_steps());
+    script.extend(start_steps());
+    script.extend(stop_steps(0, "second"));
+    script.extend(removed_steps());
+    let (_d, engine, server) = engine_with(script);
+    let reg = PortRegistry::new();
+    let events = Events::default();
+    let sup = supervisor::start(
+        in_container(engine),
+        reserve(&reg, 15_070),
+        SuperviseOptions::default(),
+        events.sink(),
+    )
+    .unwrap();
+    spawned(&events, 1).await;
+    tokio::time::timeout(WAIT, sup.restart())
+        .await
+        .unwrap()
+        .unwrap();
+    spawned(&events, 2).await;
+    let status = tokio::time::timeout(WAIT, sup.shutdown())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(status, Status::Stopped { .. }), "{status:?}");
+    server.await.unwrap();
+
+    let all = events.all();
+    let second = all
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, Event::Spawned { .. }))
+        .nth(1)
+        .map(|(i, _)| i)
+        .expect("two spawns");
+    let before: Vec<&Status> = all[..second]
+        .iter()
+        .filter_map(|e| match e {
+            Event::Status { status } => Some(status),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        before.iter().any(|s| matches!(s, Status::Stopping { .. })),
+        "{before:?}"
+    );
+    assert!(
+        !before
+            .iter()
+            .any(|s| matches!(s, Status::Stopped { .. } | Status::Crashed { .. })),
+        "{before:?}"
+    );
+    // The last status is the shutdown's.
+    assert!(
+        all.iter()
+            .rev()
+            .find_map(|e| match e {
+                Event::Status { status } => Some(status),
+                _ => None,
+            })
+            .is_some_and(|s| matches!(s, Status::Stopped { .. })),
+    );
+}
+
 #[tokio::test]
 async fn without_a_follow_the_last_lines_are_read_at_the_exit() {
     let mut script = start_steps();

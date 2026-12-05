@@ -174,10 +174,18 @@ impl ToolEnv {
             ensure_image(engine, self.version).await?
         };
         let kind = engine.version().await?.kind;
+        // A socket the user named says nothing about the engine; its own
+        // `/info` does. Without it, rootless Podman would get a plain
+        // `uid:gid`, mapped to a sub-uid that cannot read the 0600
+        // `odoo.conf` or write the developer's folders.
+        let rootless = match engine.rootless() {
+            Some(r) => Some(r),
+            None => Some(engine.info().await?.rootless),
+        };
         Ok(Prepared {
             image: image.tag,
             python: image.python,
-            user: user_plan(kind, engine.rootless(), self.uid, self.gid),
+            user: user_plan(kind, rootless, self.uid, self.gid),
         })
     }
 
