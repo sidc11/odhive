@@ -9,7 +9,8 @@
 //!   spec can never become an option of its own, `--stop-after-init`,
 //!   `--with-demo` (Odoo's own test runs load demo data, and many tests
 //!   expect it), `--workers=0`, `--max-cron-threads=0`, a free
-//!   `--http-port` for `HttpCase`, and `--screenshots` inside the run's
+//!   `--http-port` on `127.0.0.1` only (tests log in as admin / admin) for
+//!   `HttpCase`, and `--screenshots` inside the run's
 //!   folder. Log level stays `info`: Odoo logs each test, each `FAIL:` /
 //!   `ERROR:` block and the summary there.
 //! - **Result source:** Odoo's log. Odoo 19 and 20 write no machine-readable
@@ -48,7 +49,13 @@ use thiserror::Error;
 use crate::names;
 use crate::python::find_executable;
 
+mod databases;
 mod job;
+
+pub use databases::{
+    BaseState, TestDatabases, TestDbError, TestJob, TestStep, chrome_available, free_http_port,
+    run_test_job,
+};
 
 pub use job::{
     DEFAULT_TIMEOUT, LOG_FILE, MAX_LOG_BYTES, RECORD_FILE, RunRecord, RunStatus, RunStore,
@@ -346,6 +353,8 @@ pub fn odoo_args(plan: &RunPlan<'_>) -> Result<Vec<OsString>, PlanError> {
         "--workers=0".into(),
         "--max-cron-threads=0".into(),
         format!("--http-port={}", plan.http_port).into(),
+        // Tests log in as admin / admin: never reachable from elsewhere.
+        "--http-interface=127.0.0.1".into(),
         screenshots,
         "--log-level=info".into(),
     ])

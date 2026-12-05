@@ -55,6 +55,7 @@ folder, libpq `PG*` variables say where the server is):
                                  record MODS as installed ("missing_*" names are ignored
                                  like unknown modules; FAKE_INSTALL_DELAY=S waits S seconds
                                  after the first one)
+  ... --test-enable ...           run fake-odoo-test-bin with the same arguments (a test run)
   shell -d NAME                  run stdin with a small stand-in for Odoo's `env`
                                  (FAKE_SHELL_BROKEN=1: fail loading the registry, exit 1)
 """
@@ -409,6 +410,11 @@ def shell_main(argv):
 
 
 def main(argv):
+    if "--test-enable" in argv:
+        # A test run (M19): fake-odoo-test-bin prints Odoo's test log.
+        here = os.path.dirname(os.path.abspath(__file__))
+        test_bin = os.path.join(here, "fake-odoo-test-bin")
+        os.execv(sys.executable, [sys.executable, test_bin] + argv)
     if argv[:1] == ["db"]:
         return db_main(argv[1:])
     if argv[:1] == ["shell"]:
