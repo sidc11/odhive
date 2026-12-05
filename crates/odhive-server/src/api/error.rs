@@ -234,7 +234,10 @@ impl From<LaunchError> for ApiError {
             LaunchError::UnknownProject(_) => Self::not_found("unknown_project", msg),
             LaunchError::UnknownInstance { .. } => Self::not_found("unknown_instance", msg),
             LaunchError::NameMismatch { .. } => Self::conflict("project_mismatch", msg),
-            LaunchError::NoVenv(..) => Self::conflict("no_venv", msg),
+            LaunchError::NoVenv(..) | LaunchError::NoContainerVenv(_) => {
+                Self::conflict("no_venv", msg)
+            }
+            LaunchError::Container(e) => e.into(),
             LaunchError::NoOdooBin(_) => Self::conflict("source_missing", msg),
             LaunchError::Project(e) => e.into(),
             LaunchError::Manager(e) => e.into(),

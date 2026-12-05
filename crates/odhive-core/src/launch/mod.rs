@@ -19,7 +19,12 @@ use thiserror::Error;
 use crate::autofix::Trusted;
 use crate::conf::{self, ConfContext, ConfError, DATA_DIR};
 use crate::config::{AppPaths, GlobalConfig, ProjectEntry, SourceEntry};
-use crate::container::odoo::ToolEnv;
+use crate::container::ContainerError;
+use crate::container::odoo::instance::{ContainerConf, container_conf};
+use crate::container::odoo::reach::{check_host_postgres, pg_plan};
+use crate::container::odoo::tool::VENV_PYTHON;
+use crate::container::odoo::{OdooContainerSpec, ToolEnv, has_venv};
+use crate::db::PgTarget;
 use crate::fsutil::DIR_MODE;
 use crate::logs::LOGS_DIR;
 use crate::manager::{AutoFix, InstancePlan, ManagerError, Reload};
@@ -30,7 +35,8 @@ use crate::project::{AutofixMode, Instance, ProjectConfig, ProjectError};
 use crate::python::find_executable;
 use crate::reload::watch::WatchOptions;
 use crate::requirements::{self, InstallOptions, Installer};
-use crate::schema::{self, SchemaError, SchemaOrigin};
+use crate::schema::{self, OptionSchema, SchemaError, SchemaOrigin};
+use crate::supervisor::ContainerLaunch;
 use crate::venv::{VENV_DIR, VenvTool, venv_python};
 
 /// Folder for cached option schemas, inside the app data dir.
@@ -41,6 +47,13 @@ pub const DEFAULT_HTTP_INTERFACE: &str = "127.0.0.1";
 
 /// Time allowed for option introspection.
 const SCHEMA_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The `odoo.conf` Odoo in a container reads (container paths), next to the
+/// project's `odoo.conf`; mounted read-only into each instance container.
+pub const CONTAINER_CONF_FILE: &str = "odoo.container.conf";
+
+/// Time allowed to ask PostgreSQL on this machine what it listens on.
+const HOST_PG_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Errors from finding or preparing a project.
 #[derive(Debug, Error)]
@@ -77,6 +90,15 @@ pub enum LaunchError {
     /// The project has no venv yet.
     #[error("{0} has no Python environment; run `odhive project setup {1}`")]
     NoVenv(PathBuf, String),
+    /// The project's Odoo runs in a container and its venv volume is missing.
+    #[error(
+        "project {0:?} runs Odoo in a container and has no Python environment there yet; run `odhive project setup {0}`"
+    )]
+    NoContainerVenv(String),
+    /// Odoo in a container could not be prepared (engine, image, network,
+    /// paths, or PostgreSQL on this machine unreachable from a container).
+    #[error(transparent)]
+    Container(#[from] ContainerError),
     /// `odoo-bin` is missing from the Community source.
     #[error("{0} not found; is the Odoo source still there?")]
     NoOdooBin(PathBuf),
@@ -249,6 +271,12 @@ pub struct Prepared {
     /// Why the project's requirements could not be read for the dependency
     /// auto-fix (only the built-in table is trusted then).
     pub trusted_error: Option<String>,
+    /// Odoo in a container: the `odoo.conf` it reads ([`CONTAINER_CONF_FILE`]);
+    /// `None` for a project running on this machine.
+    pub container_conf: Option<PathBuf>,
+    /// Odoo in a container: a line for the user about how PostgreSQL on this
+    /// machine is reached (see [`crate::container::odoo::reach::HostListen::note`]).
+    pub container_note: Option<String>,
 }
 
 /// The tool container environment of `project` (Odoo in a container): the
@@ -317,8 +345,14 @@ pub async fn prepare(
 ) -> Result<Prepared, LaunchError> {
     let dir = project.dir();
     let (community, enterprise) = project.config.resolve_sources(cfg)?;
-    let python = venv_python(&dir.join(VENV_DIR));
-    if !python.is_file() {
+    // Odoo in a container runs the venv in its volume: no host `.venv`.
+    let in_container = project.config.odoo.container;
+    let python = if in_container {
+        PathBuf::from(VENV_PYTHON)
+    } else {
+        venv_python(&dir.join(VENV_DIR))
+    };
+    if !in_container && !python.is_file() {
         return Err(LaunchError::NoVenv(
             dir.join(VENV_DIR),
             project.config.name.clone(),
@@ -337,9 +371,11 @@ pub async fn prepare(
             .map_err(|source| LaunchError::Io { path: p, source })?;
     }
 
+    // The host can't run the container's Python: the cached or bundled
+    // schema is used.
     let loaded = schema::load_schema(
         community,
-        Some(&python),
+        (!in_container).then_some(python.as_path()),
         &paths.data_dir.join(SCHEMA_CACHE_DIR),
         SCHEMA_TIMEOUT,
     )
@@ -371,6 +407,20 @@ pub async fn prepare(
         .collect();
 
     let conf = conf::write_conf(&config, dir, &ctx, Some(&loaded.schema))?;
+    let container = if in_container {
+        Some(
+            container_launch(
+                &tool_env(cfg, project, community, enterprise),
+                project,
+                &ctx,
+                &config,
+                &loaded.schema,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
 
     let mut trusted_error = None;
     let trusted = if instances.iter().all(|i| i.autofix_mode == AutofixMode::Off) {
@@ -412,8 +462,11 @@ pub async fn prepare(
                 &i.id,
                 python.clone(),
                 odoo_bin.clone(),
-                Some(conf.clone()),
+                Some(container.as_ref().map_or(&conf, |c| &c.conf).clone()),
             )?;
+            if let Some(c) = &container {
+                plan.spec.container = Some(c.for_instance(&i.id));
+            }
             plan.autofix = Some(AutoFix {
                 mode: i.autofix_mode,
                 install: install.clone(),
@@ -433,6 +486,91 @@ pub async fn prepare(
         schema_origin: loaded.origin,
         skipped_addons,
         trusted_error,
+        container_conf: container.as_ref().map(|c| c.conf.clone()),
+        container_note: container.and_then(|c| c.note),
+    })
+}
+
+/// What [`container_launch`] prepared for a project's instance containers.
+#[derive(Debug, Clone)]
+struct PreparedContainer {
+    /// Connected engine.
+    engine: crate::container::Engine,
+    /// The spec every instance container starts from (no instance yet).
+    spec: OdooContainerSpec,
+    /// The container's `odoo.conf` on the host.
+    conf: PathBuf,
+    /// See [`Prepared::container_note`].
+    note: Option<String>,
+}
+
+impl PreparedContainer {
+    fn for_instance(&self, instance: &str) -> ContainerLaunch {
+        let mut spec = self.spec.clone();
+        spec.instance = Some(instance.to_owned());
+        ContainerLaunch {
+            engine: self.engine.clone(),
+            spec,
+        }
+    }
+}
+
+/// Odoo in a container: connects to the engine (refused while containers
+/// are off), reuses or builds the image, checks the venv volume exists, sets
+/// up how PostgreSQL is reached (the M16 container's network, or PostgreSQL
+/// on this machine, refused when it listens on `localhost` only), and writes
+/// [`CONTAINER_CONF_FILE`] from the native start's `ctx` and `config`.
+async fn container_launch(
+    env: &ToolEnv,
+    project: &LoadedProject,
+    ctx: &ConfContext,
+    config: &ProjectConfig,
+    schema: &OptionSchema,
+) -> Result<PreparedContainer, LaunchError> {
+    let dir = project.dir();
+    let name = &project.config.name;
+    let engine = env.connect().await?;
+    let image = env.prepare(&engine).await?;
+    if !has_venv(&engine, name, &image.python).await? {
+        return Err(LaunchError::NoContainerVenv(name.clone()));
+    }
+    let pg_container = project.config.postgres.container.as_deref();
+    let pg = pg_plan(&engine, pg_container).await?;
+    let note = if pg_container.is_none() {
+        let target = PgTarget::for_project(&config.odoo_options, &config.env);
+        let listen =
+            check_host_postgres(&target, config.odoo_options.get("db_host"), HOST_PG_TIMEOUT).await;
+        listen.require()?;
+        listen.note()
+    } else {
+        None
+    };
+
+    let path = dir.join(CONTAINER_CONF_FILE);
+    let mut mounts = env.mounts.clone();
+    mounts.conf = Some(path.clone());
+    let ContainerConf { ctx, options } =
+        container_conf(ctx, &config.odoo_options, dir, &mounts, &pg.reach)?;
+    let mut inside = config.clone();
+    inside.odoo_options = options;
+    conf::write_conf_at(&inside, &path, &ctx, Some(schema))?;
+
+    Ok(PreparedContainer {
+        engine,
+        spec: OdooContainerSpec {
+            project: name.clone(),
+            instance: None,
+            image: image.image,
+            odoo_major: env.version.major,
+            user: image.user,
+            mounts,
+            ports: None,
+            network: pg.network,
+            cmd: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+        },
+        conf: path,
+        note,
     })
 }
 

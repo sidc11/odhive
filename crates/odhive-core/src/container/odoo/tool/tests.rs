@@ -81,7 +81,7 @@ pub(crate) fn image_json() -> String {
     .to_string()
 }
 
-fn volume_json() -> String {
+pub(crate) fn volume_json() -> String {
     json!({ "Name": "odhive-odoo-shop-venv", "Labels": {
         "io.odhive.managed": "true",
         "io.odhive.role": "odoo",

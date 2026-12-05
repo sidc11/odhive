@@ -697,6 +697,22 @@ pub fn write_conf(
     ctx: &ConfContext,
     schema: Option<&OptionSchema>,
 ) -> Result<PathBuf, ConfError> {
+    let path = project_dir.join(CONF_FILE);
+    write_conf_at(project, &path, ctx, schema)?;
+    Ok(path)
+}
+
+/// [`write_conf`] to `path` instead of the project's `odoo.conf` (Odoo in a
+/// container reads its own, with container paths).
+///
+/// # Errors
+/// See [`render`]; also I/O errors.
+pub fn write_conf_at(
+    project: &ProjectConfig,
+    path: &Path,
+    ctx: &ConfContext,
+    schema: Option<&OptionSchema>,
+) -> Result<(), ConfError> {
     let text = render(
         ctx,
         &project.odoo_options,
@@ -704,12 +720,11 @@ pub fn write_conf(
         schema,
         false,
     )?;
-    let path = project_dir.join(CONF_FILE);
-    fsutil::write_private_atomic(&path, text.as_bytes()).map_err(|e| ConfError::Io {
+    fsutil::write_private_atomic(path, text.as_bytes()).map_err(|e| ConfError::Io {
         path: e.path,
         source: e.source,
     })?;
-    Ok(path)
+    Ok(())
 }
 
 #[cfg(test)]
