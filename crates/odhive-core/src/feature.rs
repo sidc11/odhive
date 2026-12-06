@@ -73,6 +73,7 @@ use crate::names::{self, MAX_DB_NAME_LEN};
 
 pub mod manage;
 pub mod repo;
+pub mod switch;
 
 /// Prefix of the branch OdHive creates for a new feature.
 pub const BRANCH_PREFIX: &str = "feature/";

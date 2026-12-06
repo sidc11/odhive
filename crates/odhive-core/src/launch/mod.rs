@@ -118,6 +118,10 @@ pub enum LaunchError {
     /// PID files could not be read.
     #[error(transparent)]
     PidFile(#[from] PidFileError),
+    /// The project's feature state (`features.json`) could not be read, so
+    /// the database of the current feature is unknown.
+    #[error(transparent)]
+    Feature(#[from] crate::feature::manage::ManageError),
     /// The project's OdHive PostgreSQL container could not be used.
     #[error(transparent)]
     Postgres(#[from] crate::pgsource::PgSourceError),
@@ -458,6 +462,8 @@ pub async fn prepare(
         InstallOptions::new(python.clone(), VenvTool::prefer_uv(uv)),
     );
 
+    // The current feature's instance runs on the feature's database.
+    let feature_db = crate::feature::manage::current_database(dir, &project.config)?;
     let plans = instances
         .iter()
         .map(|i| {
@@ -469,6 +475,11 @@ pub async fn prepare(
                 odoo_bin.clone(),
                 Some(container.as_ref().map_or(&conf, |c| &c.conf).clone()),
             )?;
+            if let Some((id, db)) = &feature_db
+                && *id == i.id
+            {
+                plan.spec.db = Some(db.clone());
+            }
             if let Some(c) = &container {
                 plan.spec.container = Some(c.for_instance(&i.id));
             }
