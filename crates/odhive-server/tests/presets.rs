@@ -143,6 +143,85 @@ async fn an_unknown_project_has_no_preset() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
+#[tokio::test]
+async fn presets_in_the_project_repositories_are_offered_read_only() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let dir = env.project_dir("shop");
+
+    // A repository sharing a good preset, next to a script that must never
+    // run; one whose preset is a link to a private file; one without.
+    let shared = dir.join("shop-addons");
+    fs::create_dir_all(shared.join(".odhive")).expect("mkdir");
+    git(&shared, &["init", "-q", "-b", "19.0"]);
+    fs::write(shared.join(".odhive/preset.toml"), TEAM_PRESET).expect("preset");
+    let marker = env.home.join("hook-ran");
+    let hook = shared.join(".odhive/post-import.sh");
+    fs::write(&hook, format!("#!/bin/sh\ntouch {}\n", marker.display())).expect("hook");
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let private = env.home.join("id_ed25519");
+    fs::write(&private, "PRIVATE KEY").expect("key");
+    let linked = dir.join("linked");
+    fs::create_dir_all(linked.join(".odhive")).expect("mkdir");
+    git(&linked, &["init", "-q", "-b", "main"]);
+    std::os::unix::fs::symlink(&private, linked.join(".odhive/preset.toml")).expect("link");
+
+    let plain = dir.join("plain");
+    fs::create_dir_all(&plain).expect("mkdir");
+    git(&plain, &["init", "-q", "-b", "main"]);
+
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.addons_paths = vec![
+        PathBuf::from("shop-addons"),
+        PathBuf::from("linked"),
+        PathBuf::from("plain"),
+    ];
+    p.save(&dir).expect("save");
+    let before = tree(&env.home);
+
+    let (status, body) = api.get("/api/v1/projects/shop/repo-presets").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let found = body.as_array().expect("list");
+    assert_eq!(found.len(), 2, "{body}");
+    assert_eq!(found[0]["repo_name"], "shop-addons");
+    assert_eq!(found[0]["repo"], shared.display().to_string());
+    assert_eq!(found[0]["file"], ".odhive/preset.toml");
+    assert_eq!(found[0]["content"], TEAM_PRESET);
+    assert_eq!(found[0]["preset_name"], "teamshop");
+    assert_eq!(found[0]["odoo_version"], "19.0");
+    assert_eq!(found[0]["problem"], Value::Null);
+    assert_eq!(found[1]["repo_name"], "linked");
+    assert_eq!(found[1]["content"], Value::Null);
+    assert!(
+        found[1]["problem"]
+            .as_str()
+            .expect("problem")
+            .contains("symbolic link"),
+        "{body}"
+    );
+    assert!(!body.to_string().contains("PRIVATE KEY"));
+
+    // Listing ran, imported and wrote nothing.
+    assert!(!marker.exists());
+    assert_eq!(tree(&env.home), before);
+
+    // The offered text goes through the normal review.
+    let (status, review) = api
+        .post(
+            "/api/v1/presets/review",
+            Some(json!({ "content": found[0]["content"] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    assert_eq!(review["name"], "teamshop");
+
+    let (status, body) = api.get("/api/v1/projects/nope/repo-presets").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
 const TEAM_PRESET: &str = r#"
 format = 1
 name = "teamshop"

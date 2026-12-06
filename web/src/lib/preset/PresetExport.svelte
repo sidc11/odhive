@@ -2,10 +2,11 @@
   import type { ApiClient } from '../api/client'
   import FriendlyError from '../errors/FriendlyError.svelte'
   import { failureOf, type Failure } from '../errors/friendly'
+  import RepoPresets from './RepoPresets.svelte'
 
   type Exported = Awaited<ReturnType<ApiClient['exportPreset']>>
 
-  let { project, api }: { project: string; api: Pick<ApiClient, 'exportPreset'> } = $props()
+  let { project, api }: { project: string; api: Pick<ApiClient, 'exportPreset' | 'repoPresets'> } = $props()
 
   let exported = $state<Exported | null>(null)
   let busy = $state(false)
@@ -36,6 +37,7 @@
     A preset file a teammate can start a project from: Odoo version and edition, addons repositories and branches,
     Python, PostgreSQL, Odoo settings and Smart Reload. Passwords, tokens and folders of this computer stay out.
   </p>
+  <RepoPresets {project} {api} />
   <button
     type="button"
     class="mt-3 inline-flex min-h-9 items-center rounded-md border border-line px-3 text-sm font-medium hover:bg-surface-sunken disabled:opacity-60"

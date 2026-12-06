@@ -7,6 +7,17 @@ describe('parseRoute', () => {
     expect(parseRoute('')).toEqual({ name: 'dashboard' })
     expect(parseRoute('/new')).toEqual({ name: 'new_project' })
     expect(parseRoute('/new/preset')).toEqual({ name: 'new_from_preset' })
+    expect(parseRoute('/new/preset/shop/1')).toEqual({ name: 'new_from_preset', from: { project: 'shop', repo: 1 } })
+    for (const bad of [
+      '/new/preset/shop',
+      '/new/preset/shop/-1',
+      '/new/preset/shop/01',
+      '/new/preset/shop/x',
+      '/new/preset/shop/1000',
+      '/new/preset/a%2Fb/0',
+    ]) {
+      expect(parseRoute(bad)).toEqual({ name: 'not_found', path: bad })
+    }
     expect(parseRoute('/new/other')).toEqual({ name: 'not_found', path: '/new/other' })
     expect(parseRoute('/environment')).toEqual({ name: 'environment' })
     expect(parseRoute('/environment/x')).toEqual({ name: 'not_found', path: '/environment/x' })
@@ -58,6 +69,7 @@ describe('parseRoute', () => {
       { name: 'dashboard' },
       { name: 'new_project' },
       { name: 'new_from_preset' },
+      { name: 'new_from_preset', from: { project: 'a b?#', repo: 2 } },
       { name: 'environment' },
       { name: 'project', project: 'a b?#' },
       { name: 'config', project: 'a b?#' },

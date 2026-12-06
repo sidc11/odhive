@@ -5,7 +5,8 @@ import { isHelpTopicId, type HelpTopicId } from './help/topics'
 export type Route =
   | { name: 'dashboard' }
   | { name: 'new_project' }
-  | { name: 'new_from_preset' }
+  /** `from` = a preset committed in one of a project's repositories. */
+  | { name: 'new_from_preset'; from?: RepoPresetRef }
   | { name: 'environment' }
   | { name: 'project'; project: string }
   | { name: 'instance'; project: string; instance: string }
@@ -20,6 +21,12 @@ export type Route =
   | { name: 'help'; topic: HelpTopicId | null }
   | { name: 'about' }
   | { name: 'not_found'; path: string }
+
+/** A repository preset: the `repo`-th entry of the project's repository presets. */
+export interface RepoPresetRef {
+  project: string
+  repo: number
+}
 
 /** One log of the split view. */
 export interface LogPane {
@@ -46,6 +53,12 @@ export function parseRoute(path: string): Route {
   // Not below /projects/: "new" is a valid project name.
   if (parts.length === 1 && parts[0] === 'new') return { name: 'new_project' }
   if (parts.length === 2 && parts[0] === 'new' && parts[1] === 'preset') return { name: 'new_from_preset' }
+  // /new/preset/<project>/<n>: the n-th preset of the project's repositories.
+  if (parts.length === 4 && parts[0] === 'new' && parts[1] === 'preset') {
+    const project = segment(parts[2] ?? '')
+    const repo = /^(0|[1-9][0-9]{0,2})$/.test(parts[3] ?? '') ? Number(parts[3]) : null
+    return project !== null && repo !== null ? { name: 'new_from_preset', from: { project, repo } } : notFound
+  }
   if (parts.length === 1 && parts[0] === 'environment') return { name: 'environment' }
   if (parts[0] === 'help') {
     if (parts.length === 1) return { name: 'help', topic: null }
@@ -93,7 +106,7 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
     case 'new_project':
       return '/new'
     case 'new_from_preset':
-      return '/new/preset'
+      return route.from ? `/new/preset/${encodeURIComponent(route.from.project)}/${route.from.repo}` : '/new/preset'
     case 'environment':
       return '/environment'
     case 'project':

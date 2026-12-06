@@ -22,6 +22,7 @@ use odhive_core::preset::export::{LeftOut, build, gather};
 use odhive_core::preset::import::{
     ImportError, ImportEvent, Imported, apply, clone_repo, python_for,
 };
+use odhive_core::preset::repo::{self, RepoPreset};
 use odhive_core::preset::review::{ImportReview, ImportStep, REPOS_DIR, review as review_preset};
 use odhive_core::preset::{OdooRun, PRESET_FILE, PostgresRun, Preset, PresetError, parse, to_toml};
 use odhive_core::project::{DEFAULT_INSTANCE, Instance};
@@ -99,6 +100,31 @@ pub(super) async fn export(
         content: to_toml(&exported.preset)?,
         left_out: exported.left_out,
     }))
+}
+
+/// Presets committed in the project's addons repositories
+/// (`.odhive/preset.toml`), offered as a start for a new project. Each
+/// repository is listed once, only when it holds a preset; one that cannot
+/// be offered (a link, too large, refused by the preset rules) carries
+/// `problem` instead of its text. Reads those files only: nothing is run,
+/// reviewed or imported. The text is untrusted and goes through the normal
+/// review (`POST /presets/review`) before anything happens.
+#[utoipa::path(operation_id = "list_repo_presets", get, path = "/projects/{name}/repo-presets", tag = "presets",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success", body = Vec<RepoPreset>),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+    ))]
+pub(super) async fn repo_presets(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<Vec<RepoPreset>>> {
+    let (_, project) = svc.project(&name)?;
+    let dirs = project.config.resolved_addons_paths(project.dir());
+    let found = tokio::task::spawn_blocking(move || repo::find(&dirs))
+        .await
+        .map_err(|e| ApiError::internal(format!("repository presets: {e}")))?;
+    Ok(Json(found))
 }
 
 /// A preset to review before importing it.

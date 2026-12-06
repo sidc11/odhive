@@ -131,6 +131,14 @@ export class PresetImport {
     }
   }
 
+  /** Starts from text found elsewhere (a repository preset); `source` names where. */
+  useText(text: string, source: string): void {
+    if (!this.editable) return
+    this.problem = null
+    this.content = text
+    this.fileName = source
+  }
+
   /** Asks the service what importing would do. Runs nothing. */
   async review(): Promise<void> {
     if (!this.editable || this.reviewProblem !== null) return

@@ -136,6 +136,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
         .routes(routes!(presets::export))
+        .routes(routes!(presets::repo_presets))
         .routes(routes!(presets::review))
         .routes(routes!(presets::import))
         .routes(routes!(features::list))

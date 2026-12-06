@@ -64,6 +64,7 @@ use crate::version::OdooVersion;
 
 pub mod export;
 pub mod import;
+pub mod repo;
 pub mod review;
 
 #[cfg(test)]

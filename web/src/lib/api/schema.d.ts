@@ -1593,6 +1593,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/repo-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presets committed in the project's addons repositories
+         *     (`.odhive/preset.toml`), offered as a start for a new project. Each
+         *     repository is listed once, only when it holds a preset; one that cannot
+         *     be offered (a link, too large, refused by the preset rules) carries
+         *     `problem` instead of its text. Reads those files only: nothing is run,
+         *     reviewed or imported. The text is untrusted and goes through the normal
+         *     review (`POST /presets/review`) before anything happens.
+         */
+        get: operations["list_repo_presets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/schema": {
         parameters: {
             query?: never;
@@ -5107,6 +5132,29 @@ export interface components {
             project: string;
             /** @description Whether the venv volume was removed. */
             venv_removed: boolean;
+        };
+        /** @description A preset found in one of a project's addons repositories. */
+        RepoPreset: {
+            /**
+             * @description The preset's text when it reads and parses; untrusted, review it
+             *     before importing. `None` when [`Self::problem`] is set.
+             */
+            content?: string | null;
+            /** @description The preset file, relative to the repository (`.odhive/preset.toml`). */
+            file: string;
+            /** @description Odoo series the preset sets up (`19.0`). */
+            odoo_version?: string | null;
+            /** @description The preset's suggested project name, when it has one. */
+            preset_name?: string | null;
+            /**
+             * @description Why the file cannot be offered (a link, too large, not UTF-8, a
+             *     refused preset). `None` when it can.
+             */
+            problem?: string | null;
+            /** @description Working tree folder of the repository. */
+            repo: string;
+            /** @description Last part of [`Self::repo`], for display. */
+            repo_name: string;
         };
         /** @description One repository of a [`SwitchPreview`]. */
         RepoPreview: {
@@ -10008,6 +10056,38 @@ export interface operations {
             };
             /** @description The project's sources are missing, or the preset breaks a limit of the format (`preset_refused`) */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_repo_presets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepoPreset"][];
+                };
+            };
+            /** @description No such project */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

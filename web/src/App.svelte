@@ -80,7 +80,7 @@
   {:else if route.name === 'new_project'}
     <NewProject />
   {:else if route.name === 'new_from_preset'}
-    <NewFromPreset />
+    {#key route.from}<NewFromPreset from={route.from} />{/key}
   {:else if route.name === 'environment'}
     <Environment />
   {:else if route.name === 'project'}

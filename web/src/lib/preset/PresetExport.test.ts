@@ -7,7 +7,7 @@ const CONTENT = 'format = 1\nname = "shop"\n\n[odoo]\nversion = "19.0"\nedition 
 
 function setup(answer: () => Promise<unknown>) {
   const exportPreset = vi.fn(answer)
-  render(PresetExport, { project: 'shop', api: { exportPreset } as never })
+  render(PresetExport, { project: 'shop', api: { exportPreset, repoPresets: () => Promise.resolve([]) } as never })
   return exportPreset
 }
 
