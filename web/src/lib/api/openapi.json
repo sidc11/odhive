@@ -3760,6 +3760,87 @@
         }
       }
     },
+    "/api/v1/projects/{name}/instances/{id}/tracebacks": {
+      "get": {
+        "tags": [
+          "instances"
+        ],
+        "summary": "The newest log entries of an instance run by this service that hold a\nPython traceback, among the entries it keeps in memory.",
+        "operationId": "instance_tracebacks",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Instance id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Entries to return, 1–50 (default 10).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TracebackPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This service does not run the instance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances/{id}/update": {
       "post": {
         "tags": [
@@ -4892,6 +4973,48 @@
           },
           "422": {
             "description": "Invalid option: bad key or value, a managed or command-line only option, a secret outside secrets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/options/conf": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "The project's `odoo.conf` as the next start writes it, with every\nsecret value masked. Nothing is written.",
+        "operationId": "get_project_conf",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rendered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfText"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -7360,6 +7483,24 @@
           "text": {
             "type": "string",
             "description": "The file the update would give, secret values masked."
+          }
+        }
+      },
+      "ConfText": {
+        "type": "object",
+        "description": "The project's `odoo.conf` as OdHive writes it, secrets masked.",
+        "required": [
+          "path",
+          "text"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where OdHive writes it."
+          },
+          "text": {
+            "type": "string",
+            "description": "The file the saved options give, secret values masked."
           }
         }
       },
@@ -17524,6 +17665,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "TracebackPage": {
+        "type": "object",
+        "description": "The newest log entries of one instance that hold a traceback.",
+        "required": [
+          "records",
+          "next"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sequence number the instance's next log entry gets (`from` for\n`/logs`, to read what comes after).",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            },
+            "description": "Entries in log order (the last one is the newest traceback)."
+          }
+        }
       },
       "Trust": {
         "oneOf": [

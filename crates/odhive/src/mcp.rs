@@ -5,7 +5,9 @@
 //! the running OdHive service's API, made with the CLI's client; this layer
 //! only checks the level the developer granted, turns arguments into that
 //! request ([`odhive_core::mcp::call`]), asks the developer first when the
-//! tool must ask and hands the API's answer back. The developer is asked
+//! tool must ask and hands the API's answer back. Resources and the
+//! prompt ([`odhive_core::mcp::resource`]) are read the same way: each URI
+//! is one `GET` of the API. The developer is asked
 //! through the AI tool (MCP elicitation) when it can show a form, else in
 //! OdHive itself: the service keeps the question (`/mcp/confirmations`)
 //! until the developer answers there or it expires. Nothing but protocol
@@ -17,9 +19,10 @@ use std::time::Duration;
 use odhive_core::config::{AppPaths, GlobalConfig};
 use odhive_core::mcp::ask::{AskState, is_ask_id};
 use odhive_core::mcp::call::{self, ArgError, Request};
+use odhive_core::mcp::resource::{self, LastTraceback};
 use odhive_core::mcp::{
-    self as design, Access, CONFIRM_TIMEOUT_SECS, ConfirmRoute, MAX_MESSAGE_BYTES, McpSettings,
-    McpTool, Method, SERVER_NAME, client_label,
+    self as design, Access, CONFIRM_TIMEOUT_SECS, ConfirmRoute, Denial, MAX_MESSAGE_BYTES,
+    McpLevel, McpSettings, McpTool, Method, SERVER_NAME, client_label,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
@@ -31,6 +34,11 @@ const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 /// Server error: a request came while OdHive waits for the developer.
 const BUSY: i64 = -32000;
+/// Server error: a resource or prompt can't be given (AI access off, the
+/// service not running or refusing the read).
+const REFUSED: i64 = -32001;
+/// MCP's code for a resource URI that names nothing.
+const RESOURCE_NOT_FOUND: i64 = -32002;
 
 /// Said to a tool call while the service doesn't run.
 pub const NOT_RUNNING: &str =
@@ -311,6 +319,11 @@ impl Session {
             _ if self.protocol.is_none() => Err((INVALID_REQUEST, "initialize first".to_owned())),
             "tools/list" => Ok(tools_list(&backend.settings())),
             "tools/call" => self.call(backend, params, &id, peer).await,
+            "resources/list" => resources_list(backend).await,
+            "resources/templates/list" => Ok(templates_list(&backend.settings())),
+            "resources/read" => self.read_resource(backend, params).await,
+            "prompts/list" => Ok(prompts_list(&backend.settings())),
+            "prompts/get" => self.get_prompt(backend, params).await,
             _ => Err((
                 METHOD_NOT_FOUND,
                 format!("no method {method:?}").chars().take(100).collect(),
@@ -336,7 +349,11 @@ impl Session {
         tracing::info!(client = %self.client, protocol = version, "MCP session started");
         json!({
             "protocolVersion": version,
-            "capabilities": {"tools": {"listChanged": false}},
+            "capabilities": {
+                "tools": {"listChanged": false},
+                "resources": {"listChanged": false, "subscribe": false},
+                "prompts": {"listChanged": false},
+            },
             "serverInfo": {
                 "name": SERVER_NAME,
                 "title": "OdHive",
@@ -398,6 +415,47 @@ impl Session {
             Ok(answer) => tool_answer(&answer),
             Err(message) => tool_error(&message),
         })
+    }
+
+    /// `resources/read`: the one service read the URI stands for.
+    async fn read_resource(
+        &self,
+        backend: &impl Backend,
+        params: Option<&Value>,
+    ) -> Result<Value, (i64, String)> {
+        let Some(uri) = params.and_then(|p| p["uri"].as_str()) else {
+            return Err((INVALID_PARAMS, "the resource uri is missing".to_owned()));
+        };
+        let (spec, request) = resource::resolve(uri).map_err(|e| match e {
+            resource::ResourceError::Unknown => (RESOURCE_NOT_FOUND, e.to_string()),
+            resource::ResourceError::Invalid(_) => (INVALID_PARAMS, e.to_string()),
+        })?;
+        reads_allowed(backend)?;
+        tracing::info!(client = %self.client, resource = spec.name, "MCP resource read");
+        let answer = read_json(backend, &request).await?;
+        Ok(json!({"contents": [resource::contents(spec, uri, &answer)]}))
+    }
+
+    /// `prompts/get`: OdHive's prompt with the data it needs read now.
+    async fn get_prompt(
+        &self,
+        backend: &impl Backend,
+        params: Option<&Value>,
+    ) -> Result<Value, (i64, String)> {
+        let params = params.unwrap_or(&Value::Null);
+        let Some(name) = params["name"].as_str() else {
+            return Err((INVALID_PARAMS, "the prompt name is missing".to_owned()));
+        };
+        let (project, instance) = resource::fix_traceback_target(name, params.get("arguments"))
+            .map_err(|e| (INVALID_PARAMS, e.to_string()))?;
+        reads_allowed(backend)?;
+        tracing::info!(client = %self.client, prompt = name, "MCP prompt");
+        let request = resource::last_traceback_request(&project, &instance);
+        let last = match read_json(backend, &request).await {
+            Ok(page) => LastTraceback::Read(page),
+            Err((_, why)) => LastTraceback::Unreadable(why),
+        };
+        Ok(resource::fix_traceback_prompt(&project, &instance, &last))
     }
 
     /// Asks the developer and waits up to [`Backend::confirm_timeout`] for
@@ -673,6 +731,80 @@ fn tools_list(settings: &McpSettings) -> Value {
     json!({"tools": tools})
 }
 
+/// Resources and prompts are read-level: given while AI access is on.
+fn reads_allowed(backend: &impl Backend) -> Result<(), (i64, String)> {
+    let settings = backend.settings();
+    if settings.enabled && settings.level >= McpLevel::Read {
+        Ok(())
+    } else {
+        Err((REFUSED, Denial::Disabled.to_string()))
+    }
+}
+
+/// Sends a read and returns the API's JSON answer; an API error, a body
+/// that is not JSON or an unreachable service is an error for the client.
+async fn read_json(backend: &impl Backend, request: &Request) -> Result<Value, (i64, String)> {
+    let answer = backend.send(request).await.map_err(|m| (REFUSED, m))?;
+    let body: Option<Value> = serde_json::from_slice(&answer.body).ok();
+    match body {
+        Some(v) if (200..300).contains(&answer.status) => Ok(v),
+        _ => Err((REFUSED, api_failure(&answer, body.as_ref()))),
+    }
+}
+
+/// `resources/list`: each project's `odoo.conf` and each instance's
+/// tracebacks; nothing while AI access is off or OdHive is not running.
+async fn resources_list(backend: &impl Backend) -> Result<Value, (i64, String)> {
+    if reads_allowed(backend).is_err() {
+        return Ok(json!({"resources": []}));
+    }
+    let list = Request {
+        method: Method::Get,
+        path: "/projects".to_owned(),
+        body: None,
+    };
+    let resources = match read_json(backend, &list).await {
+        Ok(projects) => resource::listing(&projects),
+        Err((_, why)) => {
+            tracing::warn!("could not list the projects for resources/list: {why}");
+            Vec::new()
+        }
+    };
+    Ok(json!({"resources": resources}))
+}
+
+/// `resources/templates/list`; none while AI access is off.
+fn templates_list(settings: &McpSettings) -> Value {
+    let templates = if settings.enabled {
+        resource::templates()
+    } else {
+        Vec::new()
+    };
+    json!({"resourceTemplates": templates})
+}
+
+/// `prompts/list`; none while AI access is off.
+fn prompts_list(settings: &McpSettings) -> Value {
+    let prompts = if settings.enabled {
+        resource::prompts()
+    } else {
+        Vec::new()
+    };
+    json!({"prompts": prompts})
+}
+
+/// The message of an API error answer: `message (code)`.
+fn api_failure(answer: &Answer, body: Option<&Value>) -> String {
+    let message = body.and_then(|v| v["message"].as_str()).map_or_else(
+        || format!("the OdHive service answered {}", answer.status),
+        str::to_owned,
+    );
+    match body.and_then(|v| v["error"].as_str()) {
+        Some(code) => format!("{message} ({code})"),
+        None => message,
+    }
+}
+
 /// A tool result holding the API's answer.
 fn tool_answer(answer: &Answer) -> Value {
     let body: Option<Value> = serde_json::from_slice(&answer.body).ok();
@@ -683,18 +815,7 @@ fn tool_answer(answer: &Answer) -> Value {
         );
         return json!({"content": [{"type": "text", "text": text}], "isError": false});
     }
-    let message = body
-        .as_ref()
-        .and_then(|v| v["message"].as_str())
-        .map_or_else(
-            || format!("the OdHive service answered {}", answer.status),
-            str::to_owned,
-        );
-    let code = body.as_ref().and_then(|v| v["error"].as_str());
-    tool_error(&match code {
-        Some(code) => format!("{message} ({code})"),
-        None => message,
-    })
+    tool_error(&api_failure(answer, body.as_ref()))
 }
 
 /// A tool result reporting a failure the AI tool can act on.

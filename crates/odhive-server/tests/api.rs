@@ -591,6 +591,68 @@ async fn instance_starts_logs_restarts_and_stops() {
     assert_eq!(usage, json!([]));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn tracebacks_are_read_from_a_running_instance() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    env.make_runnable_with("shop", 19_180, 19_181, &["--simulate", "traceback"]);
+    let url = "/api/v1/projects/shop/instances/main/tracebacks";
+
+    let (status, body) = api.get(url).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "not_running");
+    for q in ["limit=0", "limit=51", "limit=x", "from=1"] {
+        let (status, body) = api.get(&format!("{url}?{q}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{q}: {body}");
+        assert_eq!(body["error"], "bad_query", "{q}");
+    }
+    let (status, body) = api
+        .get("/api/v1/projects/shop/instances/nope/tracebacks")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+
+    let (status, info) = api
+        .post("/api/v1/projects/shop/instances/main/start", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    let deadline = Instant::now() + WAIT;
+    let page = loop {
+        let (status, page) = api.get(&format!("{url}?limit=1")).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        if page["records"].as_array().is_some_and(|r| !r.is_empty()) {
+            break page;
+        }
+        assert!(Instant::now() < deadline, "no traceback: {page}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let records = page["records"].as_array().expect("records");
+    assert_eq!(records.len(), 1);
+    let tb = &records[0];
+    assert_eq!(tb["level"], "error");
+    assert_eq!(
+        tb["exceptions"],
+        json!(["ValueError: Expected singleton: res.partner(1, 2)"])
+    );
+    assert!(tb["seq"].as_u64() < page["next"].as_u64(), "{page}");
+    // Only entries with a traceback.
+    let (_, all) = api.get(url).await;
+    assert!(
+        all["records"]
+            .as_array()
+            .expect("records")
+            .iter()
+            .all(|r| r["exceptions"].as_array().is_some_and(|e| !e.is_empty())),
+        "{all}"
+    );
+
+    let (status, body) = api
+        .post("/api/v1/projects/shop/instances/main/stop", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[tokio::test]
 async fn instance_settings_are_saved_and_used_at_the_next_start() {
     let env = Env::new();
@@ -1122,6 +1184,22 @@ async fn options_preview_save_writes_odoo_conf_and_import_reads_one() {
         )
         .await;
     assert_eq!(preview["text"], preview["saved"], "nothing changed");
+
+    // The saved file as a read: what was written, secrets masked.
+    let (status, read) = api.get("/api/v1/projects/shop/options/conf").await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["text"], preview["saved"]);
+    assert_eq!(read["path"], conf.display().to_string());
+    assert!(!read.to_string().contains("s3cret-value"), "{read}");
+    assert_eq!(
+        read["text"]
+            .as_str()
+            .expect("text")
+            .replace("********", "s3cret-value"),
+        written
+    );
+    let (status, body) = api.get("/api/v1/projects/nope/options/conf").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 
     // An import reads options and reports what belongs elsewhere.
     let file = "[options]\nlog_level = warn\nlist_db = False\nhttp_port = 8070\n\

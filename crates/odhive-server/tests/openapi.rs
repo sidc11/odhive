@@ -127,6 +127,55 @@ fn every_mcp_argument_is_an_api_parameter() {
 }
 
 /// A schema with a `$ref` followed.
+/// Each MCP resource is one documented `GET`: its URI variables are the
+/// operation's path parameters, it takes no other required parameter, and
+/// the part of the answer it returns is in the response schema.
+#[test]
+fn every_mcp_resource_reads_a_documented_operation() {
+    use odhive_core::mcp::resource::RESOURCES;
+    let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");
+    for spec in RESOURCES {
+        let path = format!("/api/v1{}", spec.path);
+        let op = &doc["paths"][&path]["get"];
+        assert!(
+            op.is_object(),
+            "{}: GET {path} not an API operation",
+            spec.name
+        );
+        let params = op["parameters"].as_array().cloned().unwrap_or_default();
+        let in_path: Vec<&str> = params
+            .iter()
+            .filter(|p| p["in"] == "path")
+            .filter_map(|p| p["name"].as_str())
+            .collect();
+        let vars: Vec<&str> = spec.vars.iter().map(|(_, api)| *api).collect();
+        assert_eq!(in_path, vars, "{}", spec.name);
+        assert!(
+            params
+                .iter()
+                .all(|p| p["in"] == "path" || p["required"] != true),
+            "{}: a required query parameter",
+            spec.name
+        );
+        let ok = resolve(
+            &doc,
+            &op["responses"]["200"]["content"]["application/json"]["schema"],
+        );
+        assert!(ok.is_object(), "{}: no JSON answer", spec.name);
+        if let Some(pick) = spec.pick {
+            let field = pick.trim_start_matches('/');
+            assert!(
+                ok["properties"][field].is_object(),
+                "{}: {field} not in the answer",
+                spec.name
+            );
+        }
+    }
+    // The prompt's read is the tracebacks resource's operation.
+    let r = odhive_core::mcp::resource::last_traceback_request("p", "i");
+    assert!(r.path.starts_with("/projects/p/instances/i/tracebacks?"));
+}
+
 fn resolve(doc: &serde_json::Value, schema: &serde_json::Value) -> serde_json::Value {
     match schema["$ref"].as_str() {
         Some(r) => {

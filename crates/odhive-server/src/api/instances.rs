@@ -31,6 +31,30 @@ pub const DEFAULT_LOG_LIMIT: usize = 500;
 /// Largest number of log entries per page.
 pub const MAX_LOG_LIMIT: usize = 5000;
 
+/// Tracebacks returned when no `limit` is given.
+pub const DEFAULT_TRACEBACK_LIMIT: usize = 10;
+/// Most tracebacks returned at once.
+pub const MAX_TRACEBACK_LIMIT: usize = 50;
+
+/// How many tracebacks to read.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct TracebackQuery {
+    /// Entries to return, 1–50 (default 10).
+    pub limit: Option<usize>,
+}
+
+/// The newest log entries of one instance that hold a traceback.
+#[derive(Debug, Clone, Serialize, serde::Deserialize, ToSchema)]
+pub struct TracebackPage {
+    /// Entries in log order (the last one is the newest traceback).
+    pub records: Vec<Arc<Record>>,
+    /// Sequence number the instance's next log entry gets (`from` for
+    /// `/logs`, to read what comes after).
+    pub next: u64,
+}
+
 /// How a stop request ended.
 #[derive(Debug, Clone, Serialize, serde::Deserialize, ToSchema)]
 pub struct StopResult {
@@ -570,4 +594,45 @@ pub(super) async fn logs(
         }
     };
     Ok(Json(page))
+}
+
+/// The newest log entries of an instance run by this service that hold a
+/// Python traceback, among the entries it keeps in memory.
+#[utoipa::path(operation_id = "instance_tracebacks", get, path = "/projects/{name}/instances/{id}/tracebacks", tag = "instances",
+    params(
+        ("name" = String, Path, description = "Project name"),
+        ("id" = String, Path, description = "Instance id"),
+        TracebackQuery,
+    ),
+    responses(
+        (status = OK, description = "Success", body = TracebackPage),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+        (status = CONFLICT, description = "This service does not run the instance", body = ErrorBody),
+    ))]
+pub(super) async fn tracebacks(
+    State(svc): State<Service>,
+    Params((name, id)): Params<(String, String)>,
+    QueryArgs(q): QueryArgs<TracebackQuery>,
+) -> ApiResult<Json<TracebackPage>> {
+    let limit = q.limit.unwrap_or(DEFAULT_TRACEBACK_LIMIT);
+    if !(1..=MAX_TRACEBACK_LIMIT).contains(&limit) {
+        return Err(ApiError::bad_request(
+            "bad_query",
+            format!("limit must be 1–{MAX_TRACEBACK_LIMIT}"),
+        ));
+    }
+    let owner = instance(&svc, &name, &id)?;
+    let m = svc.manager();
+    let not_running = || {
+        ApiError::conflict(
+            "not_running",
+            format!(
+                "{owner} is not run by this OdHive; its log file is in the project's logs/ folder"
+            ),
+        )
+    };
+    let next = m.log_next_seq(&owner).ok_or_else(not_running)?;
+    let records = m.log_tracebacks(&owner, limit).ok_or_else(not_running)?;
+    Ok(Json(TracebackPage { records, next }))
 }

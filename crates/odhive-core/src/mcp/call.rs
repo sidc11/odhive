@@ -941,7 +941,7 @@ fn value_text(p: &Param, value: &Value) -> Result<String, ArgError> {
 
 /// One plain path segment: letters, digits, `.`, `_`, `-`, not starting
 /// with `.` (so never `.` or `..`).
-fn is_segment(s: &str) -> bool {
+pub(crate) fn is_segment(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_SEGMENT
         && !s.starts_with('.')

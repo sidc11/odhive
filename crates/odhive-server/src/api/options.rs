@@ -255,6 +255,34 @@ pub(super) async fn put(
     Ok(Json(ProjectOptions::of(&project)))
 }
 
+/// The project's `odoo.conf` as OdHive writes it, secrets masked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ConfText {
+    /// Where OdHive writes it.
+    pub path: String,
+    /// The file the saved options give, secret values masked.
+    pub text: String,
+}
+
+/// The project's `odoo.conf` as the next start writes it, with every
+/// secret value masked. Nothing is written.
+#[utoipa::path(operation_id = "get_project_conf", get, path = "/projects/{name}/options/conf", tag = "projects",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Rendered", body = ConfText),
+        (status = NOT_FOUND, description = "Not found", body = ErrorBody),
+    ))]
+pub(super) async fn conf(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<ConfText>> {
+    let loaded = Loaded::new(&svc, &name).await?;
+    Ok(Json(ConfText {
+        path: loaded.project.dir().join(CONF_FILE).display().to_string(),
+        text: loaded.preview(&loaded.project.config)?,
+    }))
+}
+
 /// `odoo.conf` rendered from options not saved yet, and from the saved ones.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ConfPreview {

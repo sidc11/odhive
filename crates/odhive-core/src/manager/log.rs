@@ -235,6 +235,10 @@ impl LogSlot {
         self.lock().log.buffer().tail(n)
     }
 
+    pub fn tracebacks(&self, n: usize) -> Vec<Arc<Record>> {
+        self.lock().log.buffer().tracebacks(n)
+    }
+
     pub fn next_seq(&self) -> u64 {
         self.lock().log.buffer().next_seq()
     }
