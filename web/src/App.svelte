@@ -6,7 +6,8 @@
   import SettingsDrawer from './lib/settings/SettingsDrawer.svelte'
   import AppShell from './lib/shell/AppShell.svelte'
   import Toaster from './lib/shell/Toaster.svelte'
-  import { actions, api, connectStores, featureDialogs, features, projects, toasts, updateDialog } from './lib/stores'
+  import { actions, api, connectStores, featureDialogs, features, mcpAsks, projects, toasts, updateDialog } from './lib/stores'
+  import AskDialog from './lib/mcp/AskDialog.svelte'
   import SwitchFeatureDialog from './lib/features/SwitchFeatureDialog.svelte'
   import ShortcutsDialog from './lib/shortcuts/ShortcutsDialog.svelte'
   import UpdateModuleDialog from './lib/update/UpdateModuleDialog.svelte'
@@ -67,7 +68,14 @@
     }
   })
 
-  onMount(() => connectStores())
+  onMount(() => {
+    const disconnect = connectStores()
+    const stopAsks = mcpAsks.start()
+    return () => {
+      disconnect()
+      stopAsks()
+    }
+  })
 </script>
 
 <svelte:head>
@@ -148,6 +156,11 @@
       onanyway={() => void actions.startAnyway()}
       oncancel={() => actions.cancelProductionWarning()}
     />
+  {/key}
+{/if}
+{#if mcpAsks.current}
+  {#key mcpAsks.current.ask.id}
+    <AskDialog store={mcpAsks} item={mcpAsks.current} />
   {/key}
 {/if}
 <Toaster {toasts} />

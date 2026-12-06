@@ -15,8 +15,8 @@ const PROJECTS = [
 
 let sockets: FakeSocket[] = []
 
-function renderApp(body: unknown = PROJECTS, status = 200, env = envReport()) {
-  vi.stubGlobal('fetch', vi.fn(projectsFetch(body, status, env)))
+function renderApp(body: unknown = PROJECTS, status = 200, env = envReport(), fetcher?: typeof fetch) {
+  vi.stubGlobal('fetch', vi.fn(fetcher ?? projectsFetch(body, status, env)))
   sockets = []
   vi.stubGlobal(
     'WebSocket',
@@ -239,5 +239,41 @@ describe('App shell', () => {
     socket().drop()
     expect(await screen.findByText('Reconnecting…')).toBeInTheDocument()
     connection.stop()
+  })
+
+  it('asks the developer about an AI tool\'s call on any page', async () => {
+    const id = 'c'.repeat(32)
+    const waiting = [
+      {
+        id,
+        client: 'cursor',
+        tool: 'stop_instance',
+        title: 'Stop an instance',
+        level: 'run',
+        deletes: false,
+        details: [{ name: 'project', value: 'shop' }],
+        state: 'waiting',
+        expires_in_secs: 120,
+      },
+    ]
+    const answers: unknown[] = []
+    const base = projectsFetch(PROJECTS)
+    router.navigate('/help')
+    renderApp(PROJECTS, 200, envReport(), async (input, init) => {
+      const url = String(input)
+      if (url.endsWith('/mcp/confirmations')) {
+        return new Response(JSON.stringify(answers.length > 0 ? [] : waiting), { status: 200 })
+      }
+      if (url.endsWith(`/mcp/confirmations/${id}/answer`)) {
+        answers.push(JSON.parse(String(init?.body)))
+        return new Response(JSON.stringify({ ...waiting[0], state: 'denied' }), { status: 200 })
+      }
+      return base(input, init)
+    })
+    const dialog = await screen.findByTestId('mcp-ask-dialog')
+    expect(dialog).toHaveTextContent('cursor asks OdHive to: Stop an instance')
+    await fireEvent.click(within(dialog).getByRole('button', { name: 'Deny' }))
+    expect(answers).toEqual([{ allow: false }])
+    await waitFor(() => expect(screen.queryByTestId('mcp-ask-dialog')).toBeNull())
   })
 })
