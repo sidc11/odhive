@@ -137,6 +137,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(bundle::download))
         .routes(routes!(presets::export))
         .routes(routes!(presets::review))
+        .routes(routes!(presets::import))
         .routes(routes!(features::list))
         .routes(routes!(features::preview))
         .routes(routes!(features::switch))

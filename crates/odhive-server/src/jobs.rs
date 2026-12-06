@@ -22,6 +22,7 @@ use odhive_core::db::{
 };
 use odhive_core::events::{Subscription, Topic};
 use odhive_core::feature::switch::{SwitchEvent, SwitchOutcome};
+use odhive_core::preset::import::{ImportEvent, Imported};
 use odhive_core::requirements::InstallEvent;
 use odhive_core::setup::{EnvReport, SetupEvent};
 use odhive_core::sources::CloneEvent;
@@ -160,6 +161,12 @@ pub enum JobKind {
         /// The database dropped; `null` when it is kept.
         database: Option<String>,
     },
+    /// Imports a reviewed preset: clones its repositories, creates the
+    /// project with its settings and sets it up.
+    ImportPreset {
+        /// Project name.
+        project: String,
+    },
 }
 
 impl JobKind {
@@ -278,6 +285,8 @@ pub enum JobStep {
     CreateFeature(FeatureEvent),
     /// Progress of finishing a feature.
     FinishFeature(FeatureEvent),
+    /// Progress of a preset import (its setup reports `setup` steps).
+    ImportPreset(ImportEvent),
 }
 
 /// What a successful job produced.
@@ -387,6 +396,11 @@ pub enum JobResult {
     FinishFeature {
         /// What was removed.
         finished: FinishedFeature,
+    },
+    /// The imported project.
+    ImportPreset {
+        /// What was made.
+        imported: Imported,
     },
 }
 

@@ -416,6 +416,30 @@ fn print_feature_event(e: odhive_server::api::features::FeatureEvent) {
     }
 }
 
+fn print_import_event(e: odhive_core::preset::import::ImportEvent) {
+    use odhive_core::preset::import::ImportEvent;
+    note(match e {
+        ImportEvent::Python { version, path } => format!("Python {version}: {path}"),
+        ImportEvent::PostgresContainer {
+            name,
+            major,
+            created: true,
+        } => format!("created PostgreSQL {major} container {name}"),
+        ImportEvent::PostgresContainer {
+            name,
+            major,
+            created: false,
+        } => format!("using PostgreSQL {major} container {name}"),
+        ImportEvent::Cloning { name, url, branch } => {
+            format!("cloning {name} ({url}, branch {branch})…")
+        }
+        ImportEvent::Cloned { name } => format!("cloned {name}"),
+        ImportEvent::ProjectCreated { name, folder } => {
+            format!("created project {name} in {folder}")
+        }
+    });
+}
+
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
 pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
@@ -440,6 +464,7 @@ pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> 
                 JobStep::TestRun(e) => print_test_event(e),
                 JobStep::SwitchFeature(e) => print_switch_event(e),
                 JobStep::CreateFeature(e) | JobStep::FinishFeature(e) => print_feature_event(e),
+                JobStep::ImportPreset(e) => print_import_event(e),
             }
         }
         steps = steps.max(job.steps.len());

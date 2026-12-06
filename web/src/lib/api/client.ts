@@ -643,6 +643,14 @@ export class ApiClient {
     return this.post('/presets/review', body)
   }
 
+  /**
+   * Imports a preset the developer reviewed and confirmed: `fingerprint` is the
+   * confirmed review's, so a changed preset or name runs nothing. Returns the job.
+   */
+  importPreset(body: Body<'import_preset'>): Promise<Ok<'import_preset', 202>> {
+    return this.post('/presets/import', body)
+  }
+
   /** The project's features and the branch each addons repository is on. */
   listFeatures(project: string): Promise<Ok<'list_project_features', 200>> {
     return this.get(`${this.projectPath(project)}/features`)

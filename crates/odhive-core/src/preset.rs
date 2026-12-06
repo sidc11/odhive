@@ -63,6 +63,7 @@ use crate::schema::SECRET_KEYS;
 use crate::version::OdooVersion;
 
 pub mod export;
+pub mod import;
 pub mod review;
 
 #[cfg(test)]

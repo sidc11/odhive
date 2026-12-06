@@ -836,6 +836,67 @@
         }
       }
     },
+    "/api/v1/presets/import": {
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Imports a preset the developer reviewed (`POST /presets/review`) and\nconfirmed. The preset is checked and reviewed again; it runs only when\nits fingerprint is the confirmed one and nothing blocks it. The job then\ndoes what the review listed, in order: finds the preset's Python,\ncreates (or reuses) the OdHive PostgreSQL container of its version,\nclones each repository (hardened `git clone`: no hooks, no submodules,\n`https` / `ssh` only) into a hidden folder, creates and registers the\nproject with the repositories as addons paths and the preset's options\nand development settings, then sets it up. A failure before the project\nis created leaves nothing behind.",
+        "operationId": "import_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Import started; the job's result is what was made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The preset changed since the review (`preset_changed`), something blocks it (`preset_blocked`), or the same import runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The preset or the name is refused (`preset_refused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presets/review": {
       "post": {
         "tags": [
@@ -9259,6 +9320,143 @@
         },
         "additionalProperties": false
       },
+      "ImportEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The interpreter of the preset's Python version was found.",
+            "required": [
+              "version",
+              "path",
+              "step"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Interpreter used."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "python"
+                ]
+              },
+              "version": {
+                "type": "string",
+                "description": "Python `major.minor` asked for."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The OdHive PostgreSQL container the project uses.",
+            "required": [
+              "name",
+              "major",
+              "created",
+              "step"
+            ],
+            "properties": {
+              "created": {
+                "type": "boolean",
+                "description": "`true`: created now; `false`: an existing one of that version."
+              },
+              "major": {
+                "type": "integer",
+                "format": "int32",
+                "description": "PostgreSQL major version.",
+                "minimum": 0
+              },
+              "name": {
+                "type": "string",
+                "description": "Container name."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "postgres_container"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A repository is being cloned.",
+            "required": [
+              "name",
+              "url",
+              "branch",
+              "step"
+            ],
+            "properties": {
+              "branch": {
+                "type": "string",
+                "description": "Branch."
+              },
+              "name": {
+                "type": "string",
+                "description": "Folder name under `repos/`."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "cloning"
+                ]
+              },
+              "url": {
+                "type": "string",
+                "description": "Clone URL."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A repository was cloned.",
+            "required": [
+              "name",
+              "step"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "Folder name under `repos/`."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "cloned"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The project was created and registered with the preset's settings.",
+            "required": [
+              "name",
+              "folder",
+              "step"
+            ],
+            "properties": {
+              "folder": {
+                "type": "string",
+                "description": "Project folder."
+              },
+              "name": {
+                "type": "string",
+                "description": "Project name."
+              },
+              "step": {
+                "type": "string",
+                "enum": [
+                  "project_created"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Progress of an import, before the project's setup (whose steps are\nreported as setup steps)."
+      },
       "ImportReview": {
         "type": "object",
         "description": "What importing a preset would do on this machine. Built by [`review`];\nnothing has run.",
@@ -9537,6 +9735,50 @@
           }
         ],
         "description": "One thing the import would do, in order."
+      },
+      "Imported": {
+        "type": "object",
+        "description": "What an import made.",
+        "required": [
+          "project",
+          "folder",
+          "repos"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "description": "Project folder."
+          },
+          "postgres_container": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OdHive PostgreSQL container the project uses."
+          },
+          "project": {
+            "type": "string",
+            "description": "Project name."
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repositories cloned, by folder under `repos/`."
+          },
+          "setup": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnvReport",
+                "description": "The environment set up; `None` when setup was not asked for (run it\nfrom the project page or `odhive setup`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ImportedOptions": {
         "type": "object",
@@ -10586,6 +10828,26 @@
                 "description": "Project name."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Imports a reviewed preset: clones its repositories, creates the\nproject with its settings and sets it up.",
+            "required": [
+              "project",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "import_preset"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name."
+              }
+            }
           }
         ],
         "description": "What a job does."
@@ -10996,6 +11258,26 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The imported project.",
+            "required": [
+              "imported",
+              "kind"
+            ],
+            "properties": {
+              "imported": {
+                "$ref": "#/components/schemas/Imported",
+                "description": "What was made."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "import_preset"
+                ]
+              }
+            }
           }
         ],
         "description": "What a successful job produced."
@@ -11333,6 +11615,29 @@
               }
             ],
             "description": "Progress of finishing a feature."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ImportEvent",
+                "description": "Progress of a preset import (its setup reports `setup` steps)."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "job"
+                ],
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "enum": [
+                      "import_preset"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Progress of a preset import (its setup reports `setup` steps)."
           }
         ],
         "description": "One step of a job's progress."
@@ -13839,6 +14144,36 @@
             "description": "What the preset does not carry, and why, in the order the project\nlists it. Options are named by key, never by value."
           }
         }
+      },
+      "PresetImportRequest": {
+        "type": "object",
+        "description": "A reviewed preset to import.",
+        "required": [
+          "content",
+          "fingerprint"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The preset file's text (TOML), as reviewed; untrusted."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "`fingerprint` of the review the developer confirmed. The preset is\nreviewed again here; a different fingerprint means it changed and\nnothing runs."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Project name, as reviewed; omitted = the preset's `name`."
+          },
+          "setup": {
+            "type": "boolean",
+            "description": "Set up the Python environment (or Odoo container) and install\nOdoo's packages at the end; `false` leaves that for later (project\npage or `odhive setup`). Default `true`."
+          }
+        },
+        "additionalProperties": false
       },
       "PresetReviewRequest": {
         "type": "object",
