@@ -54,6 +54,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod ask;
 pub mod call;
+pub mod data;
 pub mod resource;
 
 /// Name `odhive mcp` gives itself in `initialize` (`serverInfo.name`).
