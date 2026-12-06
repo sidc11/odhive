@@ -58,7 +58,7 @@ use crate::jobs::{Job, JobKind, JobResult, JobStep, Reporter};
 use crate::service::OnDatabase;
 
 /// The `git` program OdHive runs (found on `PATH`).
-const GIT: &str = "git";
+pub(super) const GIT: &str = "git";
 
 /// Switches a project to another feature.
 #[derive(Debug, Clone, Default, Deserialize, ToSchema)]

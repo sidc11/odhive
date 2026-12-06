@@ -419,7 +419,7 @@ pub enum OnOff {
 
 /// What `odhive test` runs and how it reports.
 #[derive(Debug, Args)]
-#[command(group(clap::ArgGroup::new("scope").required(true).args(["module", "tags", "failed"])))]
+#[command(group(clap::ArgGroup::new("scope").required(true).args(["module", "tags", "failed", "changed"])))]
 pub struct TestArgs {
     /// Project name.
     pub project: String,
@@ -435,8 +435,12 @@ pub struct TestArgs {
     #[arg(long)]
     pub failed: bool,
     /// With `--failed`: the run to re-run the failures of.
-    #[arg(long, conflicts_with_all = ["module", "tags"], value_name = "RUN_ID")]
+    #[arg(long, conflicts_with_all = ["module", "tags", "changed"], value_name = "RUN_ID")]
     pub run: Option<String>,
+    /// Test the modules changed on the feature checked out since it left its
+    /// base branch (committed, uncommitted and untracked files).
+    #[arg(long, conflicts_with_all = ["module", "tags", "failed"])]
+    pub changed: bool,
     /// Build the template database with the dependencies again (after a
     /// dependency's code changed).
     #[arg(long)]

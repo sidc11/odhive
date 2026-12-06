@@ -51,12 +51,13 @@ function message(error: unknown): string {
 // ---------------------------------------------------------------- scopes
 
 /** The scope picker's choice. */
-export type PickerKind = 'module' | 'modules' | 'tags'
+export type PickerKind = 'module' | 'modules' | 'tags' | 'changed'
 
 export const PICKER_KINDS: { value: PickerKind; label: string }[] = [
   { value: 'module', label: 'One module' },
   { value: 'modules', label: 'Several modules' },
   { value: 'tags', label: 'Tag spec' },
+  { value: 'changed', label: 'Changed on this feature' },
 ]
 
 const MODULE_NAME = /^[A-Za-z0-9_]+$/
@@ -66,6 +67,8 @@ const MODULE_NAME = /^[A-Za-z0-9_]+$/
  * it again (modules in the addons path, the spec's grammar).
  */
 export function pickScope(kind: PickerKind, modules: readonly string[], spec: string): TestScope | { error: string } {
+  // The server reads the feature checked out and its changed modules.
+  if (kind === 'changed') return { kind: 'changed' }
   if (kind === 'tags') {
     const value = spec.trim()
     if (value === '') return { error: 'Type a tag spec, e.g. /my_module or /my_module:TestSale.test_confirm.' }
@@ -96,6 +99,8 @@ export function scopeText(scope: TestScope): string {
       return scope.spec
     case 'failed':
       return 'Failed tests again'
+    case 'changed':
+      return scope.feature ? `Changed on ${scope.feature}` : 'Changed on this feature'
   }
 }
 

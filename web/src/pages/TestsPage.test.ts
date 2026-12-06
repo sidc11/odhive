@@ -108,6 +108,22 @@ describe('TestsPage', () => {
     expect(screen.getByTestId('rerun-failed')).toBeDisabled()
   })
 
+  it('tests the modules changed on this feature, and shows why the server refuses it', async () => {
+    const { calls } = renderPage({
+      'POST /projects/shop/test-runs': [409, { error: 'feature_not_current', message: 'no feature is checked out: switch to a feature first' }],
+    })
+    await within(results()).findByText('test_fail')
+    const posted = () => calls.filter((call) => call.method === 'POST' && call.path === '/projects/shop/test-runs')
+
+    await fireEvent.change(screen.getByTestId('scope-kind'), { target: { value: 'changed' } })
+    expect(screen.getByTestId('scope-changed')).toHaveTextContent('uncommitted work included')
+    expect(screen.queryByTestId('scope-module')).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId('run-tests'))
+    await vi.waitFor(() => expect(posted()).toHaveLength(1))
+    expect(posted()[0]?.body).toEqual({ scope: { kind: 'changed' } })
+    expect(await screen.findByText(/no feature is checked out/)).toBeInTheDocument()
+  })
+
   it('re-runs the failed tests of the open run', async () => {
     const { calls } = renderPage({ 'POST /projects/shop/test-runs': [202, testJob(8)] })
     await fireEvent.click(await screen.findByTestId('rerun-failed'))

@@ -484,7 +484,10 @@ impl From<ScopeError> for ApiError {
             ScopeError::NotModuleName(_) => Self::bad_request("invalid_module", msg),
             ScopeError::UnknownModule(_) => Self::bad_request("unknown_modules", msg),
             ScopeError::Unusable { .. } => Self::bad_request("module_unusable", msg),
-            ScopeError::NeedsRun => Self::bad_request("invalid_scope", msg),
+            ScopeError::NeedsRun | ScopeError::NeedsChanges => {
+                Self::bad_request("invalid_scope", msg)
+            }
+            ScopeError::NothingChanged(_) => Self::conflict("nothing_changed", msg),
         }
     }
 }
@@ -554,6 +557,10 @@ impl From<ManageError> for ApiError {
             }
             ManageError::NotMerged { .. } => Self::conflict("not_merged", msg),
             ManageError::Current(_) => Self::conflict("feature_current", msg),
+            ManageError::NoCurrent | ManageError::NotCurrent(_) => {
+                Self::conflict("feature_not_current", msg)
+            }
+            ManageError::OffBranch { .. } => Self::conflict("off_branch", msg),
             ManageError::Failed { .. } => Self::conflict("switch_failed", msg),
             ManageError::SameDatabase(_) => Self::bad_request("same_database", msg),
             ManageError::State { .. } => Self::conflict("feature_state", msg),

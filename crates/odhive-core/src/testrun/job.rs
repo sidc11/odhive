@@ -98,6 +98,15 @@ pub enum Scope {
         #[serde(default)]
         run: Option<String>,
     },
+    /// Every standard test of the modules changed on the feature checked
+    /// out now, since it left its base branch (committed, uncommitted and
+    /// untracked files; [`crate::feature::switch::changed_on_feature`]).
+    Changed {
+        /// The feature; `None` for the current one. The run record keeps
+        /// the feature it was resolved to.
+        #[serde(default)]
+        feature: Option<String>,
+    },
 }
 
 /// A scope was refused.
@@ -122,6 +131,13 @@ pub enum ScopeError {
     /// ([`Scope::resolve_with`]).
     #[error("re-running failed tests needs the earlier run's results")]
     NeedsRun,
+    /// A [`Scope::Changed`] needs the feature's changes
+    /// ([`Scope::resolve_changed`]).
+    #[error("testing the changed modules needs the feature's changes")]
+    NeedsChanges,
+    /// No module of the project's addons path changed on the feature.
+    #[error("no module changed on feature {0:?} since it left its base branch")]
+    NothingChanged(String),
     /// A tested module or one of its dependencies can't be installed.
     #[error(
         "{module:?} can't be installed: {dependency:?} is missing, unreadable or not installable"
@@ -158,6 +174,7 @@ impl Scope {
             Self::Module { module } => (vec![module.clone()], None),
             Self::Modules { modules } => (modules.clone(), None),
             Self::Failed { .. } => return Err(ScopeError::NeedsRun),
+            Self::Changed { .. } => return Err(ScopeError::NeedsChanges),
             Self::Tags { spec } => {
                 let spec = TagSpec::parse(spec)?;
                 let names = spec
@@ -211,6 +228,38 @@ impl Scope {
             dependencies: dependencies.into_iter().collect(),
             spec,
         })
+    }
+}
+
+impl Scope {
+    /// A [`Scope::Changed`] for `feature`, whose changed modules are
+    /// `modules`: the ones still in the module index (a module removed on
+    /// the feature has no tests left) are tested like [`Scope::Modules`].
+    /// Gives the scope to record, with the feature filled in.
+    ///
+    /// # Errors
+    /// [`ScopeError::NothingChanged`] when no changed module is in the
+    /// index, else as [`Scope::resolve`].
+    pub fn resolve_changed(
+        graph: &DependencyGraph,
+        feature: &str,
+        modules: &BTreeSet<String>,
+    ) -> Result<(Self, Target), ScopeError> {
+        let present: Vec<String> = modules
+            .iter()
+            .filter(|m| graph.contains(m))
+            .cloned()
+            .collect();
+        if present.is_empty() {
+            return Err(ScopeError::NothingChanged(feature.to_owned()));
+        }
+        let target = Self::Modules { modules: present }.resolve(graph)?;
+        Ok((
+            Self::Changed {
+                feature: Some(feature.to_owned()),
+            },
+            target,
+        ))
     }
 }
 

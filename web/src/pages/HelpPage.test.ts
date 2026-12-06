@@ -194,6 +194,7 @@ describe('HelpPage', () => {
       'odhive test shop --module my_module',
       'odhive test shop --tags /my_module:TestSale',
       'odhive test shop --failed',
+      'odhive test shop --changed',
       'odhive test shop --module my_module --junit report.xml',
       'odhive test-watch shop on',
     ]) {

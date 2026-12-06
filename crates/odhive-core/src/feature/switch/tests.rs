@@ -570,3 +570,110 @@ fn current_database_needs_features_and_a_readable_state() {
         "a feature no longer listed counts as the base branch"
     );
 }
+
+async fn changed(
+    ws: &Ws,
+    config: &ProjectConfig,
+    feature: Option<&str>,
+) -> Result<FeatureChanges, ManageError> {
+    changed_on_feature(&git(), &ws.store, &ws.project_dir, config, feature).await
+}
+
+#[tokio::test]
+async fn the_changes_of_the_checked_out_feature_are_read_against_its_merge_base() {
+    let ws = workspace().await;
+    // The base moves on after the feature left it: not the feature's change.
+    module(&ws.repo, "same_x", "{'base': 2}\n");
+    setup(&ws.repo, &["commit", "-q", "-am", "base work"]);
+
+    // On the base branch no feature is checked out.
+    assert!(matches!(
+        changed(&ws, &ws.config, None).await,
+        Err(ManageError::NoCurrent)
+    ));
+
+    run(&ws, &to(Some("qr")), &Host::default()).await.unwrap();
+    // Uncommitted work counts: an untracked module and a top-level file.
+    module(&ws.repo, "extra_x", "{}\n");
+    fs::write(ws.repo.join("README"), "changed\n").unwrap();
+
+    let c = changed(&ws, &ws.config, None).await.unwrap();
+    assert_eq!(c.feature, "qr");
+    assert_eq!(c.branch, "feature/qr");
+    assert_eq!(c.base, "main");
+    // stock_x is removed on the feature: listed, the test scope leaves it
+    // out of the index lookup. same_x changed on the base only.
+    assert_eq!(
+        c.modules.iter().map(String::as_str).collect::<Vec<_>>(),
+        ["extra_x", "new_x", "sale_x", "stock_x"]
+    );
+    assert_eq!(c.other_files, 1, "README belongs to no module");
+    assert_eq!(changed(&ws, &ws.config, Some("qr")).await.unwrap(), c);
+
+    // Reading changed nothing.
+    assert_eq!(current(&ws.repo), "feature/qr");
+    assert_eq!(stash_count(&ws.repo), 0);
+    assert!(ws.repo.join("extra_x/__manifest__.py").exists());
+}
+
+#[tokio::test]
+async fn changes_are_refused_off_the_feature_and_for_bad_names() {
+    let ws = workspace().await;
+    let mut config = ws.config.clone();
+    let pay = plan_feature(
+        &config,
+        &NewFeature {
+            name: "pay".into(),
+            base: "main".into(),
+            ..NewFeature::default()
+        },
+    )
+    .unwrap();
+    config.features.push(pay);
+    run(&ws, &to(Some("qr")), &Host::default()).await.unwrap();
+
+    // A name that is not a feature name never reaches git or the state.
+    for bad in ["--orphan", "../qr", "QR", ""] {
+        assert!(
+            matches!(
+                changed(&ws, &config, Some(bad)).await,
+                Err(ManageError::Feature(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    assert!(matches!(
+        changed(&ws, &config, Some("ghost")).await,
+        Err(ManageError::Unknown(_))
+    ));
+    // Another feature's working tree is not checked out.
+    assert!(matches!(
+        changed(&ws, &config, Some("pay")).await,
+        Err(ManageError::NotCurrent(f)) if f == "pay"
+    ));
+
+    // Switched away outside OdHive: the working tree is not the feature's.
+    setup(&ws.repo, &["switch", "-q", "main"]);
+    match changed(&ws, &config, None).await {
+        Err(ManageError::OffBranch {
+            branch, expected, ..
+        }) => {
+            assert_eq!(branch, "main");
+            assert_eq!(expected, "feature/qr");
+        }
+        other => panic!("{other:?}"),
+    }
+    setup(&ws.repo, &["switch", "-q", "--detach", "feature/qr"]);
+    assert!(matches!(
+        changed(&ws, &config, None).await,
+        Err(ManageError::Detached { .. })
+    ));
+
+    // The base branch is gone.
+    setup(&ws.repo, &["switch", "-q", "feature/qr"]);
+    setup(&ws.repo, &["branch", "-q", "-D", "main"]);
+    assert!(matches!(
+        changed(&ws, &config, None).await,
+        Err(ManageError::NoBranch { branch, .. }) if branch == "main"
+    ));
+}
