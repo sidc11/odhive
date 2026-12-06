@@ -157,8 +157,9 @@ fn items(exported: &Exported) -> Vec<&str> {
 fn an_exported_preset_holds_no_secret_and_no_path() {
     let exported = build(&config(), &facts()).expect("build");
     let text = to_toml(&exported.preset).expect("toml");
-    for secret in SECRETS {
-        assert!(!text.contains(secret), "{secret} leaked:\n{text}");
+    // Failure messages name the index only: a test must not print secrets.
+    for (i, secret) in SECRETS.iter().enumerate() {
+        assert!(!text.contains(secret), "SECRETS[{i}] is in the preset");
     }
     for path_like in [
         "/home/",
@@ -195,8 +196,8 @@ fn an_exported_preset_holds_no_secret_and_no_path() {
     assert_eq!(parse(&text).expect("parse"), exported.preset);
     // The summary names what stayed out, never a value.
     let summary = format!("{:?}", exported.left_out);
-    for secret in SECRETS {
-        assert!(!summary.contains(secret), "{secret} in the summary");
+    for (i, secret) in SECRETS.iter().enumerate() {
+        assert!(!summary.contains(secret), "SECRETS[{i}] is in the summary");
     }
 }
 

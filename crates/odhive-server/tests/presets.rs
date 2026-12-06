@@ -76,8 +76,9 @@ async fn the_export_holds_no_secret_and_no_path_and_says_what_stayed_out() {
     assert_eq!(body["file_name"], PRESET_FILE);
     let content = body["content"].as_str().expect("content");
     let whole = body.to_string();
-    for secret in ["s3cr3t", "alice", "ghp_"] {
-        assert!(!whole.contains(secret), "{secret} leaked: {whole}");
+    // Failure messages name the index only: a test must not print secrets.
+    for (i, secret) in ["s3cr3t", "alice", "ghp_"].iter().enumerate() {
+        assert!(!whole.contains(secret), "secret #{i} is in the answer");
     }
     let home = env.project_dir("shop").display().to_string();
     for path in [home.as_str(), "/usr/share", "bare.git"] {
