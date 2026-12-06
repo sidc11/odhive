@@ -247,6 +247,7 @@ impl From<LaunchError> for ApiError {
             LaunchError::Manager(e) => e.into(),
             LaunchError::Schema(e) => e.into(),
             LaunchError::Postgres(e) => e.into(),
+            LaunchError::Feature(_) => Self::conflict("feature_state", msg),
             LaunchError::Conf(_) | LaunchError::PidFile(_) | LaunchError::Io { .. } => {
                 Self::internal(msg)
             }

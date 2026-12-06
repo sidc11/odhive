@@ -565,3 +565,58 @@ fn container_traceback_paths_map_back_to_host_files() {
         f.base.join("custom/my_mod/__manifest__.py")
     );
 }
+
+#[tokio::test]
+async fn the_current_features_instance_runs_on_the_feature_database() {
+    use crate::feature::Feature;
+    use crate::feature::manage::{FeatureRuntime, FeatureStore};
+
+    let mut f = fixture();
+    fake_venv(&f.project);
+    let repo = f.project.config.addons_paths[0].clone();
+    f.project
+        .config
+        .instances
+        .push(crate::project::Instance::new("second"));
+    f.project.config.features.push(Feature {
+        name: "qr".into(),
+        branch: "feature/qr".into(),
+        base: "main".into(),
+        instance: "main".into(),
+        database: "shop_main_qr".into(),
+        repos: vec![repo],
+    });
+    let dbs = |prepared: &Prepared| -> Vec<Option<String>> {
+        prepared.plans.iter().map(|p| p.spec.db.clone()).collect()
+    };
+    let all = f.project.select(&Target::project("shop")).expect("all");
+
+    // On the base branch: every instance on its own database.
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    assert_eq!(
+        dbs(&prepared),
+        [Some("shop_main".into()), Some("shop_second".into())]
+    );
+
+    // On feature qr: its instance runs on the feature database, others not.
+    let store = FeatureStore::new(f.project.dir());
+    let mut rt = FeatureRuntime::default();
+    rt.set_current(Some("qr"), 1);
+    store.save(&rt).expect("save");
+    let prepared = prepare(&f.cfg, &f.paths, &f.project, &all, None)
+        .await
+        .expect("prepare");
+    assert_eq!(
+        dbs(&prepared),
+        [Some("shop_main_qr".into()), Some("shop_second".into())]
+    );
+
+    // An unreadable state file: refused, never the instance's own database.
+    fs::write(f.project.dir().join("features.json"), "{ not json").expect("write");
+    assert!(matches!(
+        prepare(&f.cfg, &f.paths, &f.project, &all, None).await,
+        Err(LaunchError::Feature(_))
+    ));
+}

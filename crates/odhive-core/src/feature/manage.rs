@@ -385,6 +385,28 @@ pub fn find_feature<'a>(config: &'a ProjectConfig, name: &str) -> Result<&'a Fea
         .ok_or_else(|| ManageError::Unknown(name.to_owned()))
 }
 
+/// The current feature's instance and database for the project in
+/// `project_dir`, from its runtime state; `None` on a base branch, or when
+/// the current feature is no longer listed.
+///
+/// # Errors
+/// [`ManageError::State`] when the state file cannot be read: the database
+/// to run on is unknown, so the caller must not fall back to the instance's
+/// own database.
+pub fn current_database(
+    project_dir: &Path,
+    config: &ProjectConfig,
+) -> Result<Option<(String, String)>, ManageError> {
+    if config.features.is_empty() {
+        return Ok(None);
+    }
+    let runtime = FeatureStore::new(project_dir).load()?;
+    Ok(runtime
+        .current
+        .and_then(|name| config.features.iter().find(|f| f.name == name))
+        .map(|f| (f.instance.clone(), f.database.clone())))
+}
+
 /// The repository roots of `feature`'s `repos` (addons path entries, made
 /// absolute against `project_dir`), each once, in order.
 ///
@@ -475,7 +497,7 @@ pub async fn create_branches(
 }
 
 /// What a switch did in one repository.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct RepoSwitch {
     /// Repository root.
     pub repo: String,
