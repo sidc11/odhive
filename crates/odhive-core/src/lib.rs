@@ -31,6 +31,7 @@ pub mod pgsource;
 pub mod pidfile;
 pub mod platform;
 pub mod ports;
+pub mod preset;
 pub(crate) mod proc;
 pub mod project;
 pub mod python;
