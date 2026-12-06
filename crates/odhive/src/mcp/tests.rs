@@ -4,11 +4,11 @@ use odhive_core::mcp::{McpLevel, PROTOCOL_VERSIONS, TOOLS};
 
 use super::*;
 
-/// A fake service: answers every GET with `answer`, records the paths.
+/// A fake service: answers every request with `answer`, records them.
 struct Fake {
     settings: Mutex<McpSettings>,
     answer: Result<Answer, String>,
-    calls: Mutex<Vec<String>>,
+    calls: Mutex<Vec<Request>>,
 }
 
 impl Fake {
@@ -27,7 +27,12 @@ impl Fake {
         }
     }
 
+    /// The paths of the requests made.
     fn calls(&self) -> Vec<String> {
+        self.requests().into_iter().map(|r| r.path).collect()
+    }
+
+    fn requests(&self) -> Vec<Request> {
         self.calls.lock().expect("lock").clone()
     }
 }
@@ -37,8 +42,8 @@ impl Backend for Fake {
         self.settings.lock().expect("lock").clone()
     }
 
-    async fn get(&self, path: &str) -> Result<Answer, String> {
-        self.calls.lock().expect("lock").push(path.to_owned());
+    async fn send(&self, request: &Request) -> Result<Answer, String> {
+        self.calls.lock().expect("lock").push(request.clone());
         self.answer.clone()
     }
 }
@@ -212,8 +217,167 @@ async fn every_read_tool_calls_its_api_operation() {
         // The API's answer, handed back as it is (JSON text).
         let back: Value = serde_json::from_str(text).expect("json text");
         assert_eq!(back["ok"], true);
-        assert_eq!(fake.calls(), [path], "{tool}");
+        assert_eq!(
+            fake.requests(),
+            [Request {
+                method: Method::Get,
+                path: path.to_owned(),
+                body: None,
+            }],
+            "{tool}"
+        );
     }
+}
+
+#[tokio::test]
+async fn run_level_lists_and_runs_the_run_tools() {
+    let fake = Fake::new();
+    fake.settings.lock().expect("lock").level = McpLevel::Run;
+    let out = session(
+        &fake,
+        &[INIT, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#],
+    )
+    .await;
+    let tools = out[1]["result"]["tools"].as_array().expect("tools");
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    let granted: Vec<&str> = TOOLS
+        .iter()
+        .filter(|t| t.level <= McpLevel::Run)
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(names, granted);
+    for t in tools
+        .iter()
+        .filter(|t| t["annotations"]["readOnlyHint"] == false)
+    {
+        assert_eq!(t["annotations"]["destructiveHint"], false, "{t}");
+    }
+
+    let cases = [
+        (
+            "start_instance",
+            json!({"project": "shop", "instance": "main"}),
+            "/projects/shop/instances/main/start",
+            None,
+        ),
+        (
+            "stop_instance",
+            json!({"project": "shop", "instance": "main"}),
+            "/projects/shop/instances/main/stop",
+            None,
+        ),
+        (
+            "restart_instance",
+            json!({"project": "shop", "instance": "main"}),
+            "/projects/shop/instances/main/restart",
+            None,
+        ),
+        (
+            "update_modules",
+            json!({"project": "shop", "instance": "main", "modules": ["sale"]}),
+            "/projects/shop/instances/main/update",
+            Some(json!({"modules": ["sale"]})),
+        ),
+        (
+            "install_modules",
+            json!({"project": "shop", "instance": "main", "modules": ["my_mod"]}),
+            "/projects/shop/instances/main/install",
+            Some(json!({"modules": ["my_mod"]})),
+        ),
+        (
+            "run_tests",
+            json!({"project": "shop", "scope": {"kind": "module", "module": "my_mod"}}),
+            "/projects/shop/test-runs",
+            Some(json!({"scope": {"kind": "module", "module": "my_mod"}})),
+        ),
+        (
+            "snapshot",
+            json!({"project": "shop", "database": "shop_main", "stop_instances": true}),
+            "/projects/shop/databases/shop_main/snapshot",
+            Some(json!({"stop_instances": true})),
+        ),
+    ];
+    assert_eq!(
+        cases.len(),
+        TOOLS.iter().filter(|t| t.level == McpLevel::Run).count()
+    );
+    for (tool, args, path, body) in cases {
+        let fake = Fake::new();
+        fake.settings.lock().expect("lock").level = McpLevel::Run;
+        let out = session(&fake, &[INIT, &call_line(1, tool, &args)]).await;
+        assert_eq!(out[1]["result"]["isError"], false, "{tool}: {}", out[1]);
+        assert_eq!(
+            fake.requests(),
+            [Request {
+                method: Method::Post,
+                path: path.to_owned(),
+                body,
+            }],
+            "{tool}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn run_tools_are_refused_below_their_level_or_when_they_must_ask() {
+    let start = call_line(
+        1,
+        "start_instance",
+        &json!({"project": "s", "instance": "i"}),
+    );
+    // Default level is read: refused, nothing sent.
+    let fake = Fake::new();
+    let out = session(&fake, &[INIT, &start]).await;
+    assert_eq!(out[1]["result"]["isError"], true, "{}", out[1]);
+    assert!(fake.calls().is_empty());
+
+    // The developer wants to confirm run-level tools: not run without asking.
+    let fake = Fake::new();
+    {
+        let mut s = fake.settings.lock().expect("lock");
+        s.level = McpLevel::Run;
+        s.confirm_from = McpLevel::Run;
+    }
+    let out = session(&fake, &[INIT, &start]).await;
+    assert_eq!(out[1]["result"]["isError"], true, "{}", out[1]);
+    assert!(
+        out[1]["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("confirmation")),
+        "{}",
+        out[1]
+    );
+    assert!(fake.calls().is_empty());
+
+    // The production override and bad bodies never reach the service.
+    let fake = Fake::new();
+    fake.settings.lock().expect("lock").level = McpLevel::Run;
+    let out = session(
+        &fake,
+        &[
+            INIT,
+            &call_line(
+                1,
+                "start_instance",
+                &json!({"project": "s", "instance": "i", "anyway": true}),
+            ),
+            &call_line(
+                2,
+                "update_modules",
+                &json!({"project": "s", "instance": "i", "modules": "sale"}),
+            ),
+            &call_line(
+                3,
+                "run_tests",
+                &json!({"project": "s", "scope": {"kind": "shell", "cmd": "ls"}}),
+            ),
+        ],
+    )
+    .await;
+    for o in &out[1..] {
+        assert_eq!(o["result"]["isError"], true, "{o}");
+    }
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }
 
 #[tokio::test]
@@ -248,7 +412,7 @@ async fn tools_above_the_level_or_while_off_are_refused() {
     let fake = Fake::new();
     // Not offered at all in this version, whatever the level.
     fake.settings.lock().expect("lock").level = McpLevel::Delete;
-    for tool in ["start_instance", "delete_database", "make_safe"] {
+    for tool in ["restore_snapshot", "delete_database", "make_safe"] {
         let out = session(
             &fake,
             &[
