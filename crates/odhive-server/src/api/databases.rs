@@ -610,7 +610,7 @@ pub(super) async fn safety(
 
 /// Whether the project lists `database`: owned by its role, not a template
 /// nor `postgres`, passing its `dbfilter`.
-async fn lists(
+pub(super) async fn lists(
     svc: &Service,
     config: &ProjectConfig,
     target: &PgTarget,

@@ -756,6 +756,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/features/switch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts switching the project to feature `to` (or, with `to` null, back
+         *     to the current feature's base branch): uncommitted work is refused
+         *     (`uncommitted_changes`, naming the files) unless `stash` is set; every
+         *     running instance of the project stops; a snapshot of the database left
+         *     is taken when asked; each repository of the feature switches branch;
+         *     the instances OdHive ran, and the feature's instance, start again with
+         *     `-u` of the modules whose files differ between the two branches (the
+         *     feature's instance on the feature's database). If a step fails the job
+         *     goes back to the previous branch and database (`switch_rolled_back`
+         *     names what could not be put back); uncommitted work is stashed by
+         *     OdHive, never dropped. The feature's database must exist. One switch
+         *     per project at a time, never while it is set up or runs tests; the job
+         *     cannot be cancelled. Follow it with `/jobs/{id}` or the WebSocket.
+         */
+        post: operations["switch_project_feature"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances": {
         parameters: {
             query?: never;
@@ -3165,6 +3196,11 @@ export interface components {
             kind: "test_run";
             /** @description Project name. */
             project: string;
+        } | {
+            /** @enum {string} */
+            kind: "switch_feature";
+            /** @description Project name. */
+            project: string;
         };
         /** @description What a successful job produced. */
         JobResult: {
@@ -3257,6 +3293,11 @@ export interface components {
             kind: "test_watch";
             /** @description The runs, as recorded in the project's `test-runs/`. */
             runs: components["schemas"]["RunRecord"][];
+        } | {
+            /** @enum {string} */
+            kind: "switch_feature";
+            /** @description What changed: branch, stashes, updated modules, instances. */
+            outcome: components["schemas"]["SwitchOutcome"];
         };
         /**
          * @description Where a job stands.
@@ -3297,6 +3338,9 @@ export interface components {
         }) | (components["schemas"]["TestEvent"] & {
             /** @enum {string} */
             job: "test_run";
+        }) | (components["schemas"]["SwitchEvent"] & {
+            /** @enum {string} */
+            job: "switch_feature";
         });
         /**
          * @description Severity of a record, in increasing order.
@@ -4456,6 +4500,22 @@ export interface components {
             /** @description Whether the venv volume was removed. */
             venv_removed: boolean;
         };
+        /** @description What a switch did in one repository. */
+        RepoSwitch: {
+            /** @description Branch before the switch. */
+            from: string;
+            /** @description Repository root. */
+            repo: string;
+            /**
+             * @description Why OdHive's stash for the new branch could not be applied; it is
+             *     kept, nothing is lost.
+             */
+            restore_problem?: string | null;
+            /** @description OdHive's stash for the new branch, applied and dropped. */
+            restored?: string | null;
+            /** @description The stash made of the work left on `from`. */
+            stashed?: string | null;
+        };
         /** @description A validated requirement, normalised to `name[extras]specifiers ; marker`. */
         Requirement: string;
         /** @description Progress of [`restore`]. */
@@ -5108,6 +5168,61 @@ export interface components {
              */
             total: number;
         };
+        /** @description Progress of a feature switch. */
+        SwitchEvent: {
+            /** @enum {string} */
+            event: "step";
+            /** @description The step. */
+            step: components["schemas"]["SwitchStep"];
+        } | {
+            /** @enum {string} */
+            event: "output";
+            /** @description The line. */
+            line: string;
+        };
+        /** @description Switches a project to another feature. */
+        SwitchFeature: {
+            /** @description Take a snapshot of the database being left first. */
+            snapshot?: boolean;
+            /**
+             * @description Stash uncommitted work (OdHive applies it again when the developer
+             *     comes back to that branch). Without it, uncommitted work refuses the
+             *     switch with `uncommitted_changes`.
+             */
+            stash?: boolean;
+            /**
+             * @description The feature to switch to; `null` (default) goes back to the current
+             *     feature's base branch.
+             */
+            to?: string | null;
+        };
+        /** @description What a switch did. */
+        SwitchOutcome: {
+            /** @description The branch now checked out. */
+            branch: string;
+            /** @description The feature left; `None` for a base branch. */
+            from?: string | null;
+            /** @description Per repository: the branch left and the stashes made or applied. */
+            repos: components["schemas"]["RepoSwitch"][];
+            /** @description The snapshot of the database left, when asked. */
+            snapshot?: string | null;
+            /** @description Instances started. */
+            started: string[];
+            /** @description Instances stopped (those OdHive ran are in `started` again). */
+            stopped: string[];
+            /** @description The feature now checked out; `None` for a base branch. */
+            to?: string | null;
+            /**
+             * @description Modules updated (`-u`); `["all"]` when more than
+             *     [`MAX_UPDATE_MODULES`] changed.
+             */
+            updated: string[];
+        };
+        /**
+         * @description A step of a feature switch.
+         * @enum {string}
+         */
+        SwitchStep: "check" | "stop_instances" | "snapshot" | "switch_branches" | "start_instances" | "roll_back";
         /** @description Progress of [`run_odoo_tests`]. */
         TestEvent: {
             /** @enum {string} */
@@ -7010,6 +7125,69 @@ export interface operations {
             };
             /** @description No such project or instance */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    switch_project_feature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchFeature"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid feature name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or feature, or the feature's database is missing */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is already checked out, a switch or test run of the project goes, it is being set up, or the feature state cannot be read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

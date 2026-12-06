@@ -11,6 +11,9 @@ use odhive_core::db::{
     BackupError, CreateError, DeleteError, DuplicateError, MakeSafeError, RestoreError,
     SnapshotError,
 };
+use odhive_core::feature::manage::ManageError;
+use odhive_core::feature::repo::GitError;
+use odhive_core::feature::switch::SwitchError;
 use odhive_core::launch::LaunchError;
 use odhive_core::manager::ManagerError;
 use odhive_core::pgsource::PgSourceError;
@@ -515,6 +518,62 @@ impl From<StoreError> for ApiError {
     }
 }
 
+impl From<GitError> for ApiError {
+    fn from(e: GitError) -> Self {
+        let msg = e.to_string();
+        match e {
+            GitError::Refused(_) => Self::bad_request("invalid_name", msg),
+            GitError::NotFound(_) => Self::conflict("git_missing", msg),
+            GitError::NotARepo(_) => Self::conflict("not_a_repo", msg),
+            GitError::Io(_)
+            | GitError::Timeout(_)
+            | GitError::Failed { .. }
+            | GitError::TooLarge
+            | GitError::Unexpected(_) => Self::conflict("git_failed", msg),
+        }
+    }
+}
+
+impl From<ManageError> for ApiError {
+    fn from(e: ManageError) -> Self {
+        let msg = e.to_string();
+        match e {
+            ManageError::Feature(_) => Self::bad_request("invalid_name", msg),
+            ManageError::Git(e) => e.into(),
+            ManageError::Unknown(_) => Self::not_found("feature_not_found", msg),
+            ManageError::NoInstance(_) => Self::not_found("unknown_instance", msg),
+            ManageError::Exists(_) | ManageError::BranchExists { .. } => {
+                Self::conflict("feature_exists", msg)
+            }
+            ManageError::NotARepo(_) => Self::conflict("not_a_repo", msg),
+            ManageError::Detached { .. } => Self::conflict("detached_head", msg),
+            ManageError::NoBranch { .. } => Self::conflict("no_branch", msg),
+            ManageError::Dirty(_) => Self::conflict("uncommitted_changes", msg),
+            ManageError::Stashed { .. } | ManageError::TooManyStashes => {
+                Self::conflict("stash_pending", msg)
+            }
+            ManageError::NotMerged { .. } => Self::conflict("not_merged", msg),
+            ManageError::Current(_) => Self::conflict("feature_current", msg),
+            ManageError::Failed { .. } => Self::conflict("switch_failed", msg),
+            ManageError::SameDatabase(_) => Self::bad_request("same_database", msg),
+            ManageError::State { .. } => Self::conflict("feature_state", msg),
+        }
+    }
+}
+
+impl From<SwitchError> for ApiError {
+    fn from(e: SwitchError) -> Self {
+        let msg = e.to_string();
+        match e {
+            SwitchError::Manage(e) => e.into(),
+            SwitchError::Same { .. } => Self::conflict("feature_current", msg),
+            SwitchError::Stop(_) => Self::conflict("stop_failed", msg),
+            SwitchError::Snapshot { .. } => Self::conflict("snapshot_failed", msg),
+            SwitchError::RolledBack { .. } => Self::conflict("switch_rolled_back", msg),
+        }
+    }
+}
+
 /// What API handlers return.
 pub(crate) type ApiResult<T> = Result<T, ApiError>;
 
@@ -540,5 +599,51 @@ mod tests {
         assert!(failed.message.contains("no such package"));
         let python: ApiError = SetupError::Project(ProjectError::PythonInContainer).into();
         assert!(python.status.is_client_error(), "{python:?}");
+    }
+
+    #[test]
+    fn feature_switch_errors_keep_their_own_codes() {
+        let cases: [(ApiError, StatusCode, &str); 5] = [
+            (
+                SwitchError::Manage(ManageError::Unknown("x".into())).into(),
+                StatusCode::NOT_FOUND,
+                "feature_not_found",
+            ),
+            (
+                ManageError::Dirty(Vec::new()).into(),
+                StatusCode::CONFLICT,
+                "uncommitted_changes",
+            ),
+            (
+                SwitchError::Same { name: None }.into(),
+                StatusCode::CONFLICT,
+                "feature_current",
+            ),
+            (
+                SwitchError::RolledBack {
+                    error: "boom".into(),
+                    branch: "main".into(),
+                    left: vec!["instance main: down".into()],
+                }
+                .into(),
+                StatusCode::CONFLICT,
+                "switch_rolled_back",
+            ),
+            (
+                GitError::NotFound("git".into()).into(),
+                StatusCode::CONFLICT,
+                "git_missing",
+            ),
+        ];
+        for (e, status, code) in cases {
+            assert_eq!((e.status, e.code), (status, code), "{e:?}");
+        }
+        let back: ApiError = SwitchError::RolledBack {
+            error: "boom".into(),
+            branch: "main".into(),
+            left: vec!["instance main: down".into()],
+        }
+        .into();
+        assert!(back.message.contains("instance main: down"), "{back:?}");
     }
 }

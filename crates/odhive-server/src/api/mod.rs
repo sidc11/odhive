@@ -13,6 +13,7 @@ pub mod databases;
 pub mod editor;
 pub mod environment;
 pub mod error;
+pub mod features;
 pub mod instances;
 mod jobs;
 pub mod mail;
@@ -61,6 +62,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "databases", description = "Odoo databases and the PostgreSQL server they live on"),
         (name = "mail", description = "Mail caught by the projects' mail catchers"),
         (name = "containers", description = "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"),
+        (name = "features", description = "Feature branches: a git branch of the project's addons with its own database"),
         (name = "tests", description = "Running projects' Odoo tests on throwaway databases"),
         (name = "jobs", description = "Background work: source clones and project setups"),
         (name = "service", description = "The OdHive service itself"),
@@ -131,6 +133,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mail::get_settings, mail::put_settings))
         .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
+        .routes(routes!(features::switch))
         .routes(routes!(test_runs::list, test_runs::start))
         .routes(routes!(test_runs::get))
         .routes(routes!(test_runs::log))

@@ -383,6 +383,21 @@ fn print_test_event(e: odhive_core::testrun::TestEvent) {
     }
 }
 
+fn print_switch_event(e: odhive_core::feature::switch::SwitchEvent) {
+    use odhive_core::feature::switch::{SwitchEvent, SwitchStep};
+    match e {
+        SwitchEvent::Step { step } => note(match step {
+            SwitchStep::Check => "checking the repositories…",
+            SwitchStep::StopInstances => "stopping the instances…",
+            SwitchStep::Snapshot => "taking a snapshot…",
+            SwitchStep::SwitchBranches => "switching branches…",
+            SwitchStep::StartInstances => "starting the instances…",
+            SwitchStep::RollBack => "going back…",
+        }),
+        SwitchEvent::Output { .. } => {}
+    }
+}
+
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
 pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
@@ -405,6 +420,7 @@ pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> 
                 }
                 JobStep::MakeDatabaseSafe(e) => print_make_safe_event(e),
                 JobStep::TestRun(e) => print_test_event(e),
+                JobStep::SwitchFeature(e) => print_switch_event(e),
             }
         }
         steps = steps.max(job.steps.len());

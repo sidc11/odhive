@@ -57,6 +57,8 @@ export function jobName(job: Job): string {
       return `Creation of PostgreSQL container ${job.name}`
     case 'test_run':
       return `Test run of ${job.project}`
+    case 'switch_feature':
+      return `Feature switch of ${job.project}`
   }
 }
 
