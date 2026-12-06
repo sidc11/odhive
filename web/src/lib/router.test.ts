@@ -21,6 +21,8 @@ describe('parseRoute', () => {
     expect(parseRoute('/new/other')).toEqual({ name: 'not_found', path: '/new/other' })
     expect(parseRoute('/environment')).toEqual({ name: 'environment' })
     expect(parseRoute('/environment/x')).toEqual({ name: 'not_found', path: '/environment/x' })
+    expect(parseRoute('/ai-activity')).toEqual({ name: 'ai_activity' })
+    expect(parseRoute('/ai-activity/x')).toEqual({ name: 'not_found', path: '/ai-activity/x' })
     // A project may be called "new".
     expect(parseRoute('/projects/new')).toEqual({ name: 'project', project: 'new' })
     expect(parseRoute('/projects/shop')).toEqual({ name: 'project', project: 'shop' })
@@ -71,6 +73,7 @@ describe('parseRoute', () => {
       { name: 'new_from_preset' },
       { name: 'new_from_preset', from: { project: 'a b?#', repo: 2 } },
       { name: 'environment' },
+      { name: 'ai_activity' },
       { name: 'project', project: 'a b?#' },
       { name: 'config', project: 'a b?#' },
       { name: 'databases', project: 'a b?#' },

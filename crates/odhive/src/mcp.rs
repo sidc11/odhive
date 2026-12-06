@@ -10,7 +10,10 @@
 //! is one `GET` of the API. The developer is asked
 //! through the AI tool (MCP elicitation) when it can show a form, else in
 //! OdHive itself: the service keeps the question (`/mcp/confirmations`)
-//! until the developer answers there or it expires. Nothing but protocol
+//! until the developer answers there or it expires. Every tool call,
+//! resource read and prompt is reported to the service for the AI activity
+//! page (`POST /mcp/activity`, [`odhive_core::mcp::audit`]) with secret
+//! values masked before they leave this process. Nothing but protocol
 //! messages is written to stdout.
 
 use std::future::Future;
@@ -18,6 +21,7 @@ use std::time::Duration;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
 use odhive_core::mcp::ask::{AskState, is_ask_id};
+use odhive_core::mcp::audit::{self, McpActivityKind, McpActivityReport, McpOutcome};
 use odhive_core::mcp::call::{self, ArgError, Request};
 use odhive_core::mcp::data;
 use odhive_core::mcp::resource::{self, LastTraceback};
@@ -70,6 +74,91 @@ pub(crate) trait Backend {
     /// How often a question asked in OdHive is read for its answer.
     fn confirm_poll(&self) -> Duration {
         CONFIRM_POLL
+    }
+
+    /// Reports one handled call for the AI activity page. A service that
+    /// can't take it costs the call nothing; it is logged on stderr.
+    fn record(&self, report: &McpActivityReport) -> impl Future<Output = ()> {
+        let request = Request {
+            method: Method::Post,
+            path: ACTIVITY.to_owned(),
+            body: serde_json::to_value(report).ok(),
+        };
+        async move {
+            match self.send(&request).await {
+                Ok(a) if a.status == 201 => {}
+                Ok(a) => tracing::warn!(status = a.status, "OdHive did not record the MCP call"),
+                Err(e) => tracing::warn!("could not record the MCP call in OdHive: {e}"),
+            }
+        }
+    }
+}
+
+/// Where the service keeps the audit of AI tool calls.
+const ACTIVITY: &str = "/mcp/activity";
+
+/// Longest tool / prompt name sent for the audit.
+const MAX_AUDIT_NAME: usize = 128;
+
+/// What the audit is told about one call while it is handled.
+struct Audit {
+    kind: McpActivityKind,
+    name: String,
+    arguments: Option<Value>,
+    outcome: Option<McpOutcome>,
+    asked: bool,
+    detail: Option<String>,
+}
+
+impl Audit {
+    fn new(kind: McpActivityKind, name: &str, arguments: Option<&Value>) -> Self {
+        // Masked here already, so no secret leaves this process; at most
+        // `MAX_ARGUMENTS` values of at most `MAX_VALUE` characters.
+        let (kept, _) = audit::masked_arguments(arguments);
+        let arguments = (!kept.is_empty()).then(|| {
+            Value::Object(
+                kept.into_iter()
+                    .map(|a| (a.name, Value::String(a.value)))
+                    .collect(),
+            )
+        });
+        Self {
+            kind,
+            name: name.chars().take(MAX_AUDIT_NAME).collect(),
+            arguments,
+            outcome: None,
+            asked: false,
+            detail: None,
+        }
+    }
+
+    /// How the call ended, when the result alone doesn't say.
+    fn set(&mut self, outcome: McpOutcome, detail: &str) {
+        self.outcome = Some(outcome);
+        self.detail = (!detail.is_empty()).then(|| detail.to_owned());
+    }
+
+    /// The report: what was set, else read from `result` (a protocol error
+    /// is refused arguments; a tool error a failure).
+    fn report(self, client: &str, result: &Result<Value, (i64, String)>) -> McpActivityReport {
+        let (outcome, detail) = match (self.outcome, result) {
+            (Some(o), _) => (o, self.detail),
+            (None, Err((_, message))) => (McpOutcome::Invalid, Some(message.clone())),
+            (None, Ok(v)) if v["isError"] == Value::Bool(true) => (
+                McpOutcome::Failed,
+                v["content"][0]["text"].as_str().map(str::to_owned),
+            ),
+            (None, Ok(_)) => (McpOutcome::Done, None),
+        };
+        McpActivityReport {
+            client: client.to_owned(),
+            kind: self.kind,
+            name: self.name,
+            arguments: self.arguments,
+            outcome,
+            asked: self.asked,
+            detail,
+        }
     }
 }
 
@@ -370,6 +459,7 @@ impl Session {
         })
     }
 
+    /// `tools/call`, reported to the audit.
     async fn call<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
         &mut self,
         backend: &impl Backend,
@@ -378,23 +468,49 @@ impl Session {
         peer: &mut Peer<R, W>,
     ) -> Result<Value, (i64, String)> {
         let params = params.unwrap_or(&Value::Null);
+        let mut audit = Audit::new(
+            McpActivityKind::Tool,
+            params["name"].as_str().unwrap_or_default(),
+            params.get("arguments"),
+        );
+        let result = self
+            .run_tool(backend, params, call_id, peer, &mut audit)
+            .await;
+        backend.record(&audit.report(&self.client, &result)).await;
+        result
+    }
+
+    async fn run_tool<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+        &mut self,
+        backend: &impl Backend,
+        params: &Value,
+        call_id: &Value,
+        peer: &mut Peer<R, W>,
+        audit: &mut Audit,
+    ) -> Result<Value, (i64, String)> {
         let Some(name) = params["name"].as_str() else {
             return Err((INVALID_PARAMS, "the tool name is missing".to_owned()));
         };
         let Some((tool, spec)) = call::offered_spec(name) else {
+            audit.set(McpOutcome::Denied, "unknown tool");
             return Err((INVALID_PARAMS, "unknown tool".to_owned()));
         };
         let access = design::access(&backend.settings(), name);
         if let Access::Denied(why) = &access {
+            audit.set(McpOutcome::Denied, &why.to_string());
             return Ok(tool_error(&why.to_string()));
         }
         let arguments = params.get("arguments");
         let request = match call::request(tool, spec, arguments) {
             Ok(r) => r,
             Err(e @ ArgError::NotAnObject) => return Err((INVALID_PARAMS, e.to_string())),
-            Err(e) => return Ok(tool_error(&e.to_string())),
+            Err(e) => {
+                audit.set(McpOutcome::Invalid, &e.to_string());
+                return Ok(tool_error(&e.to_string()));
+            }
         };
         if access == Access::Confirm {
+            audit.asked = true;
             let message = call::confirm_message(&self.client, tool, spec, arguments);
             let verdict = self
                 .confirm(backend, peer, call_id, tool, arguments, &message)
@@ -406,11 +522,19 @@ impl Session {
                 "MCP confirmation"
             );
             if let Some(refusal) = refused(verdict, tool) {
+                let outcome = match verdict {
+                    Verdict::NoAnswer => McpOutcome::NoAnswer,
+                    Verdict::Unavailable => McpOutcome::NotAsked,
+                    Verdict::Cancelled => McpOutcome::Cancelled,
+                    Verdict::Yes | Verdict::No => McpOutcome::Declined,
+                };
+                audit.set(outcome, &refusal);
                 return Ok(tool_error(&refusal));
             }
             // The developer may have lowered the level or disconnected
             // while the question was open.
             if let Access::Denied(why) = design::access(&backend.settings(), name) {
+                audit.set(McpOutcome::Denied, &why.to_string());
                 return Ok(tool_error(&why.to_string()));
             }
         }
@@ -421,38 +545,83 @@ impl Session {
         })
     }
 
-    /// `resources/read`: the one service read the URI stands for.
+    /// `resources/read`: the one service read the URI stands for; reported
+    /// to the audit.
     async fn read_resource(
         &self,
         backend: &impl Backend,
         params: Option<&Value>,
     ) -> Result<Value, (i64, String)> {
-        let Some(uri) = params.and_then(|p| p["uri"].as_str()) else {
+        let uri = params.and_then(|p| p.get("uri"));
+        let mut audit = Audit::new(
+            McpActivityKind::Resource,
+            "unknown",
+            Some(&json!({"uri": uri})),
+        );
+        let result = self.run_read(backend, uri, &mut audit).await;
+        backend.record(&audit.report(&self.client, &result)).await;
+        result
+    }
+
+    async fn run_read(
+        &self,
+        backend: &impl Backend,
+        uri: Option<&Value>,
+        audit: &mut Audit,
+    ) -> Result<Value, (i64, String)> {
+        let Some(uri) = uri.and_then(Value::as_str) else {
             return Err((INVALID_PARAMS, "the resource uri is missing".to_owned()));
         };
         let (spec, request) = resource::resolve(uri).map_err(|e| match e {
             resource::ResourceError::Unknown => (RESOURCE_NOT_FOUND, e.to_string()),
             resource::ResourceError::Invalid(_) => (INVALID_PARAMS, e.to_string()),
         })?;
-        reads_allowed(backend)?;
+        spec.name.clone_into(&mut audit.name);
+        if let Err(e) = reads_allowed(backend) {
+            audit.set(McpOutcome::Denied, &e.1);
+            return Err(e);
+        }
         tracing::info!(client = %self.client, resource = spec.name, "MCP resource read");
-        let answer = read_json(backend, &request).await?;
+        let answer = read_json(backend, &request).await.inspect_err(|e| {
+            audit.set(McpOutcome::Failed, &e.1);
+        })?;
+        audit.set(McpOutcome::Done, "");
         Ok(json!({"contents": [resource::contents(spec, uri, &answer)]}))
     }
 
-    /// `prompts/get`: OdHive's prompt with the data it needs read now.
+    /// `prompts/get`: OdHive's prompt with the data it needs read now;
+    /// reported to the audit.
     async fn get_prompt(
         &self,
         backend: &impl Backend,
         params: Option<&Value>,
     ) -> Result<Value, (i64, String)> {
         let params = params.unwrap_or(&Value::Null);
+        let mut audit = Audit::new(
+            McpActivityKind::Prompt,
+            params["name"].as_str().unwrap_or_default(),
+            params.get("arguments"),
+        );
+        let result = self.run_prompt(backend, params, &mut audit).await;
+        backend.record(&audit.report(&self.client, &result)).await;
+        result
+    }
+
+    async fn run_prompt(
+        &self,
+        backend: &impl Backend,
+        params: &Value,
+        audit: &mut Audit,
+    ) -> Result<Value, (i64, String)> {
         let Some(name) = params["name"].as_str() else {
             return Err((INVALID_PARAMS, "the prompt name is missing".to_owned()));
         };
         let (project, instance) = resource::fix_traceback_target(name, params.get("arguments"))
             .map_err(|e| (INVALID_PARAMS, e.to_string()))?;
-        reads_allowed(backend)?;
+        if let Err(e) = reads_allowed(backend) {
+            audit.set(McpOutcome::Denied, &e.1);
+            return Err(e);
+        }
         tracing::info!(client = %self.client, prompt = name, "MCP prompt");
         let request = resource::last_traceback_request(&project, &instance);
         let last = match read_json(backend, &request).await {

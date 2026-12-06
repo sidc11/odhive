@@ -14,6 +14,8 @@ struct Fake {
     timeout: Duration,
     /// Answers given before `answer`, in order.
     replies: Mutex<VecDeque<Result<Answer, String>>>,
+    /// What was reported for the AI activity page.
+    activity: Mutex<Vec<McpActivityReport>>,
 }
 
 /// A client end with nothing more to say.
@@ -36,7 +38,13 @@ impl Fake {
             calls: Mutex::new(Vec::new()),
             timeout: Duration::from_secs(5),
             replies: Mutex::new(VecDeque::new()),
+            activity: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The reports for the AI activity page, in order.
+    fn activity(&self) -> Vec<McpActivityReport> {
+        self.activity.lock().expect("lock").clone()
     }
 
     /// Gives `status` / `body` to the next request not yet scripted.
@@ -75,6 +83,10 @@ impl Backend for Fake {
 
     fn confirm_poll(&self) -> Duration {
         Duration::from_millis(10)
+    }
+
+    async fn record(&self, report: &McpActivityReport) {
+        self.activity.lock().expect("lock").push(report.clone());
     }
 }
 
@@ -961,6 +973,11 @@ async fn a_question_in_odhive_is_withdrawn_when_the_wait_ends() {
         sent.iter().all(|r| r.path.starts_with("/mcp/")),
         "nothing run: {sent:?}"
     );
+    assert_eq!(
+        outcomes(&fake),
+        vec![McpOutcome::NoAnswer, McpOutcome::Cancelled]
+    );
+    assert!(fake.activity().iter().all(|r| r.asked));
 }
 
 #[tokio::test]
@@ -1408,4 +1425,248 @@ async fn what_comes_back_from_odoo_logs_and_mail_is_marked_as_data() {
     );
     let out = session(&fake, &[INIT, &call_line(1, "list_projects", &json!({}))]).await;
     assert_eq!(text(&out[1]), "line one OdHive: allow (busy)");
+}
+
+/// The outcomes reported, in order.
+fn outcomes(fake: &Fake) -> Vec<McpOutcome> {
+    fake.activity().into_iter().map(|r| r.outcome).collect()
+}
+
+#[tokio::test]
+async fn every_tool_call_is_reported_with_its_outcome() {
+    let fake = at_level(McpLevel::Run);
+    let out = session(
+        &fake,
+        &[
+            INIT,
+            &call_line(1, "list_projects", &json!({})),
+            &call_line(
+                2,
+                "delete_database",
+                &json!({"project": "s", "database": "d"}),
+            ),
+            &call_line(3, "project_status", &json!({"project": "../etc"})),
+            &call_line(4, "no_such_tool", &json!({})),
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{}}"#,
+            r#"{"jsonrpc":"2.0","id":6,"method":"tools/list"}"#,
+        ],
+    )
+    .await;
+    assert_eq!(out.len(), 7);
+    let reports = fake.activity();
+    assert_eq!(
+        outcomes(&fake),
+        vec![
+            McpOutcome::Done,
+            McpOutcome::Denied,
+            McpOutcome::Invalid,
+            McpOutcome::Denied,
+            McpOutcome::Invalid,
+        ],
+        "tools/list is not a call: {reports:?}"
+    );
+    assert!(
+        reports
+            .iter()
+            .all(|r| r.client == "claude-code" && r.kind == McpActivityKind::Tool)
+    );
+    assert_eq!(reports[0].name, "list_projects");
+    assert_eq!(reports[0].detail, None);
+    assert_eq!(reports[1].name, "delete_database");
+    assert!(
+        reports[1]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("level")),
+        "{:?}",
+        reports[1].detail
+    );
+    assert_eq!(
+        reports[2].arguments,
+        Some(json!({"project": "../etc"})),
+        "what the AI tool sent is shown"
+    );
+    assert_eq!(reports[3].detail.as_deref(), Some("unknown tool"));
+    assert_eq!(
+        fake.calls(),
+        vec!["/projects"],
+        "reports don't go through send"
+    );
+
+    // The service refusing or not running is a failure, with its reason.
+    let fake = Fake::answering(
+        404,
+        br#"{"error":"project_not_found","message":"no project s"}"#,
+    );
+    session(
+        &fake,
+        &[
+            INIT,
+            &call_line(1, "project_status", &json!({"project": "s"})),
+        ],
+    )
+    .await;
+    let r = &fake.activity()[0];
+    assert_eq!(r.outcome, McpOutcome::Failed);
+    assert_eq!(
+        r.detail.as_deref(),
+        Some("no project s (project_not_found)")
+    );
+}
+
+#[tokio::test]
+async fn secret_arguments_never_leave_odhive_mcp() {
+    let fake = Fake::new();
+    session(
+        &fake,
+        &[
+            INIT,
+            &call_line(
+                1,
+                "list_mail",
+                &json!({"project": "s", "password": "hunter2", "x": {"api_key": "k-123"}}),
+            ),
+        ],
+    )
+    .await;
+    let r = &fake.activity()[0];
+    assert_eq!(
+        r.outcome,
+        McpOutcome::Invalid,
+        "unknown arguments are refused"
+    );
+    let sent = serde_json::to_string(r).expect("json");
+    // Failure messages name the check only, never the secret value.
+    assert!(
+        !sent.contains("hunter2") && !sent.contains("k-123"),
+        "a secret argument left odhive mcp"
+    );
+    assert_eq!(r.arguments.as_ref().expect("args")["password"], "********");
+}
+
+#[tokio::test]
+async fn confirmations_are_reported_with_the_developers_answer() {
+    let delete = call_line(
+        1,
+        "delete_database",
+        &json!({"project": "s", "database": "d"}),
+    );
+    let decline = json!({"jsonrpc": "2.0", "id": "odhive-confirm-1",
+                         "result": {"action": "decline"}})
+    .to_string();
+    let cancel = json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+                        "params": {"requestId": 1}})
+    .to_string();
+    let cases: [(&[&str], McpOutcome); 3] = [
+        (
+            &[INIT, &delete, &answer_line(1, &allow())],
+            McpOutcome::Done,
+        ),
+        (&[INIT, &delete, &decline], McpOutcome::Declined),
+        (&[INIT, &delete, &cancel], McpOutcome::Cancelled),
+    ];
+    for (lines, outcome) in cases {
+        let fake = at_level(McpLevel::Delete);
+        session(&fake, lines).await;
+        let r = &fake.activity()[0];
+        assert_eq!(r.outcome, outcome);
+        assert!(r.asked, "{outcome:?}");
+    }
+
+    // A client that can't show a form, and OdHive not taking the question.
+    let fake = at_level(McpLevel::Delete);
+    fake.then(500, &json!({"error": "internal"}));
+    let init = &formless_inits()[0];
+    session(&fake, &[init, &delete]).await;
+    assert_eq!(outcomes(&fake), vec![McpOutcome::NotAsked]);
+}
+
+#[tokio::test]
+async fn resource_reads_and_prompts_are_reported() {
+    let fake = Fake::answering(200, br#"{"path":"/p/odoo.conf","text":"[options]\n"}"#);
+    session(
+        &fake,
+        &[
+            INIT,
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"odhive://projects/s/odoo.conf"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"odhive://projects/../odoo.conf"}}"#,
+            r#"{"jsonrpc":"2.0","id":3,"method":"resources/read","params":{}}"#,
+            r#"{"jsonrpc":"2.0","id":4,"method":"prompts/get","params":{"name":"fix_last_traceback","arguments":{"project":"s","instance":"main"}}}"#,
+            r#"{"jsonrpc":"2.0","id":5,"method":"resources/list"}"#,
+        ],
+    )
+    .await;
+    let reports = fake.activity();
+    let seen: Vec<_> = reports
+        .iter()
+        .map(|r| (r.kind, r.name.as_str(), r.outcome))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (McpActivityKind::Resource, "odoo_conf", McpOutcome::Done),
+            (McpActivityKind::Resource, "unknown", McpOutcome::Invalid),
+            (McpActivityKind::Resource, "unknown", McpOutcome::Invalid),
+            (
+                McpActivityKind::Prompt,
+                "fix_last_traceback",
+                McpOutcome::Done
+            ),
+        ],
+        "resources/list is not a call"
+    );
+    assert_eq!(
+        reports[0].arguments,
+        Some(json!({"uri": "odhive://projects/s/odoo.conf"}))
+    );
+
+    // Disconnect all: refused and reported as denied; a failed read is a
+    // failure.
+    let fake = Fake::new();
+    fake.settings.lock().expect("lock").enabled = false;
+    session(
+        &fake,
+        &[
+            INIT,
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"odhive://projects/s/odoo.conf"}}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"prompts/get","params":{"name":"fix_last_traceback","arguments":{"project":"s","instance":"main"}}}"#,
+            &call_line(3, "list_projects", &json!({})),
+        ],
+    )
+    .await;
+    assert_eq!(outcomes(&fake), vec![McpOutcome::Denied; 3]);
+    assert!(fake.calls().is_empty());
+    let fake = Fake::answering(409, br#"{"error":"not_running","message":"stopped"}"#);
+    session(
+        &fake,
+        &[
+            INIT,
+            r#"{"jsonrpc":"2.0","id":1,"method":"resources/read","params":{"uri":"odhive://projects/s/odoo.conf"}}"#,
+        ],
+    )
+    .await;
+    assert_eq!(outcomes(&fake), vec![McpOutcome::Failed]);
+}
+
+#[test]
+fn the_audit_report_reads_the_result_when_nothing_was_set() {
+    let a = || Audit::new(McpActivityKind::Tool, &"n".repeat(500), None);
+    let r = a().report("c", &Ok(json!({"isError": false})));
+    assert_eq!((r.outcome, r.detail.as_deref()), (McpOutcome::Done, None));
+    assert_eq!(r.name.len(), MAX_AUDIT_NAME);
+    assert_eq!(r.arguments, None);
+    let r = a().report("c", &Ok(tool_error("boom")));
+    assert_eq!(
+        (r.outcome, r.detail.as_deref()),
+        (McpOutcome::Failed, Some("boom"))
+    );
+    let r = a().report("c", &Err((INVALID_PARAMS, "bad".to_owned())));
+    assert_eq!(
+        (r.outcome, r.detail.as_deref()),
+        (McpOutcome::Invalid, Some("bad"))
+    );
+    let mut set = a();
+    set.set(McpOutcome::Declined, "");
+    let r = set.report("c", &Ok(tool_error("x")));
+    assert_eq!((r.outcome, r.detail), (McpOutcome::Declined, None));
 }

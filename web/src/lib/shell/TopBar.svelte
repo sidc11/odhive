@@ -27,6 +27,8 @@
         return [{ label: 'New project', href: routeHref({ name: 'new_project' }) }, { label: 'From preset' }]
       case 'environment':
         return [{ label: 'This machine' }]
+      case 'ai_activity':
+        return [{ label: 'AI activity' }]
       case 'project':
         return [{ label: route.project }]
       case 'instance':

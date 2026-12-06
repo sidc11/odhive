@@ -8,6 +8,8 @@ export type Route =
   /** `from` = a preset committed in one of a project's repositories. */
   | { name: 'new_from_preset'; from?: RepoPresetRef }
   | { name: 'environment' }
+  /** Every call AI tools made through `odhive mcp`; Disconnect all. */
+  | { name: 'ai_activity' }
   | { name: 'project'; project: string }
   | { name: 'instance'; project: string; instance: string }
   | { name: 'config'; project: string }
@@ -60,6 +62,7 @@ export function parseRoute(path: string): Route {
     return project !== null && repo !== null ? { name: 'new_from_preset', from: { project, repo } } : notFound
   }
   if (parts.length === 1 && parts[0] === 'environment') return { name: 'environment' }
+  if (parts.length === 1 && parts[0] === 'ai-activity') return { name: 'ai_activity' }
   if (parts[0] === 'help') {
     if (parts.length === 1) return { name: 'help', topic: null }
     // Not a topic: About has its own page.
@@ -109,6 +112,8 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
       return route.from ? `/new/preset/${encodeURIComponent(route.from.project)}/${route.from.repo}` : '/new/preset'
     case 'environment':
       return '/environment'
+    case 'ai_activity':
+      return '/ai-activity'
     case 'project':
       return `/projects/${encodeURIComponent(route.project)}`
     case 'instance':

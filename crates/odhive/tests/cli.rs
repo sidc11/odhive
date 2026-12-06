@@ -2533,11 +2533,58 @@ fn mcp_reads_through_the_running_service_and_never_starts_it() {
     assert!(conf.contains("[options]"), "{conf}");
     assert!(out[4]["error"].is_object(), "{}", out[4]);
 
-    // Disconnect all applies to the next call, without a restart.
-    let config = env.home.join(".config/odhive/config.toml");
-    let mut text = fs::read_to_string(&config).expect("config");
-    text.push_str("\n[mcp]\nenabled = false\n");
-    fs::write(&config, text).expect("write");
+    // Every call is on the AI activity page, newest first.
+    let raw = api_get(&env, 18990, "/api/v1/mcp/activity?limit=500");
+    let activity = raw
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b)
+        .unwrap_or_default()
+        .lines()
+        .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .unwrap_or_default();
+    let seen: Vec<(String, String)> = activity
+        .as_array()
+        .unwrap_or_else(|| panic!("{raw}"))
+        .iter()
+        .rev()
+        .map(|e| {
+            (
+                e["name"].as_str().unwrap_or_default().to_owned(),
+                e["outcome"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    let pairs = |v: &[(&str, &str)]| {
+        v.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        seen,
+        pairs(&[
+            ("list_projects", "done"),
+            ("project_status", "done"),
+            ("project_status", "invalid"),
+            ("odoo_conf", "done"),
+            ("unknown", "invalid"),
+        ]),
+        "calls made while OdHive was stopped can't be recorded: {activity}"
+    );
+    assert!(
+        activity
+            .as_array()
+            .is_some_and(|a| a.iter().all(|e| e["client"] == "e2e"))
+    );
+
+    // Disconnect all (the page's button) applies to the next call, without
+    // a restart.
+    let (status, body) = api_post(
+        &env,
+        18990,
+        "/api/v1/mcp/access/disconnect",
+        &serde_json::json!({}),
+    );
+    assert_eq!(status, 200, "{body}");
     let (out, _) = mcp_session(&env, &mcp_lines(&calls[..1]));
     assert_eq!(out[1]["result"]["tools"], serde_json::json!([]));
     assert_eq!(out[2]["result"]["isError"], true, "{}", out[2]);

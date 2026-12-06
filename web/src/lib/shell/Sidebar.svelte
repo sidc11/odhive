@@ -57,6 +57,14 @@
         <span class="sr-only">{envWorst === 'error' ? '(problems found)' : '(warnings)'}</span>
       {/if}
     </a>
+    <a
+      href={routeHref({ name: 'ai_activity' })}
+      class={item}
+      aria-current={route.name === 'ai_activity' ? 'page' : undefined}
+      onclick={follow}
+    >
+      AI activity
+    </a>
     </div>
 
     <section aria-labelledby="nav-projects" class="flex flex-col gap-1">
