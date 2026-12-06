@@ -677,3 +677,5 @@ async fn changes_are_refused_off_the_feature_and_for_bad_names() {
         Err(ManageError::NoBranch { branch, .. }) if branch == "main"
     ));
 }
+
+mod two_features;
