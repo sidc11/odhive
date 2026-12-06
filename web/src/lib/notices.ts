@@ -59,6 +59,10 @@ export function jobName(job: Job): string {
       return `Test run of ${job.project}`
     case 'switch_feature':
       return `Feature switch of ${job.project}`
+    case 'create_feature':
+      return `Creation of feature ${job.feature}`
+    case 'finish_feature':
+      return `Finish of feature ${job.feature}`
   }
 }
 

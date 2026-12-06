@@ -772,7 +772,19 @@ export interface paths {
          */
         get: operations["list_project_features"];
         put?: never;
-        post?: never;
+        /**
+         * Starts making feature `name` of the project: its branch at `base` in
+         *     each repository of `repos` (not checked out), its database
+         *     (`<instance database>_<name>`) as a copy of the instance's database
+         *     (neutralized; the copy is never less safe than its source) unless
+         *     `database.kind` is `empty`, and last its `[[features]]` entry in
+         *     `odhive.toml`. Every repository is checked before a branch is made; if
+         *     a step fails, the branches made and the copy are removed again. The
+         *     copy is refused with `database_in_use` while instances run on the
+         *     source, unless `stop_instances` is set. Switch to the feature
+         *     afterwards with `/features/switch`. The job cannot be cancelled.
+         */
+        post: operations["create_project_feature"];
         delete?: never;
         options?: never;
         head?: never;
@@ -828,6 +840,33 @@ export interface paths {
          *     cannot be cancelled. Follow it with `/jobs/{id}` or the WebSocket.
          */
         post: operations["switch_project_feature"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/features/{feature}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Starts finishing feature `feature` of the project: in each of its
+         *     repositories its branch is deleted (`git branch --delete`) only when it
+         *     is merged into the base (`not_merged` otherwise; nothing is deleted
+         *     until every repository is checked), then its `[[features]]` entry is
+         *     removed, and, with `drop_database` and `confirm` = the database name,
+         *     its database is dropped with its filestore. The current feature, a
+         *     checked-out branch, and a branch OdHive keeps stashed work of are
+         *     refused. Refused while an instance runs on a database to drop. The job
+         *     cannot be cancelled.
+         */
+        post: operations["finish_project_feature"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2299,6 +2338,39 @@ export interface components {
             /** @description The line. */
             line: string;
         };
+        /** @description Makes a feature of the project. */
+        CreateFeature: {
+            /** @description The branch it starts from and is merged into, e.g. `19.0` or `main`. */
+            base: string;
+            /** @description The branch; default `feature/<name>`. */
+            branch?: string | null;
+            /**
+             * @description How its database starts: `{"kind": "copy", "safety": …}` (default)
+             *     copies the instance's database, neutralized and made safe at least
+             *     as far as that database is; `{"kind": "empty"}` makes none (create
+             *     it with the usual database job, under the feature's database name).
+             */
+            database?: components["schemas"]["FeatureDatabase"];
+            /** @description The instance that runs it; default the project's first. */
+            instance?: string | null;
+            /**
+             * @description Feature name: lower-case letters, digits, `-` and `_`, starting with
+             *     a letter or digit.
+             * @example invoice-qr
+             */
+            name: string;
+            /**
+             * @description Addons path entries (as `odhive.toml` writes them) whose
+             *     repositories get the branch; default the first addons path.
+             */
+            repos?: string[];
+            /**
+             * @description Stop the project's instances running on the database copied first
+             *     (and start those run by OdHive again afterwards). Without it,
+             *     running instances refuse the copy with `database_in_use`.
+             */
+            stop_instances?: boolean;
+        };
         /** @description A project to create. */
         CreateProject: {
             /**
@@ -2362,6 +2434,18 @@ export interface components {
             modules: string[];
             /** @description Database name. */
             name: string;
+        };
+        /** @description What making a feature did. */
+        CreatedFeature: {
+            database?: components["schemas"]["DuplicatedDatabase"] | null;
+            /** @description The `[[features]]` entry added. */
+            feature: components["schemas"]["Feature"];
+            /** @description Repositories where its branch was made. */
+            repos: string[];
+            /** @description Those started again afterwards. */
+            restarted: string[];
+            /** @description Instances stopped because they ran on the database copied. */
+            stopped: string[];
         };
         /** @description One database on the server. */
         Database: {
@@ -2815,6 +2899,28 @@ export interface components {
              */
             repos: string[];
         };
+        /** @description How a new feature's database starts. */
+        FeatureDatabase: {
+            /** @enum {string} */
+            kind: "copy";
+            /** @description The M17 safety level asked for. */
+            safety?: components["schemas"]["SafetyLevel"];
+        } | {
+            /** @enum {string} */
+            kind: "empty";
+        };
+        /** @description Progress of making or finishing a feature. */
+        FeatureEvent: {
+            /** @enum {string} */
+            event: "step";
+            /** @description The step. */
+            step: components["schemas"]["FeatureStep"];
+        } | {
+            /** @enum {string} */
+            event: "output";
+            /** @description The line. */
+            line: string;
+        };
         /** @description A feature with its state, for the feature list. */
         FeatureInfo: components["schemas"]["Feature"] & {
             /** @description It is the current feature. */
@@ -2859,6 +2965,32 @@ export interface components {
             repo: string;
             /** @description OdHive keeps a stash of work left on the feature's branch. */
             stashed: boolean;
+        };
+        /**
+         * @description A step of making or finishing a feature.
+         * @enum {string}
+         */
+        FeatureStep: "branches" | "stop_instances" | "copy_database" | "restart_instances" | "save_settings" | "drop_database" | "undo";
+        /** @description Finishes a feature. */
+        FinishFeature: {
+            /** @description With `drop_database`: the feature's database name, typed exactly. */
+            confirm?: string | null;
+            /**
+             * @description Drop the feature's database too (with its filestore). Default
+             *     `false`: the database is kept.
+             */
+            drop_database?: boolean;
+        };
+        /** @description What finishing a feature did. */
+        FinishedFeature: {
+            database?: components["schemas"]["DeletedDatabase"] | null;
+            /**
+             * @description Repositories where its branch was deleted (those where it was
+             *     already gone are left out).
+             */
+            deleted_in: string[];
+            /** @description The feature removed from `odhive.toml`. */
+            feature: string;
         };
         /** @description What the auto-fix does about a missing module. */
         FixAction: {
@@ -3333,6 +3465,26 @@ export interface components {
             kind: "switch_feature";
             /** @description Project name. */
             project: string;
+        } | {
+            /** @description The feature's database. */
+            database: string;
+            /** @description Feature name. */
+            feature: string;
+            /** @enum {string} */
+            kind: "create_feature";
+            /** @description Project name. */
+            project: string;
+            /** @description The database copied into it; `null` when it starts empty. */
+            source?: string | null;
+        } | {
+            /** @description The database dropped; `null` when it is kept. */
+            database?: string | null;
+            /** @description Feature name. */
+            feature: string;
+            /** @enum {string} */
+            kind: "finish_feature";
+            /** @description Project name. */
+            project: string;
         };
         /** @description What a successful job produced. */
         JobResult: {
@@ -3430,6 +3582,16 @@ export interface components {
             kind: "switch_feature";
             /** @description What changed: branch, stashes, updated modules, instances. */
             outcome: components["schemas"]["SwitchOutcome"];
+        } | {
+            /** @description What was made. */
+            created: components["schemas"]["CreatedFeature"];
+            /** @enum {string} */
+            kind: "create_feature";
+        } | {
+            /** @description What was removed. */
+            finished: components["schemas"]["FinishedFeature"];
+            /** @enum {string} */
+            kind: "finish_feature";
         };
         /**
          * @description Where a job stands.
@@ -3473,6 +3635,12 @@ export interface components {
         }) | (components["schemas"]["SwitchEvent"] & {
             /** @enum {string} */
             job: "switch_feature";
+        }) | (components["schemas"]["FeatureEvent"] & {
+            /** @enum {string} */
+            job: "create_feature";
+        }) | (components["schemas"]["FeatureEvent"] & {
+            /** @enum {string} */
+            job: "finish_feature";
         });
         /**
          * @description Severity of a record, in increasing order.
@@ -7395,6 +7563,69 @@ export interface operations {
             };
         };
     };
+    create_project_feature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFeature"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid name, branch or repository */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or instance, or the project does not list the database to copy */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature, its database or filestore exists, an addons path is not in a repository, instances run on the database to copy, a feature job runs, a job works on either database, or the project has no venv or is being set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     preview_project_feature_switch: {
         parameters: {
             query?: {
@@ -7495,6 +7726,71 @@ export interface operations {
                 };
             };
             /** @description The feature is already checked out, a switch or test run of the project goes, it is being set up, or the feature state cannot be read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description PostgreSQL cannot be used */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    finish_project_feature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Feature name */
+                feature: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FinishFeature"];
+            };
+        };
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid feature name, or the confirmation is not the database name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or feature, or the database to drop is not listed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is checked out, an instance runs on its database, a feature job runs, a job works on the database, the feature state cannot be read, or the project has no venv or is being set up */
             409: {
                 headers: {
                     [name: string]: unknown;

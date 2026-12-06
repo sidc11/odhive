@@ -398,6 +398,22 @@ fn print_switch_event(e: odhive_core::feature::switch::SwitchEvent) {
     }
 }
 
+fn print_feature_event(e: odhive_server::api::features::FeatureEvent) {
+    use odhive_server::api::features::{FeatureEvent, FeatureStep};
+    match e {
+        FeatureEvent::Step { step } => note(match step {
+            FeatureStep::Branches => "branches…",
+            FeatureStep::StopInstances => "stopping the instances on the database copied…",
+            FeatureStep::CopyDatabase => "copying the database…",
+            FeatureStep::RestartInstances => "starting the instances again…",
+            FeatureStep::SaveSettings => "writing odhive.toml…",
+            FeatureStep::DropDatabase => "dropping the feature's database…",
+            FeatureStep::Undo => "removing what was made…",
+        }),
+        FeatureEvent::Output { .. } => {}
+    }
+}
+
 /// Prints a job's progress until it ends; Ctrl+C cancels it.
 pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> {
     let mut signals = Signals::new()?;
@@ -421,6 +437,7 @@ pub(super) async fn follow_job(c: &Client, mut job: Job) -> anyhow::Result<Job> 
                 JobStep::MakeDatabaseSafe(e) => print_make_safe_event(e),
                 JobStep::TestRun(e) => print_test_event(e),
                 JobStep::SwitchFeature(e) => print_switch_event(e),
+                JobStep::CreateFeature(e) | JobStep::FinishFeature(e) => print_feature_event(e),
             }
         }
         steps = steps.max(job.steps.len());
