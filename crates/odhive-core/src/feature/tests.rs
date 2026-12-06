@@ -91,8 +91,8 @@ fn derived_names() {
     assert!(feature_database(&long, &"n".repeat(32)).is_ok());
     assert!(feature_database("shop", "Bad").is_err());
     assert_eq!(
-        stash_message("invoice-qr").unwrap(),
-        "odhive: leaving feature invoice-qr"
+        stash_message("feature/invoice-qr").unwrap(),
+        "odhive: leaving feature/invoice-qr"
     );
 }
 
@@ -169,9 +169,7 @@ fn no_destructive_or_network_arguments() {
         GitOp::CurrentBranch,
         GitOp::Branches,
         GitOp::StashList,
-        GitOp::StashPush {
-            feature: "x".into(),
-        },
+        GitOp::StashPush { branch: "x".into() },
         GitOp::Switch {
             branch: "main".into(),
         },
@@ -225,7 +223,7 @@ fn hostile_names_are_refused_before_git_runs() {
             into: "../../etc".into(),
         },
         GitOp::StashPush {
-            feature: "x --all".into(),
+            branch: "x --all".into(),
         },
         GitOp::StashApply {
             oid: "stash@{0}".into(),
@@ -481,7 +479,7 @@ fn real_git_feature_round_trip() {
     ok(
         &repo,
         &GitOp::StashPush {
-            feature: "invoice-qr".into(),
+            branch: "feature/invoice-qr".into(),
         },
     );
     assert!(z_list(&ok(&repo, &GitOp::Status)).is_empty());
