@@ -160,11 +160,12 @@ describe('CommandPalette', () => {
   it('still offers pages while projects load', async () => {
     setup({ status: 'loading' })
     await open()
-    expect(optionNames().slice(0, 5)).toEqual([
+    expect(optionNames().slice(0, 6)).toEqual([
       'Dashboard',
       'This machine, PostgreSQL, Python, wkhtmltopdf, git, uv, Docker / Podman',
       'Logs, Up to 4 instance logs side by side',
       'New project, Open the project wizard',
+      "New project from preset, Start from a teammate's preset file",
       'Help, Guides and troubleshooting',
     ])
     expect(optionNames().at(-1)).toBe('About OdHive, Version, license and credits')

@@ -6,6 +6,8 @@ describe('parseRoute', () => {
     expect(parseRoute('/')).toEqual({ name: 'dashboard' })
     expect(parseRoute('')).toEqual({ name: 'dashboard' })
     expect(parseRoute('/new')).toEqual({ name: 'new_project' })
+    expect(parseRoute('/new/preset')).toEqual({ name: 'new_from_preset' })
+    expect(parseRoute('/new/other')).toEqual({ name: 'not_found', path: '/new/other' })
     expect(parseRoute('/environment')).toEqual({ name: 'environment' })
     expect(parseRoute('/environment/x')).toEqual({ name: 'not_found', path: '/environment/x' })
     // A project may be called "new".
@@ -55,6 +57,7 @@ describe('parseRoute', () => {
     const routes = [
       { name: 'dashboard' },
       { name: 'new_project' },
+      { name: 'new_from_preset' },
       { name: 'environment' },
       { name: 'project', project: 'a b?#' },
       { name: 'config', project: 'a b?#' },

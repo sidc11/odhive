@@ -22,6 +22,7 @@
   import LogsPage from './pages/LogsPage.svelte'
   import MailPage from './pages/MailPage.svelte'
   import ModulesPage from './pages/ModulesPage.svelte'
+  import NewFromPreset from './pages/NewFromPreset.svelte'
   import NewProject from './pages/NewProject.svelte'
   import NotFound from './pages/NotFound.svelte'
   import ProjectPage from './pages/ProjectPage.svelte'
@@ -35,6 +36,8 @@
         return 'OdHive'
       case 'new_project':
         return 'New project · OdHive'
+      case 'new_from_preset':
+        return 'New project from preset · OdHive'
       case 'environment':
         return 'Environment · OdHive'
       case 'project':
@@ -76,6 +79,8 @@
     <Dashboard />
   {:else if route.name === 'new_project'}
     <NewProject />
+  {:else if route.name === 'new_from_preset'}
+    <NewFromPreset />
   {:else if route.name === 'environment'}
     <Environment />
   {:else if route.name === 'project'}

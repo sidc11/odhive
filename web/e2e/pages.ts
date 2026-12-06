@@ -12,6 +12,7 @@ export interface AppPage {
 export const appPages: AppPage[] = [
   { name: 'dashboard', path: '/', heading: 'Dashboard' },
   { name: 'wizard', path: '/new', heading: 'New project' },
+  { name: 'new from preset', path: '/new/preset', heading: 'New project from preset' },
   {
     name: 'this machine',
     path: '/environment',

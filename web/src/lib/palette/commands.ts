@@ -83,6 +83,14 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
       keywords: ['create', 'add', 'wizard'],
       run: () => navigate(routeHref({ name: 'new_project' })),
     },
+    {
+      id: 'new-project-from-preset',
+      group: 'Actions',
+      title: 'New project from preset',
+      hint: "Start from a teammate's preset file",
+      keywords: ['import', 'preset', 'share', 'teammate'],
+      run: () => navigate(routeHref({ name: 'new_from_preset' })),
+    },
   ]
   const helpCommands: Command[] = [
     {

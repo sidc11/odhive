@@ -23,6 +23,8 @@
         return [{ label: 'Dashboard' }]
       case 'new_project':
         return [{ label: 'New project' }]
+      case 'new_from_preset':
+        return [{ label: 'New project', href: routeHref({ name: 'new_project' }) }, { label: 'From preset' }]
       case 'environment':
         return [{ label: 'This machine' }]
       case 'project':
