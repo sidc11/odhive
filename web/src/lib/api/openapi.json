@@ -836,6 +836,57 @@
         }
       }
     },
+    "/api/v1/presets/review": {
+      "post": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Reads a preset (untrusted) and lists everything importing it would do\non this machine: the project created and the sources it uses, each\nrepository cloned, containers created, the Python environment and\npackages installed, options written. `blockers` names what must be\nfixed first. Runs, clones and writes nothing; the import itself needs\nthe returned `fingerprint`, so it does exactly what was reviewed.",
+        "operationId": "review_preset",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What the import would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The preset or the name is refused (`preset_refused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects": {
       "get": {
         "tags": [
@@ -9208,6 +9259,285 @@
         },
         "additionalProperties": false
       },
+      "ImportReview": {
+        "type": "object",
+        "description": "What importing a preset would do on this machine. Built by [`review`];\nnothing has run.",
+        "required": [
+          "odoo_version",
+          "edition",
+          "odoo_run",
+          "postgres_run",
+          "steps",
+          "blockers",
+          "fingerprint"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What must be fixed before the import can run; empty = it can run\nonce confirmed."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset's description, as plain text."
+          },
+          "edition": {
+            "$ref": "#/components/schemas/Edition",
+            "description": "Community or Enterprise."
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "SHA-256 of the checked preset and the name; the import runs only\nwith the fingerprint of the review the developer confirmed."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Project name used (the one asked for, else the preset's); `None`\nwhen neither gives one."
+          },
+          "odoo_run": {
+            "$ref": "#/components/schemas/OdooRun",
+            "description": "Where Odoo runs."
+          },
+          "odoo_version": {
+            "type": "string",
+            "description": "Odoo series, e.g. `19.0`."
+          },
+          "postgres_run": {
+            "$ref": "#/components/schemas/PostgresRun",
+            "description": "Where PostgreSQL runs."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportStep"
+            },
+            "description": "Everything the import would do, in order."
+          }
+        }
+      },
+      "ImportStep": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Create the project folder and register the project.",
+            "required": [
+              "name",
+              "folder",
+              "community",
+              "kind"
+            ],
+            "properties": {
+              "community": {
+                "type": "string",
+                "description": "Registered Community source used."
+              },
+              "enterprise": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Registered Enterprise source used."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Folder that is created."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "create_project"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Project name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`git clone` one repository (no hooks, no submodules) and check out\nits branch; the folder becomes an addons path.",
+            "required": [
+              "name",
+              "url",
+              "branch",
+              "folder",
+              "kind"
+            ],
+            "properties": {
+              "branch": {
+                "type": "string",
+                "description": "Branch checked out."
+              },
+              "folder": {
+                "type": "string",
+                "description": "Folder the repository is cloned into."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "clone_repo"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "description": "Folder name under `repos/`."
+              },
+              "url": {
+                "type": "string",
+                "description": "Clone URL, as the preset gives it."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create an OdHive PostgreSQL container (or use the existing one of\nthat version).",
+            "required": [
+              "major",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "postgres_container"
+                ]
+              },
+              "major": {
+                "type": "integer",
+                "format": "int32",
+                "description": "PostgreSQL major version.",
+                "minimum": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Build the Odoo container image and its Python environment.",
+            "required": [
+              "python",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "odoo_container"
+                ]
+              },
+              "python": {
+                "type": "string",
+                "description": "Python of the image."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Create the project's Python environment on this machine.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "python_env"
+                ]
+              },
+              "python": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Python version asked for; `None` = the newest one on this\nmachine that the Odoo version supports."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Install Odoo's Python packages (the Community source's\n`requirements.txt`) into the project's environment.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "install_packages"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Write `odoo.conf` options.",
+            "required": [
+              "options",
+              "section_entries",
+              "sections",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "write_options"
+                ]
+              },
+              "options": {
+                "type": "integer",
+                "description": "`[options]` entries.",
+                "minimum": 0
+              },
+              "section_entries": {
+                "type": "integer",
+                "description": "Entries of extra sections.",
+                "minimum": 0
+              },
+              "sections": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Extra sections, by name."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Development settings of the project.",
+            "required": [
+              "reload",
+              "mail_catcher",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "dev_settings"
+                ]
+              },
+              "mail_catcher": {
+                "type": "boolean",
+                "description": "Mail catcher on."
+              },
+              "reload": {
+                "$ref": "#/components/schemas/ReloadMode",
+                "description": "Smart Reload mode of the first instance."
+              }
+            }
+          }
+        ],
+        "description": "One thing the import would do, in order."
+      },
       "ImportedOptions": {
         "type": "object",
         "description": "Options read from an imported `odoo.conf`, for the form to review\nbefore saving. Nothing is saved by the import.",
@@ -12844,6 +13174,14 @@
           }
         }
       },
+      "OdooRun": {
+        "type": "string",
+        "description": "Where the project's Odoo runs.",
+        "enum": [
+          "native",
+          "container"
+        ]
+      },
       "OdooRuntimeRequest": {
         "type": "object",
         "description": "Where a project's Odoo should run.",
@@ -13468,6 +13806,14 @@
           "unreadable"
         ]
       },
+      "PostgresRun": {
+        "type": "string",
+        "description": "Which PostgreSQL the project uses.",
+        "enum": [
+          "local",
+          "container"
+        ]
+      },
       "PresetExport": {
         "type": "object",
         "description": "A project's exported preset.",
@@ -13493,6 +13839,27 @@
             "description": "What the preset does not carry, and why, in the order the project\nlists it. Options are named by key, never by value."
           }
         }
+      },
+      "PresetReviewRequest": {
+        "type": "object",
+        "description": "A preset to review before importing it.",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The preset file's text (TOML), as received; untrusted."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Project name to create; omitted = the preset's `name`."
+          }
+        },
+        "additionalProperties": false
       },
       "ProductionCheck": {
         "type": "object",

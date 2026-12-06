@@ -162,3 +162,6 @@ export type SwitchOutcome = Schemas['SwitchOutcome']
 export type RepoPreview = Schemas['RepoPreview']
 export type RepoState = Schemas['RepoState']
 export type DirtyFile = Schemas['DirtyFile']
+/** What importing a preset would do on this machine (nothing has run). */
+export type ImportReview = Schemas['ImportReview']
+export type ImportStep = Schemas['ImportStep']

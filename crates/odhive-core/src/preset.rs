@@ -63,6 +63,7 @@ use crate::schema::SECRET_KEYS;
 use crate::version::OdooVersion;
 
 pub mod export;
+pub mod review;
 
 #[cfg(test)]
 mod tests;
@@ -171,7 +172,7 @@ fn invalid(field: impl Into<String>, reason: impl Into<String>) -> PresetError {
 }
 
 /// Where the project's Odoo runs.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum OdooRun {
     /// On this machine with the project's own venv.
@@ -182,7 +183,7 @@ pub enum OdooRun {
 }
 
 /// Which PostgreSQL the project uses.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum PostgresRun {
     /// PostgreSQL on this machine.
