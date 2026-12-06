@@ -1252,6 +1252,30 @@ fn service_only_commands_start_the_service_and_check_names_first() {
     let err = env.fails(&["debug-bundle", "nope"]);
     assert!(err.contains("no project named \"nope\""), "{err}");
 
+    // A preset is a valid preset file, printed with `-o -`, never written
+    // over an existing file.
+    let out = env
+        .cmd(&["preset", "export", "shop", "-o"])
+        .arg(env.home.join("team.toml"))
+        .output()
+        .expect("run");
+    assert!(out.status.success(), "{out:?}");
+    let text = fs::read_to_string(env.home.join("team.toml")).expect("preset");
+    let preset = odhive_core::preset::parse(&text).expect("valid preset");
+    assert_eq!(preset.name.as_deref(), Some("shop"));
+    assert!(!text.contains(&env.home.display().to_string()), "{text}");
+    let printed = env.ok(&["preset", "export", "shop", "-o", "-"]);
+    assert_eq!(printed, text);
+    let out = env
+        .cmd(&["preset", "export", "shop", "-o"])
+        .arg(env.home.join("team.toml"))
+        .output()
+        .expect("run");
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("exists"));
+    let err = env.fails(&["preset", "export", "nope"]);
+    assert!(err.contains("no project named \"nope\""), "{err}");
+
     // Names are checked as the API checks them, before anything is sent.
     let err = env.fails(&["db", "backup", "shop", "--", "-bad"]);
     assert!(err.contains("invalid database name"), "{err}");

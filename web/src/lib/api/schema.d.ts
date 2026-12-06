@@ -1519,6 +1519,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/preset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Exports the project's setup as a preset: Odoo version and edition,
+         *     where Odoo and PostgreSQL run, Python, addons repositories (git URL and
+         *     branch), `odoo.conf` options minus secrets, paths and this machine's
+         *     settings, Smart Reload mode and mail catcher. Reads only.
+         */
+        get: operations["export_project_preset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/schema": {
         parameters: {
             query?: never;
@@ -3651,6 +3673,13 @@ export interface components {
             /** @enum {string} */
             job: "finish_feature";
         });
+        /** @description Something of the project the preset does not carry, and why. */
+        LeftOut: {
+            /** @description What was left out, e.g. `option admin_passwd` or `addons path addons`. */
+            item: string;
+            /** @description Why, in plain language. */
+            reason: string;
+        };
         /**
          * @description Severity of a record, in increasing order.
          * @enum {string}
@@ -4624,6 +4653,21 @@ export interface components {
          * @enum {string}
          */
         PostgresLogStatus: "ok" | "not_found" | "permission_denied" | "unreadable";
+        /** @description A project's exported preset. */
+        PresetExport: {
+            /**
+             * @description The preset file's text (TOML). Holds no secret and no path of this
+             *     machine.
+             */
+            content: string;
+            /** @description Suggested file name (`odhive-preset.toml`). */
+            file_name: string;
+            /**
+             * @description What the preset does not carry, and why, in the order the project
+             *     lists it. Options are named by key, never by value.
+             */
+            left_out: components["schemas"]["LeftOut"][];
+        };
         /** @description What is still live in a database, as the production check sees it. */
         ProductionCheck: {
             /** @description `web.base.url`, when it points somewhere other than this machine. */
@@ -9575,6 +9619,47 @@ export interface operations {
             };
             /** @description Not a readable *.log file */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    export_project_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetExport"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The project's sources are missing, or the preset breaks a limit of the format (`preset_refused`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

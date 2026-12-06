@@ -5017,6 +5017,58 @@
         }
       }
     },
+    "/api/v1/projects/{name}/preset": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Exports the project's setup as a preset: Odoo version and edition,\nwhere Odoo and PostgreSQL run, Python, addons repositories (git URL and\nbranch), `odoo.conf` options minus secrets, paths and this machine's\nsettings, Smart Reload mode and mail catcher. Reads only.",
+        "operationId": "export_project_preset",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetExport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project's sources are missing, or the preset breaks a limit of the format (`preset_refused`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/schema": {
       "get": {
         "tags": [
@@ -10955,6 +11007,24 @@
         ],
         "description": "One step of a job's progress."
       },
+      "LeftOut": {
+        "type": "object",
+        "description": "Something of the project the preset does not carry, and why.",
+        "required": [
+          "item",
+          "reason"
+        ],
+        "properties": {
+          "item": {
+            "type": "string",
+            "description": "What was left out, e.g. `option admin_passwd` or `addons path addons`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in plain language."
+          }
+        }
+      },
       "Level": {
         "type": "string",
         "description": "Severity of a record, in increasing order.",
@@ -13397,6 +13467,32 @@
           "permission_denied",
           "unreadable"
         ]
+      },
+      "PresetExport": {
+        "type": "object",
+        "description": "A project's exported preset.",
+        "required": [
+          "file_name",
+          "content",
+          "left_out"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The preset file's text (TOML). Holds no secret and no path of this\nmachine."
+          },
+          "file_name": {
+            "type": "string",
+            "description": "Suggested file name (`odhive-preset.toml`)."
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeftOut"
+            },
+            "description": "What the preset does not carry, and why, in the order the project\nlists it. Options are named by key, never by value."
+          }
+        }
       },
       "ProductionCheck": {
         "type": "object",
@@ -16642,6 +16738,10 @@
     {
       "name": "features",
       "description": "Feature branches: a git branch of the project's addons with its own database"
+    },
+    {
+      "name": "presets",
+      "description": "Project presets: a project's setup as one shareable file, without secrets or paths"
     },
     {
       "name": "tests",

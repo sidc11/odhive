@@ -62,6 +62,8 @@ use crate::project::ReloadMode;
 use crate::schema::SECRET_KEYS;
 use crate::version::OdooVersion;
 
+pub mod export;
+
 #[cfg(test)]
 mod tests;
 

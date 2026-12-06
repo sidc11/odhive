@@ -10,6 +10,7 @@ mod mail;
 mod modules;
 mod odoo_container;
 mod pg;
+mod preset;
 pub mod project;
 mod remote;
 pub mod run;
@@ -75,6 +76,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Test(_) => unreachable!("started before the service is asked for"),
             Command::TestWatch(args) => test::watch(&client, &args).await,
             Command::Feature(cmd) => feature::run(&client, cmd).await,
+            Command::Preset(cmd) => preset::run(&client, cmd).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
             Command::Project(ProjectCommand::RunOdoo(args)) => {
                 odoo_container::run_odoo(&client, &args).await
@@ -129,6 +131,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         | Command::Test(_)
         | Command::TestWatch(_)
         | Command::Feature(_)
+        | Command::Preset(_)
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("run through the service")
@@ -153,6 +156,7 @@ fn needs_service(command: &Command) -> bool {
             | Command::Test(_)
             | Command::TestWatch(_)
             | Command::Feature(_)
+            | Command::Preset(_)
             | Command::Update(_)
             | Command::Install(_)
     )

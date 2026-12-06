@@ -101,6 +101,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Feature(_)
         | Command::OdooContainer(_)
         | Command::Project(ProjectCommand::RunOdoo(_))
+        | Command::Preset(_)
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("dispatched by the commands module")

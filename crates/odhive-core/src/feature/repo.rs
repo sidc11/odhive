@@ -189,6 +189,27 @@ impl Git {
         Ok((!name.is_empty()).then_some(name))
     }
 
+    /// The URL of the remote the checked-out branch tracks (else `origin`,
+    /// else the only remote); `None` when the repository has no remote.
+    /// Git reads its configuration only, it never contacts the remote.
+    ///
+    /// # Errors
+    /// As [`Git::run_status`], and [`GitError::Failed`] for another failure.
+    pub async fn remote_url(&self, repo: &Path) -> Result<Option<String>, GitError> {
+        let out = self.run_status(repo, &GitOp::RemoteUrl).await?;
+        if out.status.code() == Some(128) && out.stderr.contains("No remote configured") {
+            return Ok(None);
+        }
+        if !out.status.success() {
+            return Err(GitError::Failed {
+                status: out.status.to_string(),
+                stderr: out.stderr,
+            });
+        }
+        let url = utf8(out.stdout)?.trim().to_owned();
+        Ok((!url.is_empty()).then_some(url))
+    }
+
     /// Local branch names, sorted.
     ///
     /// # Errors

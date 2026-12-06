@@ -74,6 +74,11 @@ pub enum Command {
     /// database and updates only the modules that changed.
     #[command(subcommand)]
     Feature(FeatureCommand),
+    /// Share a project's setup as one file (a preset): Odoo version and
+    /// edition, addons repositories and branches, Python, PostgreSQL,
+    /// `odoo.conf` options and Smart Reload mode, without secrets or paths.
+    #[command(subcommand)]
+    Preset(PresetCommand),
     /// List, create, start, stop and remove OdHive's PostgreSQL containers
     /// (Docker / Podman; turned on under This machine in the web UI).
     #[command(subcommand)]
@@ -308,6 +313,24 @@ pub struct TestWatchArgs {
     /// `on` or `off`; without it, shows the current state.
     #[arg(value_enum)]
     pub state: Option<OnOff>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PresetCommand {
+    /// Export a project's setup as a preset file. Passwords, tokens,
+    /// paths and this machine's settings are left out and listed.
+    Export(PresetExportArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PresetExportArgs {
+    /// Project name.
+    pub project: String,
+    /// Where to save the preset (default: `odhive-preset.toml` in the
+    /// current folder; `-` prints it). An existing file is never
+    /// overwritten.
+    #[arg(short, long, value_name = "FILE")]
+    pub output: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]

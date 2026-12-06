@@ -21,6 +21,7 @@ pub mod modules;
 pub mod odoo_containers;
 pub mod options;
 pub mod postgres_log;
+pub mod presets;
 pub mod projects;
 pub mod pythons;
 pub mod settings;
@@ -63,6 +64,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "mail", description = "Mail caught by the projects' mail catchers"),
         (name = "containers", description = "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"),
         (name = "features", description = "Feature branches: a git branch of the project's addons with its own database"),
+        (name = "presets", description = "Project presets: a project's setup as one shareable file, without secrets or paths"),
         (name = "tests", description = "Running projects' Odoo tests on throwaway databases"),
         (name = "jobs", description = "Background work: source clones and project setups"),
         (name = "service", description = "The OdHive service itself"),
@@ -133,6 +135,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mail::get_settings, mail::put_settings))
         .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
+        .routes(routes!(presets::export))
         .routes(routes!(features::list))
         .routes(routes!(features::preview))
         .routes(routes!(features::switch))
