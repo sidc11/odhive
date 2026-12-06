@@ -5,7 +5,9 @@ name: E2E on real Odoo
 # the runner's PostgreSQL, through the API (web/e2e/real/: a minimal project
 # and a client-like one on Sales and Inventory, sharing the clone), and runs
 # a test addon's Odoo tests through OdHive's test runner (M19:
-# web/e2e/real/test-runner.spec.ts, its results against Odoo's summary). The
+# web/e2e/real/test-runner.spec.ts, its results against Odoo's summary), and
+# switches between two feature branches (M20: web/e2e/real/features.spec.ts,
+# each on its own database, `-u` of only the changed modules). The
 # `container` job runs a project of each series on an OdHive PostgreSQL
 # container instead (rootless Podman for 19.0, Docker for 20.0), with no
 # PostgreSQL server on the runner started (web/e2e/real/container.spec.ts).
