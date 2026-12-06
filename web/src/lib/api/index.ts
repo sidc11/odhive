@@ -14,6 +14,8 @@ export const MUTATION_HEADER = 'X-OdHive'
 
 export type ApiError = Schemas['ErrorBody']
 export type Health = Schemas['Health']
+/** A question an AI tool asks the developer through `odhive mcp`. */
+export type McpAsk = Schemas['Ask']
 export type SourceEntry = Schemas['SourceEntry']
 export type NewSource = Schemas['NewSource']
 export type SchemaInfo = Schemas['SchemaInfo']

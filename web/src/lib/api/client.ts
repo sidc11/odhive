@@ -685,6 +685,18 @@ export class ApiClient {
     return this.post(`${this.projectPath(project)}/features/${segment(feature)}/finish`, body)
   }
 
+  // MCP confirmations (questions AI tools ask the developer)
+
+  /** Questions waiting for the developer's answer, oldest first. */
+  listMcpAsks(): Promise<Ok<'list_mcp_asks', 200>> {
+    return this.get('/mcp/confirmations')
+  }
+
+  /** Allows (`true`) or denies (`false`) a waiting question, once. */
+  answerMcpAsk(id: string, allow: boolean): Promise<Ok<'answer_mcp_ask', 200>> {
+    return this.post(`/mcp/confirmations/${segment(id)}/answer`, { allow })
+  }
+
   // Jobs
 
   listJobs():Promise<Ok<'list_jobs', 200>> {

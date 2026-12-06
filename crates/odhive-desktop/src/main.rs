@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+mod asks;
 mod http;
 mod links;
 mod login;
@@ -483,6 +484,7 @@ fn connect<R: Runtime>(
             let _ = port.set(service_port);
             tray::connected(window.app_handle(), &up);
             update::connected(window.app_handle(), &up);
+            asks::watch(window.app_handle().clone(), up.clone());
             notify::watch(window.app_handle().clone(), up);
             if let Err(e) = window.navigate(url) {
                 eprintln!("odhive-desktop: could not open OdHive: {e}");
