@@ -2406,3 +2406,108 @@ fn project_create_from_a_preset_reviews_first_and_imports_once_confirmed() {
     ]);
     assert!(err.contains("nothing was done"), "{err}");
 }
+
+/// Runs `odhive mcp` with `lines` on its stdin; returns its stdout lines,
+/// parsed, and its stderr.
+fn mcp_session(env: &Env, lines: &[String]) -> (Vec<serde_json::Value>, String) {
+    use std::io::Write;
+    let mut child = env
+        .cmd(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn odhive mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    for l in lines {
+        writeln!(stdin, "{l}").expect("write");
+    }
+    drop(stdin);
+    let out = child.wait_with_output().expect("wait");
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).expect("utf-8");
+    let parsed = stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON-RPC: {l:?}: {e}")))
+        .collect();
+    (parsed, String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+fn mcp_lines(calls: &[(&str, serde_json::Value)]) -> Vec<String> {
+    let mut lines = vec![
+        serde_json::json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "e2e", "version": "1"}}})
+        .to_string(),
+        r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#.to_owned(),
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#.to_owned(),
+    ];
+    for (i, (tool, args)) in calls.iter().enumerate() {
+        lines.push(
+            serde_json::json!({"jsonrpc": "2.0", "id": i + 2, "method": "tools/call",
+                               "params": {"name": tool, "arguments": args}})
+            .to_string(),
+        );
+    }
+    lines
+}
+
+#[test]
+fn mcp_reads_through_the_running_service_and_never_starts_it() {
+    let env = Env::new();
+    env.ok(&[
+        "project",
+        "add",
+        "shop",
+        "--source",
+        "odoo-19.0",
+        "--no-setup",
+    ]);
+    let calls = [
+        ("list_projects", serde_json::json!({})),
+        ("project_status", serde_json::json!({"project": "shop"})),
+        ("project_status", serde_json::json!({"project": "../x"})),
+    ];
+
+    // No service: every tool says so, and none is started.
+    let (out, _) = mcp_session(&env, &mcp_lines(&calls));
+    assert_eq!(out.len(), 5, "{out:?}");
+    assert_eq!(out[0]["result"]["serverInfo"]["name"], "odhive");
+    assert_eq!(out[1]["result"]["tools"].as_array().map(Vec::len), Some(10));
+    assert_eq!(out[2]["result"]["isError"], true, "{}", out[2]);
+    assert!(
+        out[2]["result"]["content"][0]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("not running")),
+        "{}",
+        out[2]
+    );
+    assert!(
+        service_state(&env).is_none(),
+        "odhive mcp started the service"
+    );
+
+    // With the service: answers come from its API.
+    let mut run = env.start(&["--port", "18990", "serve", "--foreground"]);
+    run.wait_for("Open OdHive");
+    let (out, _) = mcp_session(&env, &mcp_lines(&calls));
+    assert_eq!(out[2]["result"]["isError"], false, "{}", out[2]);
+    let text = out[2]["result"]["content"][0]["text"]
+        .as_str()
+        .expect("text");
+    assert!(text.contains("\"shop\""), "{text}");
+    assert_eq!(out[3]["result"]["isError"], false, "{}", out[3]);
+    assert_eq!(out[4]["result"]["isError"], true, "{}", out[4]);
+
+    // Disconnect all applies to the next call, without a restart.
+    let config = env.home.join(".config/odhive/config.toml");
+    let mut text = fs::read_to_string(&config).expect("config");
+    text.push_str("\n[mcp]\nenabled = false\n");
+    fs::write(&config, text).expect("write");
+    let (out, _) = mcp_session(&env, &mcp_lines(&calls[..1]));
+    assert_eq!(out[1]["result"]["tools"], serde_json::json!([]));
+    assert_eq!(out[2]["result"]["isError"], true, "{}", out[2]);
+
+    kill_process(run.pid(), Signal::INT).expect("SIGINT");
+    assert!(run.finish().0);
+}

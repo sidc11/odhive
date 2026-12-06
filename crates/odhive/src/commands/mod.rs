@@ -122,6 +122,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         Command::Serve(_) | Command::Quit | Command::Service(_) | Command::Token(_) => {
             unreachable!("handled by the service module")
         }
+        Command::Mcp => unreachable!("handled by the mcp module"),
         Command::Db(_)
         | Command::DebugBundle(_)
         | Command::Mail(_)

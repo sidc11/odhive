@@ -41,6 +41,62 @@ fn every_mcp_tool_calls_a_documented_operation() {
     }
 }
 
+/// Each argument of an offered MCP tool is one parameter of its API
+/// operation: same name, place and type, the same choices, required when
+/// the API requires it. No argument the API doesn't have.
+#[test]
+fn every_mcp_argument_is_an_api_parameter() {
+    use odhive_core::mcp::call::{Kind, SPECS};
+    let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");
+    for spec in SPECS {
+        let tool = odhive_core::mcp::find(spec.name).expect("tool");
+        let path = format!("/api/v1{}", tool.path);
+        let op = &doc["paths"][&path][tool.method.as_str()];
+        let api = op["parameters"].as_array().cloned().unwrap_or_default();
+        assert_eq!(
+            api.len(),
+            spec.params.len(),
+            "{}: the API has {} parameters",
+            spec.name,
+            api.len()
+        );
+        for p in spec.params {
+            let found = api
+                .iter()
+                .find(|a| a["name"] == p.api && a["in"] == p.place.as_str())
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{}.{}: no {} parameter {}",
+                        spec.name,
+                        p.arg,
+                        p.place.as_str(),
+                        p.api
+                    )
+                });
+            if found["required"] == true {
+                assert!(p.required, "{}.{} is required by the API", spec.name, p.arg);
+            }
+            let schema = &found["schema"];
+            match p.kind {
+                Kind::Text => assert_eq!(schema["type"], "string", "{}.{}", spec.name, p.arg),
+                Kind::Count => {
+                    assert_eq!(schema["type"], "integer", "{}.{}", spec.name, p.arg);
+                    assert_eq!(schema["minimum"], 0, "{}.{}", spec.name, p.arg);
+                }
+                Kind::OneOf(words) => {
+                    assert_eq!(
+                        schema["enum"],
+                        serde_json::json!(words),
+                        "{}.{}",
+                        spec.name,
+                        p.arg
+                    );
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn every_operation_is_documented() {
     let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");

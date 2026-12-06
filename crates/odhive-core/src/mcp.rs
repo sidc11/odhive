@@ -51,6 +51,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod call;
+
 /// Name `odhive mcp` gives itself in `initialize` (`serverInfo.name`).
 pub const SERVER_NAME: &str = "odhive";
 
