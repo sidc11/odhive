@@ -2185,6 +2185,88 @@
         }
       }
     },
+    "/api/v1/projects/{name}/features/switch": {
+      "post": {
+        "tags": [
+          "features"
+        ],
+        "summary": "Starts switching the project to feature `to` (or, with `to` null, back\nto the current feature's base branch): uncommitted work is refused\n(`uncommitted_changes`, naming the files) unless `stash` is set; every\nrunning instance of the project stops; a snapshot of the database left\nis taken when asked; each repository of the feature switches branch;\nthe instances OdHive ran, and the feature's instance, start again with\n`-u` of the modules whose files differ between the two branches (the\nfeature's instance on the feature's database). If a step fails the job\ngoes back to the previous branch and database (`switch_rolled_back`\nnames what could not be put back); uncommitted work is stashed by\nOdHive, never dropped. The feature's database must exist. One switch\nper project at a time, never while it is set up or runs tests; the job\ncannot be cancelled. Follow it with `/jobs/{id}` or the WebSocket.",
+        "operationId": "switch_project_feature",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchFeature"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid feature name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or feature, or the feature's database is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is already checked out, a switch or test run of the project goes, it is being set up, or the feature state cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/instances": {
       "post": {
         "tags": [
@@ -9327,6 +9409,26 @@
                 "description": "Project name."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Switches a project to another feature (or back to its base branch):\nbranches, database and instances (one at a time per project).",
+            "required": [
+              "project",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "switch_feature"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name."
+              }
+            }
           }
         ],
         "description": "What a job does."
@@ -9677,6 +9779,26 @@
                 "description": "The runs, as recorded in the project's `test-runs/`."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The feature switch done.",
+            "required": [
+              "outcome",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "switch_feature"
+                ]
+              },
+              "outcome": {
+                "$ref": "#/components/schemas/SwitchOutcome",
+                "description": "What changed: branch, stashes, updated modules, instances."
+              }
+            }
           }
         ],
         "description": "What a successful job produced."
@@ -9945,6 +10067,29 @@
               }
             ],
             "description": "Progress of a test run."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SwitchEvent",
+                "description": "Progress of a feature switch."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "job"
+                ],
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "enum": [
+                      "switch_feature"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Progress of a feature switch."
           }
         ],
         "description": "One step of a job's progress."
@@ -12860,6 +13005,45 @@
           }
         }
       },
+      "RepoSwitch": {
+        "type": "object",
+        "description": "What a switch did in one repository.",
+        "required": [
+          "repo",
+          "from"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Branch before the switch."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Repository root."
+          },
+          "restore_problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why OdHive's stash for the new branch could not be applied; it is\nkept, nothing is lost."
+          },
+          "restored": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OdHive's stash for the new branch, applied and dropped."
+          },
+          "stashed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The stash made of the work left on `from`."
+          }
+        }
+      },
       "Requirement": {
         "type": "string",
         "description": "A validated requirement, normalised to `name[extras]specifiers ; marker`."
@@ -14633,6 +14817,151 @@
           }
         }
       },
+      "SwitchEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A step began.",
+            "required": [
+              "step",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "step"
+                ]
+              },
+              "step": {
+                "$ref": "#/components/schemas/SwitchStep",
+                "description": "The step."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A line about what happened.",
+            "required": [
+              "line",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "output"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "The line."
+              }
+            }
+          }
+        ],
+        "description": "Progress of a feature switch."
+      },
+      "SwitchFeature": {
+        "type": "object",
+        "description": "Switches a project to another feature.",
+        "properties": {
+          "snapshot": {
+            "type": "boolean",
+            "description": "Take a snapshot of the database being left first."
+          },
+          "stash": {
+            "type": "boolean",
+            "description": "Stash uncommitted work (OdHive applies it again when the developer\ncomes back to that branch). Without it, uncommitted work refuses the\nswitch with `uncommitted_changes`."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The feature to switch to; `null` (default) goes back to the current\nfeature's base branch."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SwitchOutcome": {
+        "type": "object",
+        "description": "What a switch did.",
+        "required": [
+          "branch",
+          "repos",
+          "updated",
+          "stopped",
+          "started"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "The branch now checked out."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The feature left; `None` for a base branch."
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepoSwitch"
+            },
+            "description": "Per repository: the branch left and the stashes made or applied."
+          },
+          "snapshot": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The snapshot of the database left, when asked."
+          },
+          "started": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Instances started."
+          },
+          "stopped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Instances stopped (those OdHive ran are in `started` again)."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The feature now checked out; `None` for a base branch."
+          },
+          "updated": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Modules updated (`-u`); `[\"all\"]` when more than\n[`MAX_UPDATE_MODULES`] changed."
+          }
+        }
+      },
+      "SwitchStep": {
+        "type": "string",
+        "description": "A step of a feature switch.",
+        "enum": [
+          "check",
+          "stop_instances",
+          "snapshot",
+          "switch_branches",
+          "start_instances",
+          "roll_back"
+        ]
+      },
       "TestEvent": {
         "oneOf": [
           {
@@ -15208,6 +15537,10 @@
     {
       "name": "containers",
       "description": "PostgreSQL servers and projects' Odoo OdHive runs in Docker / Podman (off by default)"
+    },
+    {
+      "name": "features",
+      "description": "Feature branches: a git branch of the project's addons with its own database"
     },
     {
       "name": "tests",

@@ -103,6 +103,15 @@ pub(super) async fn start(
             format!("a test run of project {name} goes already (job {})", job.id),
         ));
     }
+    // Tests run on the checked-out code: not while a switch changes it.
+    if let Some(job) = svc.jobs().running(&JobKind::SwitchFeature {
+        project: name.clone(),
+    }) {
+        return Err(ApiError::conflict(
+            "job_running",
+            format!("project {name} is switching features (job {})", job.id),
+        ));
+    }
     let index = svc.module_scan(&name).await?;
     let store = RunStore::new(project.dir());
     let (scope, target) = {

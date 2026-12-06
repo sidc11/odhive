@@ -262,6 +262,21 @@ impl Service {
         config: &ProjectConfig,
         db: &str,
     ) -> ApiResult<Vec<OnDatabase>> {
+        self.running_where(config, |on| on == Some(db))
+    }
+
+    /// Every instance of project `config` running, here (`managed`) or
+    /// elsewhere, sorted by id.
+    pub(crate) fn instances_running(&self, config: &ProjectConfig) -> ApiResult<Vec<OnDatabase>> {
+        self.running_where(config, |_| true)
+    }
+
+    /// Running instances of project `config` whose database passes `keep`.
+    fn running_where(
+        &self,
+        config: &ProjectConfig,
+        keep: impl Fn(Option<&str>) -> bool,
+    ) -> ApiResult<Vec<OnDatabase>> {
         let configured = |id: &str| {
             config
                 .instances
@@ -276,7 +291,7 @@ impl Service {
             .into_iter()
             .filter(|i| {
                 let on = i.db.clone().or_else(|| configured(&i.owner.instance));
-                !i.is_done() && on.as_deref() == Some(db)
+                !i.is_done() && keep(on.as_deref())
             })
             .map(|i| OnDatabase {
                 instance: i.owner.instance,
@@ -289,7 +304,7 @@ impl Service {
                 continue;
             }
             let on = rec.db.clone().or_else(|| configured(&owner.instance));
-            if on.as_deref() == Some(db) {
+            if keep(on.as_deref()) {
                 found.push(OnDatabase {
                     instance: owner.instance,
                     managed: false,

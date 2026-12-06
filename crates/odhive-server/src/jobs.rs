@@ -21,6 +21,7 @@ use odhive_core::db::{
     RestoredSnapshot, Snapshot, SnapshotEvent,
 };
 use odhive_core::events::{Subscription, Topic};
+use odhive_core::feature::switch::{SwitchEvent, SwitchOutcome};
 use odhive_core::requirements::InstallEvent;
 use odhive_core::setup::{EnvReport, SetupEvent};
 use odhive_core::sources::CloneEvent;
@@ -130,6 +131,12 @@ pub enum JobKind {
         /// Project name.
         project: String,
     },
+    /// Switches a project to another feature (or back to its base branch):
+    /// branches, database and instances (one at a time per project).
+    SwitchFeature {
+        /// Project name.
+        project: String,
+    },
 }
 
 impl JobKind {
@@ -214,6 +221,8 @@ pub enum JobStep {
     MakeDatabaseSafe(MakeSafeEvent),
     /// Progress of a test run.
     TestRun(TestEvent),
+    /// Progress of a feature switch.
+    SwitchFeature(SwitchEvent),
 }
 
 /// What a successful job produced.
@@ -308,6 +317,11 @@ pub enum JobResult {
     TestWatch {
         /// The runs, as recorded in the project's `test-runs/`.
         runs: Vec<RunRecord>,
+    },
+    /// The feature switch done.
+    SwitchFeature {
+        /// What changed: branch, stashes, updated modules, instances.
+        outcome: SwitchOutcome,
     },
 }
 
@@ -699,7 +713,8 @@ fn output_line(step: &JobStep) -> Option<&str> {
         | JobStep::SnapshotDatabase(SnapshotEvent::Output { line })
         | JobStep::RestoreSnapshot(SnapshotEvent::Output { line })
         | JobStep::MakeDatabaseSafe(MakeSafeEvent::Output { line })
-        | JobStep::TestRun(TestEvent::Output { line }) => Some(line),
+        | JobStep::TestRun(TestEvent::Output { line })
+        | JobStep::SwitchFeature(SwitchEvent::Output { line }) => Some(line),
         _ => None,
     }
 }
