@@ -28,7 +28,7 @@
 //! - **Dirty working tree:** a switch never discards work. The switch
 //!   dialog lists the dirty files and offers **Stash** (`git stash push
 //!   --include-untracked` with OdHive's message, [`stash_message`]; the
-//!   stash commit is recorded with the feature and applied with `--index`
+//!   stash commit is recorded with the branch left and applied with `--index`
 //!   when the developer comes back, then dropped only after it applied) or
 //!   **Cancel**. OdHive does not commit for the developer: "Commit first"
 //!   closes the dialog and leaves the commit to their own tools (their
@@ -71,6 +71,7 @@ use thiserror::Error;
 
 use crate::names::{self, MAX_DB_NAME_LEN};
 
+pub mod manage;
 pub mod repo;
 
 /// Prefix of the branch OdHive creates for a new feature.
@@ -286,13 +287,14 @@ pub fn feature_database(instance_db: &str, name: &str) -> Result<String, Feature
     Ok(database)
 }
 
-/// The message of the stash OdHive makes when leaving feature `name`.
+/// The message of the stash OdHive makes when leaving `branch` (a
+/// feature's branch or its base).
 ///
 /// # Errors
-/// [`FeatureError::Name`] when `name` is not a feature name.
-pub fn stash_message(name: &str) -> Result<String, FeatureError> {
-    validate_feature_name(name)?;
-    Ok(format!("odhive: leaving feature {name}"))
+/// [`FeatureError::Branch`] when `branch` is not a branch name.
+pub fn stash_message(branch: &str) -> Result<String, FeatureError> {
+    validate_branch(branch)?;
+    Ok(format!("odhive: leaving {branch}"))
 }
 
 /// Whether `text` is a full git object id (SHA-1 or SHA-256, lowercase hex).
@@ -336,8 +338,8 @@ pub enum GitOp {
     },
     /// Stashes tracked and untracked changes with OdHive's message.
     StashPush {
-        /// Feature being left ([`stash_message`]).
-        feature: String,
+        /// Branch being left ([`stash_message`]).
+        branch: String,
     },
     /// Stash entries as `<object id> <stash@{n}>`, one per line.
     StashList,
@@ -392,7 +394,7 @@ impl GitOp {
                 validate_rev(base)
             }
             Self::Switch { branch } | Self::DeleteMerged { branch } => validate_branch(branch),
-            Self::StashPush { feature } => validate_feature_name(feature),
+            Self::StashPush { branch } => validate_branch(branch),
             Self::StashApply { oid } => {
                 if is_object_id(oid) {
                     Ok(())
@@ -448,9 +450,9 @@ impl GitOp {
                 &["switch", "--no-guess", "--end-of-options"],
                 [branch.as_str()],
             ),
-            Self::StashPush { feature } => {
+            Self::StashPush { branch } => {
                 let mut v = strings(&["stash", "push", "--include-untracked"]);
-                v.push(format!("--message={}", stash_message(feature)?));
+                v.push(format!("--message={}", stash_message(branch)?));
                 v
             }
             Self::StashList => strings(&["stash", "list", "--format=%H %gd"]),

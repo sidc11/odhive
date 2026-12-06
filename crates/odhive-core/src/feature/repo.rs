@@ -17,7 +17,7 @@ use std::time::Duration;
 use serde::Serialize;
 use thiserror::Error;
 
-use super::{FeatureError, GitOp, is_object_id};
+use super::{FeatureError, GitOp, is_object_id, is_stash_entry};
 use crate::db::is_module_name;
 use crate::proc::read_capped;
 
@@ -278,6 +278,46 @@ impl Git {
                 .map(|f| f.path),
         );
         Ok(files.into_iter().collect())
+    }
+
+    /// OdHive-readable stash entries, newest first: `(object id, stash@{n})`.
+    ///
+    /// # Errors
+    /// As [`Git::run`], and [`GitError::Unexpected`] for a line that is not
+    /// an object id and a stash entry.
+    pub async fn stash_list(&self, repo: &Path) -> Result<Vec<(String, String)>, GitError> {
+        let out = utf8(self.run(repo, &GitOp::StashList).await?)?;
+        out.lines()
+            .filter(|l| !l.trim().is_empty())
+            .map(|line| {
+                line.trim()
+                    .split_once(' ')
+                    .filter(|(oid, entry)| is_object_id(oid) && is_stash_entry(entry))
+                    .map(|(oid, entry)| (oid.to_owned(), entry.to_owned()))
+                    .ok_or_else(|| GitError::Unexpected(truncate(line)))
+            })
+            .collect()
+    }
+
+    /// Whether `branch` is merged into `into` (`merge-base --is-ancestor`).
+    ///
+    /// # Errors
+    /// As [`Git::run_status`], and [`GitError::Failed`] for an exit status
+    /// other than 0 (merged) or 1 (not merged), e.g. a missing branch.
+    pub async fn is_merged(&self, repo: &Path, branch: &str, into: &str) -> Result<bool, GitError> {
+        let op = GitOp::IsMerged {
+            branch: branch.to_owned(),
+            into: into.to_owned(),
+        };
+        let out = self.run_status(repo, &op).await?;
+        match out.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(GitError::Failed {
+                status: out.status.to_string(),
+                stderr: out.stderr,
+            }),
+        }
     }
 
     /// The state of one repository, found from `dir` (an addons path).
