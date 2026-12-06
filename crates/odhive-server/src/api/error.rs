@@ -18,6 +18,7 @@ use odhive_core::launch::LaunchError;
 use odhive_core::manager::ManagerError;
 use odhive_core::pgsource::PgSourceError;
 use odhive_core::pidfile::PidFileError;
+use odhive_core::preset::import::ImportError;
 use odhive_core::project::ProjectError;
 use odhive_core::requirements::RequirementsError;
 use odhive_core::schema::SchemaError;
@@ -157,6 +158,20 @@ impl From<ProjectError> for ApiError {
         match e {
             ProjectError::Io { .. } | ProjectError::Serialize(_) => Self::internal(msg),
             _ => Self::invalid("invalid_project", msg),
+        }
+    }
+}
+
+impl From<ImportError> for ApiError {
+    fn from(e: ImportError) -> Self {
+        let msg = e.to_string();
+        match e {
+            ImportError::Preset(_) => Self::invalid("preset_refused", msg),
+            ImportError::GitNotFound(_) => Self::conflict("git_missing", msg),
+            ImportError::GitFailed { .. } => Self::conflict("git_failed", msg),
+            ImportError::NoPython(_) => Self::conflict("python_missing", msg),
+            ImportError::Project(e) => e.into(),
+            ImportError::Io { .. } => Self::internal(msg),
         }
     }
 }

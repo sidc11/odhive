@@ -229,6 +229,21 @@ describe('ApiClient', () => {
     expect(calls[3]?.body).toEqual({ to: null, stash: true })
   })
 
+  it('reviews a preset, then imports it with the confirmed fingerprint', async () => {
+    const { fetcher, calls } = routedFetch({
+      'POST /presets/review': [200, {}],
+      'POST /presets/import': [202, { id: 7 }],
+    })
+    const api = new ApiClient(fetcher)
+    await api.reviewPreset({ content: 'format = 1', name: 'shop' })
+    await api.importPreset({ content: 'format = 1', name: 'shop', fingerprint: 'ab', setup: false })
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual(['POST /presets/review', 'POST /presets/import'])
+    expect(calls[1]).toMatchObject({
+      headers: { 'X-OdHive': '1' },
+      body: { content: 'format = 1', name: 'shop', fingerprint: 'ab', setup: false },
+    })
+  })
+
   it('sends database requests to their routes', async () => {
     const job = { id: 1 }
     const { fetcher, calls } = routedFetch({

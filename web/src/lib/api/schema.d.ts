@@ -392,6 +392,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presets/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Imports a preset the developer reviewed (`POST /presets/review`) and
+         *     confirmed. The preset is checked and reviewed again; it runs only when
+         *     its fingerprint is the confirmed one and nothing blocks it. The job then
+         *     does what the review listed, in order: finds the preset's Python,
+         *     creates (or reuses) the OdHive PostgreSQL container of its version,
+         *     clones each repository (hardened `git clone`: no hooks, no submodules,
+         *     `https` / `ssh` only) into a hidden folder, creates and registers the
+         *     project with the repositories as addons paths and the preset's options
+         *     and development settings, then sets it up. A failure before the project
+         *     is created leaves nothing behind.
+         */
+        post: operations["import_preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presets/review": {
         parameters: {
             query?: never;
@@ -3181,6 +3209,51 @@ export interface components {
             text: string;
         };
         /**
+         * @description Progress of an import, before the project's setup (whose steps are
+         *     reported as setup steps).
+         */
+        ImportEvent: {
+            /** @description Interpreter used. */
+            path: string;
+            /** @enum {string} */
+            step: "python";
+            /** @description Python `major.minor` asked for. */
+            version: string;
+        } | {
+            /** @description `true`: created now; `false`: an existing one of that version. */
+            created: boolean;
+            /**
+             * Format: int32
+             * @description PostgreSQL major version.
+             */
+            major: number;
+            /** @description Container name. */
+            name: string;
+            /** @enum {string} */
+            step: "postgres_container";
+        } | {
+            /** @description Branch. */
+            branch: string;
+            /** @description Folder name under `repos/`. */
+            name: string;
+            /** @enum {string} */
+            step: "cloning";
+            /** @description Clone URL. */
+            url: string;
+        } | {
+            /** @description Folder name under `repos/`. */
+            name: string;
+            /** @enum {string} */
+            step: "cloned";
+        } | {
+            /** @description Project folder. */
+            folder: string;
+            /** @description Project name. */
+            name: string;
+            /** @enum {string} */
+            step: "project_created";
+        };
+        /**
          * @description What importing a preset would do on this machine. Built by [`review`];
          *     nothing has run.
          */
@@ -3276,6 +3349,18 @@ export interface components {
             mail_catcher: boolean;
             /** @description Smart Reload mode of the first instance. */
             reload: components["schemas"]["ReloadMode"];
+        };
+        /** @description What an import made. */
+        Imported: {
+            /** @description Project folder. */
+            folder: string;
+            /** @description OdHive PostgreSQL container the project uses. */
+            postgres_container?: string | null;
+            /** @description Project name. */
+            project: string;
+            /** @description Repositories cloned, by folder under `repos/`. */
+            repos: string[];
+            setup?: components["schemas"]["EnvReport"] | null;
         };
         /**
          * @description Options read from an imported `odoo.conf`, for the form to review
@@ -3637,6 +3722,11 @@ export interface components {
             kind: "finish_feature";
             /** @description Project name. */
             project: string;
+        } | {
+            /** @enum {string} */
+            kind: "import_preset";
+            /** @description Project name. */
+            project: string;
         };
         /** @description What a successful job produced. */
         JobResult: {
@@ -3744,6 +3834,11 @@ export interface components {
             finished: components["schemas"]["FinishedFeature"];
             /** @enum {string} */
             kind: "finish_feature";
+        } | {
+            /** @description What was made. */
+            imported: components["schemas"]["Imported"];
+            /** @enum {string} */
+            kind: "import_preset";
         };
         /**
          * @description Where a job stands.
@@ -3793,6 +3888,9 @@ export interface components {
         }) | (components["schemas"]["FeatureEvent"] & {
             /** @enum {string} */
             job: "finish_feature";
+        }) | (components["schemas"]["ImportEvent"] & {
+            /** @enum {string} */
+            job: "import_preset";
         });
         /** @description Something of the project the preset does not carry, and why. */
         LeftOut: {
@@ -4798,6 +4896,25 @@ export interface components {
              *     lists it. Options are named by key, never by value.
              */
             left_out: components["schemas"]["LeftOut"][];
+        };
+        /** @description A reviewed preset to import. */
+        PresetImportRequest: {
+            /** @description The preset file's text (TOML), as reviewed; untrusted. */
+            content: string;
+            /**
+             * @description `fingerprint` of the review the developer confirmed. The preset is
+             *     reviewed again here; a different fingerprint means it changed and
+             *     nothing runs.
+             */
+            fingerprint: string;
+            /** @description Project name, as reviewed; omitted = the preset's `name`. */
+            name?: string | null;
+            /**
+             * @description Set up the Python environment (or Odoo container) and install
+             *     Odoo's packages at the end; `false` leaves that for later (project
+             *     page or `odhive setup`). Default `true`.
+             */
+            setup?: boolean;
         };
         /** @description A preset to review before importing it. */
         PresetReviewRequest: {
@@ -6708,6 +6825,57 @@ export interface operations {
                 };
             };
             /** @description Bad project name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    import_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetImportRequest"];
+            };
+        };
+        responses: {
+            /** @description Import started; the job's result is what was made */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The preset changed since the review (`preset_changed`), something blocks it (`preset_blocked`), or the same import runs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The preset or the name is refused (`preset_refused`) */
             422: {
                 headers: {
                     [name: string]: unknown;

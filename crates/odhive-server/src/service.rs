@@ -321,7 +321,15 @@ impl Service {
         let kind = JobKind::Setup {
             project: name.to_owned(),
         };
-        match self.inner.jobs.running(&kind) {
+        let import = JobKind::ImportPreset {
+            project: name.to_owned(),
+        };
+        match self
+            .inner
+            .jobs
+            .running(&kind)
+            .or_else(|| self.inner.jobs.running(&import))
+        {
             Some(job) => Err(ApiError::conflict(
                 "setup_running",
                 format!("project {name} is being set up (job {})", job.id),

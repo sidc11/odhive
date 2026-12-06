@@ -63,6 +63,8 @@ export function jobName(job: Job): string {
       return `Creation of feature ${job.feature}`
     case 'finish_feature':
       return `Finish of feature ${job.feature}`
+    case 'import_preset':
+      return `Import of project ${job.project}`
   }
 }
 

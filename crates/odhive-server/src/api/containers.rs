@@ -204,7 +204,7 @@ fn projects_on(cfg: &GlobalConfig) -> BTreeMap<String, Vec<String>> {
     out
 }
 
-async fn engine(cfg: &GlobalConfig) -> ApiResult<Engine> {
+pub(super) async fn engine(cfg: &GlobalConfig) -> ApiResult<Engine> {
     Ok(Engine::connect(&cfg.containers).await?)
 }
 
