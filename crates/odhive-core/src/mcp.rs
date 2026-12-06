@@ -450,6 +450,19 @@ pub fn confirm_route(protocol: &str, client_elicitation: bool) -> ConfirmRoute {
 /// `"unknown"` when nothing is left.
 #[must_use]
 pub fn client_label(name: &str) -> String {
+    let out = clean_text(name, MAX_CLIENT_NAME);
+    if out.is_empty() {
+        "unknown".to_owned()
+    } else {
+        out
+    }
+}
+
+/// Text from an AI tool made safe to show the developer: control and
+/// invisible format characters dropped, whitespace runs turned into one
+/// space, at most `max` characters.
+#[must_use]
+pub fn clean_text(name: &str, max: usize) -> String {
     let mut out = String::new();
     let mut space = false;
     for c in name.chars() {
@@ -465,15 +478,11 @@ pub fn client_label(name: &str) -> String {
             space = false;
         }
         out.push(c);
-        if out.chars().count() >= MAX_CLIENT_NAME {
+        if out.chars().count() >= max {
             break;
         }
     }
-    if out.is_empty() {
-        "unknown".to_owned()
-    } else {
-        out
-    }
+    out
 }
 
 /// Invisible formatting characters (bidi overrides, zero-width marks) that

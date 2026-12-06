@@ -66,9 +66,24 @@ fn every_mcp_argument_is_an_api_parameter() {
         if spec.body {
             assert_eq!(body["additionalProperties"], false, "{}", spec.name);
         }
+        if let Some(from) = spec.typed_confirm {
+            assert!(
+                fields.contains_key("confirm")
+                    && body["required"]
+                        .as_array()
+                        .is_some_and(|r| r.iter().any(|n| n == "confirm")),
+                "{}: the API has no typed confirmation",
+                spec.name
+            );
+            assert!(
+                api.iter().any(|a| a["name"] == from && a["in"] == "path"),
+                "{}: typed confirmation from {from}",
+                spec.name
+            );
+        }
         assert_eq!(
             api.len() + fields.len(),
-            spec.params.len() + spec.withheld.len(),
+            spec.params.len() + spec.withheld.len() + usize::from(spec.typed_confirm.is_some()),
             "{}: the API has {} parameters and {} body fields",
             spec.name,
             api.len(),
@@ -142,7 +157,14 @@ fn check_kind(
             assert!(types("integer"), "{at}: {schema}");
             assert_eq!(schema["minimum"], 0, "{at}");
         }
-        Kind::OneOf(words) => assert_eq!(schema["enum"], serde_json::json!(words), "{at}"),
+        Kind::OneOf(words) => {
+            // An optional enum is `oneOf: [{$ref}, {type: null}]`.
+            let schema = schema["oneOf"]
+                .as_array()
+                .and_then(|a| a.iter().find(|v| v["$ref"].is_string()))
+                .map_or_else(|| schema.clone(), |r| resolve(doc, r));
+            assert_eq!(schema["enum"], serde_json::json!(words), "{at}");
+        }
         Kind::Flag => assert!(types("boolean"), "{at}: {schema}"),
         Kind::Names => {
             assert!(types("array"), "{at}: {schema}");

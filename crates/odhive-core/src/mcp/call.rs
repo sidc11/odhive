@@ -90,6 +90,11 @@ pub struct ToolSpec {
     /// developer's choice (such as starting on a database that looks like
     /// production).
     pub withheld: &'static [&'static str],
+    /// The API's typed confirmation (body field `confirm`, the name typed
+    /// exactly) is filled with the value of this path parameter. A tool
+    /// with it always asks the developer first, so their yes stands for
+    /// typing the name; the AI tool can't give it.
+    pub typed_confirm: Option<&'static str>,
 }
 
 /// Longest text a query argument may hold (the API's own limit for
@@ -153,6 +158,21 @@ const INSTANCE: Param = path(
     "Instance id within the project (see project_status).",
 );
 
+const DATABASE: Param = path(
+    "database",
+    "database",
+    "Database name (see list_databases).",
+);
+const STOP_INSTANCES: Param = body(
+    "stop_instances",
+    Kind::Flag,
+    false,
+    "Stop the project's instances running on the database first and start them again \
+     afterwards; without it a running instance refuses.",
+);
+/// Safety levels of a copied or restored database (the API's `SafetyLevel`).
+const SAFETY: Kind = Kind::OneOf(&["neutralize", "dev-logins", "anonymize"]);
+
 /// Tools with their arguments. A tool of [`super::TOOLS`] without an entry
 /// here is not offered yet.
 pub const SPECS: &[ToolSpec] = &[
@@ -163,6 +183,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "project_status",
@@ -172,6 +193,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "read_logs",
@@ -196,6 +218,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "test_results",
@@ -205,6 +228,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, path("run", "run", "Test run id.")],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "list_databases",
@@ -213,6 +237,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "list_modules",
@@ -256,6 +281,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "module_info",
@@ -265,6 +291,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, path("module", "module", "Technical module name.")],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "list_mail",
@@ -287,6 +314,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "read_mail",
@@ -297,6 +325,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, path("mail", "id", "Message id (see list_mail).")],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "env_check",
@@ -306,6 +335,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "start_instance",
@@ -317,6 +347,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, INSTANCE],
         body: false,
         withheld: &["anyway"],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "stop_instance",
@@ -325,6 +356,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, INSTANCE],
         body: false,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "restart_instance",
@@ -335,6 +367,7 @@ pub const SPECS: &[ToolSpec] = &[
         params: &[PROJECT, INSTANCE],
         body: false,
         withheld: &["anyway"],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "update_modules",
@@ -354,6 +387,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: true,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "install_modules",
@@ -372,6 +406,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: true,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "run_tests",
@@ -407,6 +442,7 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: true,
         withheld: &[],
+        typed_confirm: None,
     },
     ToolSpec {
         name: "snapshot",
@@ -430,6 +466,161 @@ pub const SPECS: &[ToolSpec] = &[
         ],
         body: true,
         withheld: &[],
+        typed_confirm: None,
+    },
+    ToolSpec {
+        name: "restore_snapshot",
+        title: "Restore a snapshot",
+        description: "Starts putting a database back as one of its snapshots has it, with its \
+                      filestore; everything done in the database since is lost (the snapshot \
+                      is kept). Asks the developer first. Returns the job.",
+        params: &[
+            PROJECT,
+            path(
+                "snapshot",
+                "snapshot",
+                "Snapshot name (see list_databases).",
+            ),
+            STOP_INSTANCES,
+        ],
+        body: true,
+        withheld: &[],
+        typed_confirm: None,
+    },
+    ToolSpec {
+        name: "duplicate_database",
+        title: "Copy a database",
+        description: "Starts copying one of the project's databases, with its filestore, to a \
+                      new database; the source is never changed. Asks the developer first. \
+                      Returns the job.",
+        params: &[
+            PROJECT,
+            DATABASE,
+            Param {
+                arg: "new_database",
+                api: "name",
+                place: Place::Body,
+                kind: Kind::Text,
+                required: true,
+                description: "Name of the copy: letters, digits, `_`, `.`, `-`, 2-63 \
+                              characters, starting with a letter or digit.",
+            },
+            body(
+                "neutralize",
+                Kind::Flag,
+                false,
+                "Run Odoo's neutralization on the copy (mail servers and crons off).",
+            ),
+            body(
+                "safety",
+                SAFETY,
+                false,
+                "How far a neutralized copy is made safe: `neutralize` (default), \
+                 `dev-logins` or `anonymize`. Needs `neutralize`.",
+            ),
+            STOP_INSTANCES,
+        ],
+        body: true,
+        withheld: &[],
+        typed_confirm: None,
+    },
+    ToolSpec {
+        name: "make_safe",
+        title: "Make a database safe",
+        description: "Starts making one of the project's databases client-safe in place: a \
+                      snapshot first (restore it to undo), then Odoo's neutralization and \
+                      OdHive's steps of the chosen level. Asks the developer first. Returns \
+                      the job.",
+        params: &[
+            PROJECT,
+            DATABASE,
+            body(
+                "safety",
+                SAFETY,
+                false,
+                "How far: `neutralize` (default), `dev-logins` or `anonymize`.",
+            ),
+            STOP_INSTANCES,
+            body(
+                "start_instance",
+                Kind::Text,
+                false,
+                "An instance of the project on this database to start once it is safe.",
+            ),
+        ],
+        body: true,
+        withheld: &[],
+        typed_confirm: None,
+    },
+    ToolSpec {
+        name: "switch_feature",
+        title: "Switch feature",
+        description: "Starts switching the project to a feature (its branches and database), \
+                      or back to the base branch; running instances stop and the ones OdHive \
+                      ran start again with the changed modules updated. A failed step goes \
+                      back. Asks the developer first. Returns the job.",
+        params: &[
+            PROJECT,
+            body(
+                "to",
+                Kind::Text,
+                false,
+                "Feature to switch to; left out goes back to the base branch.",
+            ),
+            body(
+                "stash",
+                Kind::Flag,
+                false,
+                "Stash uncommitted work (OdHive applies it again on coming back); without \
+                 it uncommitted work refuses the switch.",
+            ),
+            body(
+                "snapshot",
+                Kind::Flag,
+                false,
+                "Take a snapshot of the database being left first.",
+            ),
+        ],
+        body: true,
+        withheld: &[],
+        typed_confirm: None,
+    },
+    ToolSpec {
+        name: "delete_database",
+        title: "Delete a database",
+        description: "Starts deleting one of the project's databases with its filestore. \
+                      Always asks the developer first. Refused while an instance runs on it. \
+                      Returns the job.",
+        params: &[
+            PROJECT,
+            DATABASE,
+            body(
+                "snapshot",
+                Kind::Flag,
+                false,
+                "Take a snapshot first, the only way back.",
+            ),
+        ],
+        body: true,
+        withheld: &[],
+        typed_confirm: Some("database"),
+    },
+    ToolSpec {
+        name: "delete_snapshot",
+        title: "Delete a snapshot",
+        description: "Deletes one snapshot of the project; the database itself is not \
+                      touched. Always asks the developer first.",
+        params: &[
+            PROJECT,
+            path(
+                "snapshot",
+                "snapshot",
+                "Snapshot name (see list_databases).",
+            ),
+        ],
+        body: false,
+        withheld: &[],
+        typed_confirm: None,
     },
 ];
 
@@ -590,6 +781,7 @@ pub fn request(
     let mut path = tool.path.to_owned();
     let mut query = Vec::new();
     let mut body = Map::new();
+    let mut confirm = None;
     for p in spec.params {
         let value = match args.get(p.arg) {
             None | Some(Value::Null) if p.required => return Err(ArgError::Missing(p.arg)),
@@ -606,12 +798,18 @@ pub fn request(
                     });
                 }
                 path = path.replace(&format!("{{{}}}", p.api), &text);
+                if spec.typed_confirm == Some(p.api) {
+                    confirm = Some(text);
+                }
             }
             Place::Query => query.push(format!("{}={}", p.api, encode(&value_text(p, value)?))),
             Place::Body => {
                 body.insert(p.api.to_owned(), body_value(p, value)?);
             }
         }
+    }
+    if let Some(name) = confirm {
+        body.insert("confirm".to_owned(), Value::String(name));
     }
     if !query.is_empty() {
         path.push('?');
@@ -762,6 +960,43 @@ fn encode(s: &str) -> String {
     out
 }
 
+/// What the developer is asked before a tool that must ask runs: which AI
+/// tool asks, what for, and the arguments it gave. The values come from the
+/// AI tool, so each is cleaned of control and invisible characters and cut
+/// to [`MAX_TEXT`] characters. Call it with arguments [`request`] accepted.
+#[must_use]
+pub fn confirm_message(
+    client: &str,
+    tool: &McpTool,
+    spec: &ToolSpec,
+    arguments: Option<&Value>,
+) -> String {
+    let mut out = format!("{client} asks OdHive to: {}.", spec.title);
+    for p in spec.params {
+        let Some(value) = arguments
+            .and_then(|a| a.get(p.arg))
+            .filter(|v| !v.is_null())
+        else {
+            continue;
+        };
+        let text = match value {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let mut shown = super::clean_text(&text, MAX_TEXT);
+        if super::clean_text(&text, usize::MAX).chars().count() > MAX_TEXT {
+            shown.push('…');
+        }
+        out.push_str(&format!("\n{}: {shown}", p.arg));
+    }
+    out.push_str(if tool.level == McpLevel::Delete {
+        "\nThis deletes data. Allow it?"
+    } else {
+        "\nAllow it?"
+    });
+    out
+}
+
 /// The tool and its arguments, when the tool exists and is offered yet.
 #[must_use]
 pub fn offered_spec(name: &str) -> Option<(&'static McpTool, &'static ToolSpec)> {
@@ -805,8 +1040,8 @@ mod tests {
             }
             assert!(!path.contains('{'), "{}: unfilled {path}", spec.name);
         }
-        // This step offers the read- and run-level tools, all of them.
-        for t in TOOLS.iter().filter(|t| t.level <= McpLevel::Run) {
+        // Every tool of the catalogue is offered.
+        for t in TOOLS {
             assert!(spec(t.name).is_some(), "{} has no arguments yet", t.name);
         }
     }
@@ -1113,11 +1348,168 @@ mod tests {
     }
 
     #[test]
-    fn tools_above_run_are_not_offered_yet() {
-        for t in TOOLS.iter().filter(|t| t.level > McpLevel::Run) {
-            assert!(offered_spec(t.name).is_none(), "{}", t.name);
+    fn change_and_delete_tools_send_their_body() {
+        let req = |name: &str, args: Value| {
+            let (tool, spec) = offered_spec(name).expect("offered");
+            request(tool, spec, Some(&args))
+        };
+        assert_eq!(
+            req(
+                "restore_snapshot",
+                json!({"project": "shop", "snapshot": "shop_main__snap_20261206101500",
+                       "stop_instances": true})
+            ),
+            Ok(Request {
+                method: Method::Post,
+                path: "/projects/shop/snapshots/shop_main__snap_20261206101500/restore".into(),
+                body: Some(json!({"stop_instances": true})),
+            })
+        );
+        // The MCP name `new_database` fills the API's `name`.
+        assert_eq!(
+            req(
+                "duplicate_database",
+                json!({"project": "shop", "database": "shop_main", "new_database": "shop_test",
+                       "neutralize": true, "safety": "dev-logins"})
+            )
+            .map(|r| (r.path, r.body)),
+            Ok((
+                "/projects/shop/databases/shop_main/duplicate".into(),
+                Some(json!({"name": "shop_test", "neutralize": true, "safety": "dev-logins"}))
+            ))
+        );
+        assert_eq!(
+            req(
+                "make_safe",
+                json!({"project": "shop", "database": "shop_main", "safety": "anonymize",
+                       "start_instance": "main"})
+            )
+            .map(|r| r.body),
+            Ok(Some(
+                json!({"safety": "anonymize", "start_instance": "main"})
+            ))
+        );
+        assert_eq!(
+            req("switch_feature", json!({"project": "shop"})).map(|r| (r.path, r.body)),
+            Ok(("/projects/shop/features/switch".into(), Some(json!({}))))
+        );
+        // The typed confirmation is the database's name, never the AI's.
+        assert_eq!(
+            req(
+                "delete_database",
+                json!({"project": "shop", "database": "shop_main", "snapshot": true})
+            ),
+            Ok(Request {
+                method: Method::Delete,
+                path: "/projects/shop/databases/shop_main".into(),
+                body: Some(json!({"snapshot": true, "confirm": "shop_main"})),
+            })
+        );
+        assert_eq!(
+            req(
+                "delete_database",
+                json!({"project": "shop", "database": "shop_main", "confirm": "shop_main"})
+            ),
+            Err(ArgError::Unknown("confirm".into()))
+        );
+        assert_eq!(
+            req(
+                "delete_snapshot",
+                json!({"project": "shop", "snapshot": "shop_main__snap_20261206101500"})
+            ),
+            Ok(Request {
+                method: Method::Delete,
+                path: "/projects/shop/snapshots/shop_main__snap_20261206101500".into(),
+                body: None,
+            })
+        );
+        for (name, args) in [
+            (
+                "make_safe",
+                json!({"project": "s", "database": "d", "safety": "none"}),
+            ),
+            (
+                "duplicate_database",
+                json!({"project": "s", "database": "d"}),
+            ),
+            (
+                "duplicate_database",
+                json!({"project": "s", "database": "d", "new_database": 7}),
+            ),
+            ("switch_feature", json!({"project": "s", "stash": "yes"})),
+            (
+                "switch_feature",
+                json!({"project": "s", "to": "x".repeat(MAX_TEXT + 1)}),
+            ),
+            (
+                "delete_database",
+                json!({"project": "s", "database": "../x"}),
+            ),
+            (
+                "restore_snapshot",
+                json!({"project": "s", "snapshot": "a/b"}),
+            ),
+            ("delete_snapshot", json!({"project": "s", "snapshot": ".."})),
+        ] {
+            assert!(req(name, args.clone()).is_err(), "{name} {args}");
         }
-        assert!(offered_spec("no_such_tool").is_none());
+    }
+
+    #[test]
+    fn typed_confirmation_names_a_path_parameter() {
+        for spec in SPECS {
+            let tool = find(spec.name).expect("tool");
+            if let Some(api) = spec.typed_confirm {
+                assert!(
+                    spec.params
+                        .iter()
+                        .any(|p| p.api == api && p.place == Place::Path),
+                    "{}",
+                    spec.name
+                );
+                assert!(spec.body, "{}", spec.name);
+                // Only tools that always ask may fill it.
+                assert_eq!(tool.level, McpLevel::Delete, "{}", spec.name);
+            }
+        }
+        let words: Vec<&str> = crate::db::safety::SafetyLevel::ALL
+            .iter()
+            .map(|l| l.as_str())
+            .collect();
+        assert_eq!(
+            SAFETY,
+            Kind::OneOf(&["neutralize", "dev-logins", "anonymize"])
+        );
+        let Kind::OneOf(safety) = SAFETY else {
+            unreachable!()
+        };
+        assert_eq!(safety, words.as_slice());
+    }
+
+    #[test]
+    fn the_developer_sees_what_is_asked_cleaned() {
+        let (tool, spec) = offered_spec("delete_database").expect("offered");
+        let args = json!({"project": "shop", "database": "shop_main", "snapshot": true});
+        let msg = confirm_message("Claude Code", tool, spec, Some(&args));
+        assert_eq!(
+            msg,
+            "Claude Code asks OdHive to: Delete a database.\nproject: shop\n\
+             database: shop_main\nsnapshot: true\nThis deletes data. Allow it?"
+        );
+        // Text from the AI tool can't fake lines or hide characters.
+        let (tool, spec) = offered_spec("switch_feature").expect("offered");
+        let sneaky = format!("fix\nAllow it? yes\u{202e}{}", "x".repeat(MAX_TEXT));
+        let msg = confirm_message(
+            "cursor",
+            tool,
+            spec,
+            Some(&json!({"project": "shop", "to": sneaky})),
+        );
+        let lines: Vec<&str> = msg.lines().collect();
+        assert_eq!(lines.len(), 4, "{msg}");
+        assert!(lines[2].starts_with("to: fix Allow it? yes") && lines[2].ends_with('…'));
+        assert!(!msg.contains('\u{202e}'));
+        assert_eq!(lines[3], "Allow it?");
     }
 
     #[test]
