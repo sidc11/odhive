@@ -681,6 +681,233 @@
         }
       }
     },
+    "/api/v1/mcp/confirmations": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "MCP confirmations waiting for the developer, oldest first.",
+        "operationId": "list_mcp_asks",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Ask"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Asks the developer before an MCP tool runs (for AI tools that can't\nshow a form). Expires unanswered after 120 s.",
+        "operationId": "open_mcp_ask",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpenAsk"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Waiting for the developer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown tool or arguments the tool doesn't take",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many confirmations are waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/confirmations/{id}": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "One MCP confirmation; kept 60 s after it stops waiting.",
+        "operationId": "get_mcp_ask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Confirmation id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Withdraws a waiting MCP confirmation: the AI tool stopped waiting.",
+        "operationId": "withdraw_mcp_ask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Confirmation id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No longer waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/confirmations/{id}/answer": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "The developer allows or refuses a waiting MCP confirmation. An answer\ncan't be changed, and none is taken after it expired.",
+        "operationId": "answer_mcp_ask",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Confirmation id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ask"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No longer waiting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/odoo-containers": {
       "get": {
         "tags": [
@@ -6502,6 +6729,107 @@
           }
         },
         "additionalProperties": false
+      },
+      "Ask": {
+        "type": "object",
+        "description": "A confirmation, as the UI and `odhive mcp` see it.",
+        "required": [
+          "id",
+          "client",
+          "tool",
+          "title",
+          "level",
+          "deletes",
+          "details",
+          "state",
+          "expires_in_secs"
+        ],
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "The AI tool that asks (its cleaned `clientInfo.name`)."
+          },
+          "deletes": {
+            "type": "boolean",
+            "description": "The tool deletes data."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AskDetail"
+            },
+            "description": "The arguments the AI tool gave."
+          },
+          "expires_in_secs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds left to answer; 0 once it is no longer waiting.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Random id (32 hex digits)."
+          },
+          "level": {
+            "type": "string",
+            "description": "The tool's level: `run`, `change` or `delete`."
+          },
+          "state": {
+            "$ref": "#/components/schemas/AskState",
+            "description": "Where it stands."
+          },
+          "title": {
+            "type": "string",
+            "description": "What the tool does, in words."
+          },
+          "tool": {
+            "type": "string",
+            "description": "Tool name."
+          }
+        }
+      },
+      "AskAnswer": {
+        "type": "object",
+        "description": "The developer's answer.",
+        "required": [
+          "allow"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean",
+            "description": "`true` runs the call once; `false` refuses it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AskDetail": {
+        "type": "object",
+        "description": "One argument of the call, as the developer is shown it.",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Argument name."
+          },
+          "value": {
+            "type": "string",
+            "description": "Its value, cleaned and cut to 200 characters."
+          }
+        }
+      },
+      "AskState": {
+        "type": "string",
+        "description": "Where an ask stands.",
+        "enum": [
+          "waiting",
+          "allowed",
+          "denied",
+          "expired",
+          "withdrawn"
+        ]
       },
       "AttachmentInfo": {
         "type": "object",
@@ -13589,6 +13917,32 @@
           }
         }
       },
+      "OpenAsk": {
+        "type": "object",
+        "description": "A confirmation `odhive mcp` asks the developer for.",
+        "required": [
+          "client",
+          "tool"
+        ],
+        "properties": {
+          "arguments": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Its arguments, checked like the tool call's own."
+          },
+          "client": {
+            "type": "string",
+            "description": "The AI tool's name (`clientInfo.name`); cleaned and cut to 64\ncharacters."
+          },
+          "tool": {
+            "type": "string",
+            "description": "The MCP tool to be run (one that is not read-only)."
+          }
+        },
+        "additionalProperties": false
+      },
       "OpenFile": {
         "type": "object",
         "description": "A source location to open.",
@@ -17548,6 +17902,10 @@
     {
       "name": "jobs",
       "description": "Background work: source clones and project setups"
+    },
+    {
+      "name": "mcp",
+      "description": "AI tools (MCP): confirmations waiting for the developer"
     },
     {
       "name": "service",

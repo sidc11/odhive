@@ -17,6 +17,7 @@ pub mod features;
 pub mod instances;
 mod jobs;
 pub mod mail;
+pub mod mcp;
 pub mod modules;
 pub mod odoo_containers;
 pub mod options;
@@ -67,6 +68,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "presets", description = "Project presets: a project's setup as one shareable file, without secrets or paths"),
         (name = "tests", description = "Running projects' Odoo tests on throwaway databases"),
         (name = "jobs", description = "Background work: source clones and project setups"),
+        (name = "mcp", description = "AI tools (MCP): confirmations waiting for the developer"),
         (name = "service", description = "The OdHive service itself"),
     ),
     components(schemas(ws::ClientMessage, ws::ServerMessage))
@@ -168,6 +170,9 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(instances::decline_fix))
         .routes(routes!(instances::logs))
         .routes(routes!(settings::get, settings::put))
+        .routes(routes!(mcp::list, mcp::open))
+        .routes(routes!(mcp::get, mcp::withdraw))
+        .routes(routes!(mcp::answer))
         .routes(routes!(ws::upgrade))
 }
 

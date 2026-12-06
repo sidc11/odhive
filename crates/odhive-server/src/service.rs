@@ -76,6 +76,8 @@ struct Inner {
     pg_logs: PgLogs,
     /// The projects' mail catchers.
     mail: Catchers,
+    /// MCP confirmations waiting for the developer (in memory only).
+    mcp_asks: std::sync::Mutex<odhive_core::mcp::ask::Asks>,
 }
 
 /// Tunables of a [`Service`].
@@ -185,6 +187,7 @@ impl Service {
                 pg_unit_dirs: opts.pg_unit_dirs,
                 pg_logs: PgLogs::default(),
                 mail: Catchers::new(manager.registry().clone()),
+                mcp_asks: std::sync::Mutex::default(),
                 manager,
             }),
         }
@@ -435,7 +438,16 @@ impl Service {
             .map_err(|e| ApiError::conflict("mail_catcher_unavailable", e.to_string()))
     }
 
+    /// The MCP confirmations waiting for the developer.
+    pub(crate) fn mcp_asks(&self) -> std::sync::MutexGuard<'_, odhive_core::mcp::ask::Asks> {
+        self.inner
+            .mcp_asks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The mail catchers (their inbox events).
+    #[must_use]
     pub fn mail(&self) -> &Catchers {
         &self.inner.mail
     }

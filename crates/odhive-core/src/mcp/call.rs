@@ -745,6 +745,8 @@ impl std::fmt::Display for ArgError {
     }
 }
 
+impl std::error::Error for ArgError {}
+
 /// The one service request a tool call stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -961,9 +963,8 @@ fn encode(s: &str) -> String {
 }
 
 /// What the developer is asked before a tool that must ask runs: which AI
-/// tool asks, what for, and the arguments it gave. The values come from the
-/// AI tool, so each is cleaned of control and invisible characters and cut
-/// to [`MAX_TEXT`] characters. Call it with arguments [`request`] accepted.
+/// tool asks, what for, and the arguments it gave ([`confirm_details`]).
+/// Call it with arguments [`request`] accepted.
 #[must_use]
 pub fn confirm_message(
     client: &str,
@@ -972,6 +973,24 @@ pub fn confirm_message(
     arguments: Option<&Value>,
 ) -> String {
     let mut out = format!("{client} asks OdHive to: {}.", spec.title);
+    for (name, shown) in confirm_details(spec, arguments) {
+        out.push_str(&format!("\n{name}: {shown}"));
+    }
+    out.push_str(if tool.level == McpLevel::Delete {
+        "\nThis deletes data. Allow it?"
+    } else {
+        "\nAllow it?"
+    });
+    out
+}
+
+/// The arguments an AI tool gave, as the developer is shown them: argument
+/// name and value, in the spec's order. The values come from the AI tool,
+/// so each is cleaned of control and invisible characters and cut to
+/// [`MAX_TEXT`] characters (with `…`).
+#[must_use]
+pub fn confirm_details(spec: &ToolSpec, arguments: Option<&Value>) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
     for p in spec.params {
         let Some(value) = arguments
             .and_then(|a| a.get(p.arg))
@@ -987,13 +1006,8 @@ pub fn confirm_message(
         if super::clean_text(&text, usize::MAX).chars().count() > MAX_TEXT {
             shown.push('…');
         }
-        out.push_str(&format!("\n{}: {shown}", p.arg));
+        out.push((p.arg, shown));
     }
-    out.push_str(if tool.level == McpLevel::Delete {
-        "\nThis deletes data. Allow it?"
-    } else {
-        "\nAllow it?"
-    });
     out
 }
 

@@ -46,11 +46,13 @@
 //! [`confirm_route`]: through MCP **elicitation** (`elicitation/create`, a
 //! yes / no form the AI tool shows to the person, not to the model) when the
 //! client announced the `elicitation` capability and the protocol version
-//! has it; otherwise a desktop notification plus a prompt in the OdHive UI.
-//! No answer within [`CONFIRM_TIMEOUT_SECS`] is a "no".
+//! has it; otherwise in OdHive itself: the service keeps the question
+//! ([`ask`], `/mcp/confirmations`) for a desktop notification and a prompt in
+//! the OdHive UI. No answer within [`CONFIRM_TIMEOUT_SECS`] is a "no".
 
 use serde::{Deserialize, Serialize};
 
+pub mod ask;
 pub mod call;
 
 /// Name `odhive mcp` gives itself in `initialize` (`serverInfo.name`).
