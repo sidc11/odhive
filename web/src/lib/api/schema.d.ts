@@ -320,6 +320,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What AI tools may do: `[mcp]` in `config.toml`. */
+        get: operations["get_mcp_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/access/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turns AI access back on, with the level it had. */
+        post: operations["connect_mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/access/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * **Disconnect all**: turns AI access off at once (`[mcp] enabled =
+         *     false`; every MCP call is refused from the next one on) and denies every
+         *     confirmation still waiting.
+         */
+        post: operations["disconnect_mcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The AI tool calls `odhive mcp` handled, newest first: tool, resource or
+         *     prompt, client, arguments with secrets masked, and how each ended. Kept
+         *     in memory only (the newest 500).
+         */
+        get: operations["list_mcp_activity"];
+        put?: never;
+        /**
+         * Records one call `odhive mcp` handled. The report is cleaned and every
+         *     secret-looking value masked before it is kept.
+         */
+        post: operations["record_mcp_activity"];
+        /** Forgets the recorded AI activity. */
+        delete: operations["clear_mcp_activity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mcp/confirmations": {
         parameters: {
             query?: never;
@@ -4369,6 +4450,82 @@ export interface components {
             /** @description When it was written (UTC). */
             at: string;
         };
+        /** @description One call, as the AI activity page shows it. */
+        McpActivity: {
+            /** @description The arguments, cleaned, with secret values masked. */
+            arguments: components["schemas"]["AskDetail"][];
+            /** @description The developer was asked first. */
+            asked: boolean;
+            /**
+             * Format: int64
+             * @description When it was recorded (Unix seconds).
+             */
+            at: number;
+            /** @description The AI tool (cleaned name). */
+            client: string;
+            /** @description Why it failed or was refused (cleaned, secrets masked). */
+            detail?: string | null;
+            /** @description What was used. */
+            kind: components["schemas"]["McpActivityKind"];
+            /** @description Arguments left out beyond [`MAX_ARGUMENTS`]. */
+            more_arguments: number;
+            /** @description The tool, resource or prompt name (cleaned). */
+            name: string;
+            /** @description How it ended. */
+            outcome: components["schemas"]["McpOutcome"];
+            /**
+             * Format: int64
+             * @description Number of the entry; grows by one per call while the service runs.
+             */
+            seq: number;
+        };
+        /**
+         * @description What the AI tool used.
+         * @enum {string}
+         */
+        McpActivityKind: "tool" | "resource" | "prompt";
+        /** @description One call, as `odhive mcp` reports it. */
+        McpActivityReport: {
+            /** @description The arguments it was given (a resource's: its `uri`). */
+            arguments?: Record<string, never> | null;
+            /**
+             * @description The developer was asked first (and, unless the outcome says
+             *     otherwise, said yes).
+             */
+            asked?: boolean;
+            /** @description The AI tool's name (`clientInfo.name`). */
+            client: string;
+            /** @description Why it failed or was refused. */
+            detail?: string | null;
+            /** @description What was used. */
+            kind: components["schemas"]["McpActivityKind"];
+            /** @description The tool, resource or prompt name. */
+            name: string;
+            /** @description How it ended. */
+            outcome: components["schemas"]["McpOutcome"];
+        };
+        /**
+         * @description What an AI tool may do, lowest first. Each level includes the ones below.
+         * @enum {string}
+         */
+        McpLevel: "read" | "run" | "change" | "delete";
+        /**
+         * @description How a call ended.
+         * @enum {string}
+         */
+        McpOutcome: "done" | "failed" | "invalid" | "denied" | "declined" | "no_answer" | "cancelled" | "not_asked";
+        /** @description `[mcp]` in `config.toml`. Not written while it is the default. */
+        McpSettings: {
+            /**
+             * @description Tools at this level or above ask the developer first. Delete-level
+             *     tools always ask, even when this is set to `delete`.
+             */
+            confirm_from?: components["schemas"]["McpLevel"];
+            /** @description MCP on. **Disconnect all** sets it to `false`: every call is refused. */
+            enabled?: boolean;
+            /** @description Highest level a tool may have. */
+            level?: components["schemas"]["McpLevel"];
+        };
         /** @description Modules to install and to update in one restart. */
         ModuleActions: {
             /** @description Technical names to install (`-i`; not `all`). */
@@ -6921,6 +7078,142 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
+            };
+        };
+    };
+    get_mcp_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettings"];
+                };
+            };
+        };
+    };
+    connect_mcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI access is on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettings"];
+                };
+            };
+        };
+    };
+    disconnect_mcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description AI access is off */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettings"];
+                };
+            };
+        };
+    };
+    list_mcp_activity: {
+        parameters: {
+            query?: {
+                /** @description Entries to return, 1–500 (default 100). */
+                limit?: number;
+                /** @description Only entries with a larger `seq` (default: all). */
+                after?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpActivity"][];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    record_mcp_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpActivityReport"];
+            };
+        };
+        responses: {
+            /** @description Recorded */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpActivity"];
+                };
+            };
+        };
+    };
+    clear_mcp_activity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cleared */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -16,6 +16,10 @@ export type ApiError = Schemas['ErrorBody']
 export type Health = Schemas['Health']
 /** A question an AI tool asks the developer through `odhive mcp`. */
 export type McpAsk = Schemas['Ask']
+/** One AI tool call `odhive mcp` handled, arguments masked. */
+export type McpActivity = Schemas['McpActivity']
+/** What AI tools may do: `[mcp]` in `config.toml`. */
+export type McpAccess = Schemas['McpSettings']
 export type SourceEntry = Schemas['SourceEntry']
 export type NewSource = Schemas['NewSource']
 export type SchemaInfo = Schemas['SchemaInfo']

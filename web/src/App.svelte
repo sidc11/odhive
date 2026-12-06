@@ -16,6 +16,7 @@
   import DatabasesPage from './pages/DatabasesPage.svelte'
   import FeaturesPage from './pages/FeaturesPage.svelte'
   import Environment from './pages/Environment.svelte'
+  import AiActivityPage from './pages/AiActivityPage.svelte'
   import HelpPage from './pages/HelpPage.svelte'
   import AboutPage from './pages/AboutPage.svelte'
   import { helpTopic } from './lib/help/topics'
@@ -41,6 +42,8 @@
         return 'New project from preset · OdHive'
       case 'environment':
         return 'Environment · OdHive'
+      case 'ai_activity':
+        return 'AI activity · OdHive'
       case 'project':
         return `${route.project} · OdHive`
       case 'instance':
@@ -91,6 +94,8 @@
     {#key route.from}<NewFromPreset from={route.from} />{/key}
   {:else if route.name === 'environment'}
     <Environment />
+  {:else if route.name === 'ai_activity'}
+    <AiActivityPage />
   {:else if route.name === 'project'}
     <ProjectPage name={route.project} />
   {:else if route.name === 'instance'}

@@ -68,7 +68,7 @@ pub const MUTATION_HEADER: &str = "x-odhive";
         (name = "presets", description = "Project presets: a project's setup as one shareable file, without secrets or paths"),
         (name = "tests", description = "Running projects' Odoo tests on throwaway databases"),
         (name = "jobs", description = "Background work: source clones and project setups"),
-        (name = "mcp", description = "AI tools (MCP): confirmations waiting for the developer"),
+        (name = "mcp", description = "AI tools (MCP): confirmations waiting for the developer, the activity log and Disconnect all"),
         (name = "service", description = "The OdHive service itself"),
     ),
     components(schemas(ws::ClientMessage, ws::ServerMessage))
@@ -175,6 +175,10 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mcp::list, mcp::open))
         .routes(routes!(mcp::get, mcp::withdraw))
         .routes(routes!(mcp::answer))
+        .routes(routes!(mcp::activity, mcp::record, mcp::clear_activity))
+        .routes(routes!(mcp::access))
+        .routes(routes!(mcp::disconnect))
+        .routes(routes!(mcp::connect))
         .routes(routes!(ws::upgrade))
 }
 

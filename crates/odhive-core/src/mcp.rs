@@ -53,6 +53,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod ask;
+pub mod audit;
 pub mod call;
 pub mod data;
 pub mod resource;
@@ -78,7 +79,18 @@ pub const MAX_CLIENT_NAME: usize = 64;
 
 /// What an AI tool may do, lowest first. Each level includes the ones below.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Serialize,
+    Deserialize,
+    utoipa::ToSchema,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum McpLevel {
@@ -116,7 +128,7 @@ impl std::fmt::Display for McpLevel {
 }
 
 /// `[mcp]` in `config.toml`. Not written while it is the default.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct McpSettings {
     /// MCP on. **Disconnect all** sets it to `false`: every call is refused.
     #[serde(default = "on")]

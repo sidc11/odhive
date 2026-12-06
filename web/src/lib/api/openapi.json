@@ -681,6 +681,167 @@
         }
       }
     },
+    "/api/v1/mcp/access": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "What AI tools may do: `[mcp]` in `config.toml`.",
+        "operationId": "get_mcp_access",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/access/connect": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Turns AI access back on, with the level it had.",
+        "operationId": "connect_mcp",
+        "responses": {
+          "200": {
+            "description": "AI access is on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/access/disconnect": {
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "**Disconnect all**: turns AI access off at once (`[mcp] enabled =\nfalse`; every MCP call is refused from the next one on) and denies every\nconfirmation still waiting.",
+        "operationId": "disconnect_mcp",
+        "responses": {
+          "200": {
+            "description": "AI access is off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/activity": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "The AI tool calls `odhive mcp` handled, newest first: tool, resource or\nprompt, client, arguments with secrets masked, and how each ended. Kept\nin memory only (the newest 500).",
+        "operationId": "list_mcp_activity",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Entries to return, 1–500 (default 100).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Only entries with a larger `seq` (default: all).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpActivity"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Records one call `odhive mcp` handled. The report is cleaned and every\nsecret-looking value masked before it is kept.",
+        "operationId": "record_mcp_activity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpActivityReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpActivity"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "Forgets the recorded AI activity.",
+        "operationId": "clear_mcp_activity",
+        "responses": {
+          "204": {
+            "description": "Cleared"
+          }
+        }
+      }
+    },
     "/api/v1/mcp/confirmations": {
       "get": {
         "tags": [
@@ -12934,6 +13095,172 @@
         ],
         "description": "What a line OdHive wrote into an instance's log reports, and when."
       },
+      "McpActivity": {
+        "type": "object",
+        "description": "One call, as the AI activity page shows it.",
+        "required": [
+          "seq",
+          "at",
+          "client",
+          "kind",
+          "name",
+          "arguments",
+          "more_arguments",
+          "outcome",
+          "asked"
+        ],
+        "properties": {
+          "arguments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AskDetail"
+            },
+            "description": "The arguments, cleaned, with secret values masked."
+          },
+          "asked": {
+            "type": "boolean",
+            "description": "The developer was asked first."
+          },
+          "at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it was recorded (Unix seconds).",
+            "minimum": 0
+          },
+          "client": {
+            "type": "string",
+            "description": "The AI tool (cleaned name)."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed or was refused (cleaned, secrets masked)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/McpActivityKind",
+            "description": "What was used."
+          },
+          "more_arguments": {
+            "type": "integer",
+            "description": "Arguments left out beyond [`MAX_ARGUMENTS`].",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "description": "The tool, resource or prompt name (cleaned)."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/McpOutcome",
+            "description": "How it ended."
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of the entry; grows by one per call while the service runs.",
+            "minimum": 0
+          }
+        }
+      },
+      "McpActivityKind": {
+        "type": "string",
+        "description": "What the AI tool used.",
+        "enum": [
+          "tool",
+          "resource",
+          "prompt"
+        ]
+      },
+      "McpActivityReport": {
+        "type": "object",
+        "description": "One call, as `odhive mcp` reports it.",
+        "required": [
+          "client",
+          "kind",
+          "name",
+          "outcome"
+        ],
+        "properties": {
+          "arguments": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The arguments it was given (a resource's: its `uri`)."
+          },
+          "asked": {
+            "type": "boolean",
+            "description": "The developer was asked first (and, unless the outcome says\notherwise, said yes)."
+          },
+          "client": {
+            "type": "string",
+            "description": "The AI tool's name (`clientInfo.name`)."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed or was refused."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/McpActivityKind",
+            "description": "What was used."
+          },
+          "name": {
+            "type": "string",
+            "description": "The tool, resource or prompt name."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/McpOutcome",
+            "description": "How it ended."
+          }
+        },
+        "additionalProperties": false
+      },
+      "McpLevel": {
+        "type": "string",
+        "description": "What an AI tool may do, lowest first. Each level includes the ones below.",
+        "enum": [
+          "read",
+          "run",
+          "change",
+          "delete"
+        ]
+      },
+      "McpOutcome": {
+        "type": "string",
+        "description": "How a call ended.",
+        "enum": [
+          "done",
+          "failed",
+          "invalid",
+          "denied",
+          "declined",
+          "no_answer",
+          "cancelled",
+          "not_asked"
+        ]
+      },
+      "McpSettings": {
+        "type": "object",
+        "description": "`[mcp]` in `config.toml`. Not written while it is the default.",
+        "properties": {
+          "confirm_from": {
+            "$ref": "#/components/schemas/McpLevel",
+            "description": "Tools at this level or above ask the developer first. Delete-level\ntools always ask, even when this is set to `delete`."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "MCP on. **Disconnect all** sets it to `false`: every call is refused."
+          },
+          "level": {
+            "$ref": "#/components/schemas/McpLevel",
+            "description": "Highest level a tool may have."
+          }
+        }
+      },
       "ModuleActions": {
         "type": "object",
         "description": "Modules to install and to update in one restart.",
@@ -18069,7 +18396,7 @@
     },
     {
       "name": "mcp",
-      "description": "AI tools (MCP): confirmations waiting for the developer"
+      "description": "AI tools (MCP): confirmations waiting for the developer, the activity log and Disconnect all"
     },
     {
       "name": "service",

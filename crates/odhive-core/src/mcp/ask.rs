@@ -239,6 +239,20 @@ impl Asks {
         self.finish(now, id, AskState::Withdrawn)
     }
 
+    /// Denies every waiting ask at once (**Disconnect all**); how many.
+    pub fn deny_all(&mut self, now: Instant) -> usize {
+        self.tidy(now);
+        let mut n = 0;
+        for e in &mut self.entries {
+            if e.ask.state == AskState::Waiting {
+                e.ask.state = AskState::Denied;
+                e.finished = Some(now);
+                n += 1;
+            }
+        }
+        n
+    }
+
     fn finish(&mut self, now: Instant, id: &str, state: AskState) -> Result<Ask, AskError> {
         self.tidy(now);
         let entry = self
@@ -501,6 +515,34 @@ mod tests {
         asks.answer(now, &first.id, false).expect("deny");
         asks.open(now, "c", "delete_database", Some(&drop_args()))
             .expect("room again");
+    }
+
+    #[test]
+    fn disconnect_all_denies_every_waiting_ask() {
+        let mut asks = Asks::default();
+        let now = Instant::now();
+        let a = asks
+            .open(now, "c", "delete_database", Some(&drop_args()))
+            .expect("open");
+        let b = asks
+            .open(now, "c", "delete_database", Some(&drop_args()))
+            .expect("open");
+        asks.answer(now, &a.id, true).expect("answer");
+        assert_eq!(asks.deny_all(now), 1, "only the waiting one");
+        assert_eq!(
+            asks.get(now, &a.id).map(|x| x.state),
+            Some(AskState::Allowed)
+        );
+        assert_eq!(
+            asks.get(now, &b.id).map(|x| x.state),
+            Some(AskState::Denied)
+        );
+        assert_eq!(
+            asks.answer(now, &b.id, true),
+            Err(AskError::NotWaiting(AskState::Denied)),
+            "no yes after Disconnect all"
+        );
+        assert_eq!(asks.deny_all(now), 0);
     }
 
     #[test]

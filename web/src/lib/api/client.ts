@@ -697,6 +697,33 @@ export class ApiClient {
     return this.post(`/mcp/confirmations/${segment(id)}/answer`, { allow })
   }
 
+  // AI activity (every MCP call) and Disconnect all
+
+  /** AI tool calls, newest first (`after`: only entries with a larger `seq`). */
+  mcpActivity(query: Query<'list_mcp_activity'> = {}): Promise<Ok<'list_mcp_activity', 200>> {
+    return this.get('/mcp/activity', query)
+  }
+
+  /** Forgets the recorded AI activity. */
+  clearMcpActivity(): Promise<void> {
+    return this.call('DELETE', '/mcp/activity')
+  }
+
+  /** What AI tools may do (`[mcp]` in `config.toml`). */
+  mcpAccess(): Promise<Ok<'get_mcp_access', 200>> {
+    return this.get('/mcp/access')
+  }
+
+  /** Disconnect all: AI access off at once, waiting questions denied. */
+  disconnectMcp(): Promise<Ok<'disconnect_mcp', 200>> {
+    return this.post('/mcp/access/disconnect')
+  }
+
+  /** Turns AI access back on, with the level it had. */
+  connectMcp(): Promise<Ok<'connect_mcp', 200>> {
+    return this.post('/mcp/access/connect')
+  }
+
   // Jobs
 
   listJobs():Promise<Ok<'list_jobs', 200>> {

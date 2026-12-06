@@ -78,6 +78,7 @@ struct Inner {
     mail: Catchers,
     /// MCP confirmations waiting for the developer (in memory only).
     mcp_asks: std::sync::Mutex<odhive_core::mcp::ask::Asks>,
+    mcp_activity: std::sync::Mutex<odhive_core::mcp::audit::McpActivityLog>,
 }
 
 /// Tunables of a [`Service`].
@@ -188,6 +189,7 @@ impl Service {
                 pg_logs: PgLogs::default(),
                 mail: Catchers::new(manager.registry().clone()),
                 mcp_asks: std::sync::Mutex::default(),
+                mcp_activity: std::sync::Mutex::default(),
                 manager,
             }),
         }
@@ -442,6 +444,16 @@ impl Service {
     pub(crate) fn mcp_asks(&self) -> std::sync::MutexGuard<'_, odhive_core::mcp::ask::Asks> {
         self.inner
             .mcp_asks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The AI tool calls `odhive mcp` reported (the AI activity page).
+    pub(crate) fn mcp_activity(
+        &self,
+    ) -> std::sync::MutexGuard<'_, odhive_core::mcp::audit::McpActivityLog> {
+        self.inner
+            .mcp_activity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }

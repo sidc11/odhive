@@ -10,6 +10,7 @@ import { FeatureDialogs, FeatureStore } from './features/features.svelte'
 import { JobsStore } from './jobs.svelte'
 import { LiveConnection } from './live.svelte'
 import { MailAlerts } from './mail/mail.svelte'
+import { ActivityStore } from './mcp/activity.svelte'
 import { AsksStore } from './mcp/asks.svelte'
 import { StreamPool } from './logs/pool'
 import { Notifier } from './notices'
@@ -56,6 +57,8 @@ export const mailAlerts = new MailAlerts({ open: (project) => router.navigate(ro
 
 /** Questions AI tools ask the developer through `odhive mcp`. */
 export const mcpAsks = new AsksStore(api, toasts)
+/** Every call AI tools made through `odhive mcp`, and Disconnect all. */
+export const mcpActivity = new ActivityStore(api, toasts)
 
 /** Wait after a stale event before asking for a snapshot (events come in bursts). */
 export const RESYNC_DELAY_MS = 200
