@@ -499,6 +499,9 @@ mod tests {
             "odhive feature switch shop invoice-qr --stash",
             "odhive feature switch shop --base",
             "odhive feature finish shop invoice-qr",
+            "odhive preset export shop -o odhive-preset.toml",
+            "odhive project create --preset odhive-preset.toml",
+            "odhive project create --preset odhive-preset.toml shop2 --yes --no-setup",
         ] {
             assert!(readme.contains(command), "{command}");
         }

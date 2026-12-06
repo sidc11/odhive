@@ -24,6 +24,7 @@ const HELP = [
   'help:reload',
   'help:tests',
   'help:features',
+  'help:presets',
   'help:databases',
   'help:client-database',
   'help:mail',
@@ -60,6 +61,7 @@ describe('buildCommands', () => {
     expect(search(commands, 'anonymize')[0]?.command.id).toBe('help:client-database')
     expect(search(commands, 'junit')[0]?.command.id).toBe('help:tests')
     expect(search(commands, 'stash')[0]?.command.id).toBe('help:features')
+    expect(search(commands, 'odhive-preset.toml')[0]?.command.id).toBe('help:presets')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()

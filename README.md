@@ -164,6 +164,15 @@ The **Help** page inside OdHive walks through everything below.
   haven't committed is stashed and comes back when you return, never thrown
   away. **Finish** deletes a merged branch and keeps or drops its database.
   Also `odhive feature list | new | switch | finish`.
+- **Project presets** — export a project's setup as one `odhive-preset.toml`
+  (Odoo version and edition, addons repositories and branches, Python, where
+  Odoo and PostgreSQL run, `odoo.conf` settings, Smart Reload and the mail
+  catcher) with no passwords, tokens or folders of your computer in it. A
+  teammate imports it as a new project after a review that lists everything
+  the import will do; nothing runs before they confirm, and a preset never runs
+  scripts or hooks. A preset committed as `.odhive/preset.toml` in an addons
+  repository is offered on the project page. Also `odhive preset export` and
+  `odhive project create --preset`.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -345,6 +354,23 @@ database with `-u` of the modules whose files differ between the branches;
 if a step fails, the previous branch and database are put back. Features are
 stored in `odhive.toml` under `[[features]]`; `odhive test shop --changed`
 tests the modules changed on the current feature.
+
+### Sharing a project setup
+
+```sh
+odhive preset export shop -o odhive-preset.toml   # -o - prints it; an existing file is never replaced
+odhive project create --preset odhive-preset.toml             # review, confirm, import
+odhive project create --preset odhive-preset.toml shop2 --yes --no-setup
+```
+
+A preset is untrusted input: every field is checked and the whole file is
+refused when one is wrong — git addresses only `https` / `ssh` (no `file://`,
+no local folders, no passwords in them), branch and folder names that can't
+be read as options or leave the project, `odoo.conf` settings Odoo 19 / 20
+knows and that hold no secret or path, at most 64 KiB, no unknown keys.
+Repositories are cloned into `projects/<name>/repos/` with git hooks and
+submodules off. An Enterprise preset needs your own Enterprise source; a
+preset never carries it.
 
 ### Opening files from tracebacks
 

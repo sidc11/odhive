@@ -14,6 +14,7 @@ export const HELP_TOPIC_IDS = [
   'reload',
   'tests',
   'features',
+  'presets',
   'databases',
   'client-database',
   'mail',
@@ -603,6 +604,89 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive feature finish shop invoice-qr'),
           command('odhive test shop --changed'),
           p('`new` takes `--branch`, `--instance`, `--repo` (once per repository), `--empty` or `--safety`, and `--stop-instances`. Without `--stash`, `switch` refuses uncommitted work before anything stops; `--snapshot` keeps a copy of the database you leave. `finish --drop-database` asks for the database’s name (`--yes` skips that).'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'presets',
+    group: 'How to',
+    title: 'Sharing a project setup',
+    summary: 'Export a project’s setup as one preset file a teammate can start the same project from, with no passwords and no folders of your computer in it.',
+    keywords: ['preset', 'presets', 'share', 'export', 'import', 'teammate', 'team', 'setup', 'odhive-preset.toml', 'template'],
+    sections: [
+      {
+        id: 'what',
+        heading: 'What a preset holds',
+        blocks: [
+          p('A preset is one small text file, `odhive-preset.toml`. A teammate who imports it gets a project like yours:'),
+          list(
+            'the Odoo version (19 or 20) and edition, Community or Enterprise — never the Enterprise source itself',
+            'your addons repositories, as their git address (`https` or `ssh`) and branch',
+            'the Python version, and whether Odoo runs on the computer or in a container',
+            'where PostgreSQL runs: on the computer, or in a container of a given version',
+            'the Odoo settings of `odoo.conf`, and Smart Reload and the mail catcher',
+          ),
+          p('What never goes in: passwords, tokens and `admin_passwd`, user names and passwords in git addresses, folders of your computer, PostgreSQL’s address and login, environment variables, and anything from a database.'),
+        ],
+      },
+      {
+        id: 'export',
+        heading: 'Export a preset',
+        blocks: [
+          steps(
+            'Open the project. Under **Share this setup**, press **Export preset**.',
+            'Press **Save odhive-preset.toml**, or open **Show the file** to read it first.',
+            'Send the file to your teammate, or commit it to an addons repository (below).',
+          ),
+          p('**Left out** lists what didn’t go in and why: an addons folder that isn’t a git repository with an address to clone from, or a setting that holds a password or a folder. Settings are named there, never their values.'),
+        ],
+      },
+      {
+        id: 'import',
+        heading: 'Start a project from a preset',
+        blocks: [
+          steps(
+            'On the New project page, press **New project from preset…** (also in Ctrl+K).',
+            '**Choose the file**, or paste it under **Or paste it**. Type a **Project name**, or leave it empty to use the name the preset suggests.',
+            'Press **Review**. OdHive lists everything the import will do on this computer, in order: the project it creates, each repository it clones, the containers, the Python environment and packages, the settings it writes. Nothing has run yet.',
+            'If the review shows **Fix these first** — no Odoo source of that version registered, a project with that name already there — fix it and review again.',
+            'Press **Import**. Clear **Set up Python and install Odoo’s packages at the end** to do that later from the project page.',
+          ),
+          p('**Cancel import** stops it while it runs: repositories cloned so far are removed and no project is made. If setting up Python fails or is cancelled after the project was made, the project stays; set it up again from its page. Once it is done, press **Open project**.'),
+          tip('An Enterprise preset needs your own Enterprise source: register it first. A preset never carries it.'),
+        ],
+      },
+      {
+        id: 'safety',
+        heading: 'A preset from someone else',
+        blocks: [
+          p('Treat a preset like any file someone sends you. OdHive checks every line of it and refuses the whole file when one is wrong, naming the line:'),
+          list(
+            'git addresses must be `https://` or `ssh://` (or `user@host:path`); `file://`, folders of the computer and addresses with a password in them are refused',
+            'branch and folder names that could be read as an option or leave the project folder are refused',
+            'a setting must be one Odoo 19 or 20 knows, and never a password or a folder',
+            'a file bigger than 64 KiB, an unknown key, or a newer preset format is refused',
+          ),
+          p('A preset can’t run anything: it has no scripts and no hooks, and git runs no hooks while cloning. Nothing is cloned, installed or created until you press **Import**, and what is imported is exactly what you reviewed.'),
+        ],
+      },
+      {
+        id: 'repository',
+        heading: 'A preset in an addons repository',
+        blocks: [
+          p('Commit the file as `.odhive/preset.toml` in an addons repository. Anyone whose project uses that repository sees, under **Share this setup** on the project page, that the repository shares a setup, and can press **New project from this preset…**. It opens the same review: nothing runs until **Import**.'),
+          p('OdHive reads only that one file. A link in its place is not followed, and nothing else in `.odhive/` is read or run.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive preset export shop -o odhive-preset.toml'),
+          command('odhive project create --preset odhive-preset.toml'),
+          command('odhive project create --preset odhive-preset.toml shop2 --no-setup'),
+          p('`export` never replaces a file that exists, and `-o -` prints the preset. `create --preset` prints the review, stops when something must be fixed first, and asks before it imports; `--yes` skips the question, `--no-setup` leaves Python for later. A preset in a repository is a file like any other: `odhive project create --preset ~/src/team-addons/.odhive/preset.toml`.'),
         ],
       },
     ],

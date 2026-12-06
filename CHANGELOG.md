@@ -9,6 +9,20 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Project presets.** **Share this setup** on a project page exports its
+  setup as `odhive-preset.toml`: Odoo version and edition, addons
+  repositories and branches, Python, where Odoo and PostgreSQL run,
+  `odoo.conf` settings, Smart Reload and the mail catcher. Passwords,
+  tokens, credentials in git addresses, folders of this computer and
+  environment variables stay out, and what was left out is listed. **New
+  project from preset…** checks the file strictly, lists everything the
+  import will do and runs nothing until you press **Import**; git clones run
+  with hooks and submodules off, and a preset never runs scripts. A preset
+  committed as `.odhive/preset.toml` in an addons repository is offered on
+  the project page. `odhive preset export` and `odhive project create
+  --preset` do the same from the terminal. New Help topic "Sharing a project
+  setup".
+
 - **Feature branches.** A project's **Features** page gives each feature a
   git branch of its addons repositories and a database of its own (a
   neutralized copy of the instance's database, never less safe than it, or
