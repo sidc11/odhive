@@ -202,6 +202,10 @@
           data-testid="scope-spec"
         />
       </label>
+    {:else if kind === 'changed'}
+      <p class="max-w-md self-center text-sm text-fg-muted" data-testid="scope-changed">
+        The modules changed on the feature checked out since it left its base branch, uncommitted work included.
+      </p>
     {/if}
     <label class="flex items-center gap-1.5 self-center text-sm" title="Build the database with the dependencies again (after a dependency's code changed)">
       <input type="checkbox" bind:checked={freshBase} />

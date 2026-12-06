@@ -1649,7 +1649,12 @@ export interface paths {
          *     (`/module:Class.method`; a failing class set-up re-runs its class, a
          *     module set-up its module); the record keeps the run it re-ran
          *     (`409 no_test_run` without an earlier run, `409 nothing_failed` when
-         *     nothing failed there). The run never uses one of the project's
+         *     nothing failed there). Scope `changed` tests the modules changed on the
+         *     feature checked out since it left its base branch (working tree against
+         *     `merge-base <base> <branch>`, plus untracked files); the record keeps
+         *     the feature (`409 feature_not_current` when none, or another, is
+         *     checked out, `409 off_branch` when a repository is on another branch,
+         *     `409 nothing_changed` when no module changed). The run never uses one of the project's
          *     databases: it builds (or reuses) a template database with the
          *     dependencies, copies it to a run database, installs the tested modules
          *     there with `--test-enable`, and drops the copy afterwards. Runs left
@@ -5079,6 +5084,14 @@ export interface components {
              *     run record keeps the id it was resolved to.
              */
             run?: string | null;
+        } | {
+            /**
+             * @description The feature; `None` for the current one. The run record keeps
+             *     the feature it was resolved to.
+             */
+            feature?: string | null;
+            /** @enum {string} */
+            kind: "changed";
         };
         /** @description What the server says about itself and the role once logged in. */
         ServerFacts: {
@@ -5426,9 +5439,10 @@ export interface components {
              */
             fresh_base?: boolean;
             /**
-             * @description What to test: one module, several, a tag spec naming its modules, or
+             * @description What to test: one module, several, a tag spec naming its modules,
              *     the tests that failed in an earlier run (`{"kind": "failed"}`, or
-             *     with `"run"` set to that run's id).
+             *     with `"run"` set to that run's id), or the modules changed on the
+             *     feature checked out (`{"kind": "changed"}`).
              */
             scope: components["schemas"]["Scope"];
             /**

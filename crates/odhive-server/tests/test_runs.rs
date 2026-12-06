@@ -743,3 +743,109 @@ async fn a_container_projects_run_needs_containers_on_and_touches_no_engine_whil
     let touched = tokio::time::timeout(Duration::from_millis(200), listener.accept()).await;
     assert!(touched.is_err(), "the engine socket was used");
 }
+
+/// Task 20.7: scope `changed` tests the modules changed on the feature
+/// checked out, against its merge base, and is refused off the feature.
+#[tokio::test(flavor = "multi_thread")]
+async fn changed_scope_tests_the_modules_changed_on_the_current_feature() {
+    use odhive_core::feature::Feature;
+    use odhive_core::feature::manage::{FeatureRuntime, FeatureStore};
+
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    set_up(&env, &api, &pg, 18_413, &[]).await;
+    let dir = env.project_dir("shop");
+    let addons = dir.join("addons");
+    common::git(&addons, &["init", "-q", "-b", "main"]);
+    common::git(&addons, &["add", "."]);
+    common::git(&addons, &["commit", "-q", "-m", "init"]);
+    common::git(&addons, &["branch", "feature/qr"]);
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.addons_paths = vec!["addons".into()];
+    p.features = vec![Feature {
+        name: "qr".into(),
+        branch: "feature/qr".into(),
+        base: "main".into(),
+        instance: "main".into(),
+        database: "shop_main_qr".into(),
+        repos: vec!["addons".into()],
+    }];
+    p.save(&dir).expect("save");
+    let changed = |feature: Option<&str>| match feature {
+        None => json!({ "scope": { "kind": "changed" } }),
+        Some(f) => json!({ "scope": { "kind": "changed", "feature": f } }),
+    };
+
+    // On the base branch, no feature is checked out; bad names never reach
+    // git.
+    for (req, status, code) in [
+        (changed(None), StatusCode::CONFLICT, "feature_not_current"),
+        (
+            changed(Some("qr")),
+            StatusCode::CONFLICT,
+            "feature_not_current",
+        ),
+        (
+            changed(Some("--orphan")),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            changed(Some("../qr")),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            changed(Some("ghost")),
+            StatusCode::NOT_FOUND,
+            "feature_not_found",
+        ),
+    ] {
+        let (got, body) = api.post(RUNS, Some(req.clone())).await;
+        assert_eq!(got, status, "{req}: {body}");
+        assert_eq!(body["error"], code, "{req}: {body}");
+    }
+
+    // The feature is checked out but changed nothing yet.
+    common::git(&addons, &["switch", "-q", "feature/qr"]);
+    let store = FeatureStore::new(&dir);
+    store
+        .save(&FeatureRuntime {
+            current: Some("qr".into()),
+            ..FeatureRuntime::default()
+        })
+        .expect("state");
+    let (status, body) = api.post(RUNS, Some(changed(None))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "nothing_changed", "{body}");
+
+    // Uncommitted work in shop_custom is a change of the feature.
+    std::fs::write(addons.join("shop_custom/models.py"), "x = 1\n").expect("write");
+    let (status, job) = api.post(RUNS, Some(changed(None))).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    let run = &done["result"]["run"];
+    assert_eq!(
+        run["scope"],
+        json!({ "kind": "changed", "feature": "qr" }),
+        "{run}"
+    );
+    assert_eq!(run["modules"], json!(["shop_custom"]), "{run}");
+    assert_eq!(run["spec"], "/shop_custom", "{run}");
+
+    // Switched away outside OdHive: refused, nothing started.
+    common::git(&addons, &["stash", "-q", "--include-untracked"]);
+    common::git(&addons, &["switch", "-q", "main"]);
+    let (status, body) = api.post(RUNS, Some(changed(None))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"], "off_branch", "{body}");
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs.as_array().map(Vec::len), Some(1), "{jobs}");
+}

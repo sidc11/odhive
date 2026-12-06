@@ -645,5 +645,101 @@ pub async fn switch_feature(
     })
 }
 
+/// The modules changed on the checked-out feature (task 20.7): the
+/// test runner's "changed on this feature" scope.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct FeatureChanges {
+    /// The feature.
+    pub feature: String,
+    /// Its branch.
+    pub branch: String,
+    /// The branch it started from.
+    pub base: String,
+    /// Modules holding a file changed since the feature left its base
+    /// (committed, staged, unstaged or untracked), sorted. A module removed
+    /// on the feature is listed too; the caller leaves out the ones its
+    /// module index no longer has.
+    pub modules: BTreeSet<String>,
+    /// Changed files that belong to no module.
+    pub other_files: usize,
+}
+
+/// The modules changed on the feature checked out now: in each of its
+/// repositories, the working tree against `merge-base <base> <branch>`
+/// plus untracked files ([`Git::changed_since_base`]), mapped to modules
+/// of the project's addons paths. Only reads git and `features.json`.
+///
+/// `feature`, when given, must be the current feature: the diff is of the
+/// working tree, so it only describes the feature checked out.
+///
+/// # Errors
+/// [`ManageError::Feature`] for a bad name (checked before anything is
+/// read), [`ManageError::State`], [`ManageError::NoCurrent`],
+/// [`ManageError::NotCurrent`], [`ManageError::NotARepo`],
+/// [`ManageError::Detached`] or [`ManageError::OffBranch`] when a
+/// repository is not on the feature's branch, and git failing (a base
+/// branch that no longer exists among them).
+pub async fn changed_on_feature(
+    git: &Git,
+    store: &FeatureStore,
+    project_dir: &Path,
+    config: &ProjectConfig,
+    feature: Option<&str>,
+) -> Result<FeatureChanges, ManageError> {
+    if let Some(name) = feature {
+        super::validate_feature_name(name)?;
+    }
+    let runtime = store.load()?;
+    let current = runtime
+        .current
+        .as_deref()
+        .and_then(|name| config.features.iter().find(|f| f.name == name));
+    let current = match (current, feature) {
+        (Some(f), None) => f,
+        (Some(f), Some(name)) if f.name == name => f,
+        (_, Some(name)) => {
+            find_feature(config, name)?;
+            return Err(ManageError::NotCurrent(name.to_owned()));
+        }
+        (None, None) => return Err(ManageError::NoCurrent),
+    };
+    let roots = feature_roots(project_dir, config, current)?;
+    let addons = addons_dirs(project_dir, config);
+    let mut changes = FeatureChanges {
+        feature: current.name.clone(),
+        branch: current.branch.clone(),
+        base: current.base.clone(),
+        modules: BTreeSet::new(),
+        other_files: 0,
+    };
+    for root in &roots {
+        let repo = root.display().to_string();
+        match git.current_branch(root).await? {
+            None => return Err(ManageError::Detached { repo }),
+            Some(b) if b != current.branch => {
+                return Err(ManageError::OffBranch {
+                    repo,
+                    branch: b,
+                    expected: current.branch.clone(),
+                });
+            }
+            Some(_) => {}
+        }
+        if !git.branches(root).await?.iter().any(|b| b == &current.base) {
+            return Err(ManageError::NoBranch {
+                repo,
+                branch: current.base.clone(),
+            });
+        }
+        let files = git
+            .changed_since_base(root, &current.base, &current.branch)
+            .await?;
+        let found = changed_modules(root, &addons, &files);
+        changes.modules.extend(found.modules);
+        changes.other_files += found.other_files;
+    }
+    Ok(changes)
+}
+
 #[cfg(test)]
 mod tests;

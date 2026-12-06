@@ -493,6 +493,7 @@ mod tests {
         for command in [
             "odhive test shop --module my_module",
             "odhive test shop --failed",
+            "odhive test shop --changed",
             "odhive test-watch shop on",
         ] {
             assert!(readme.contains(command), "{command}");

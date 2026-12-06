@@ -436,7 +436,7 @@ export const HELP_TOPICS: HelpTopic[] = [
     group: 'How to',
     title: 'Running tests',
     summary: 'Run your modules’ Odoo tests on a throwaway database and re-run only what failed.',
-    keywords: ['test', 'tests', 'unittest', 'test-tags', 'failed', 'junit', 'ci', 'tour', 'chrome', 'watch'],
+    keywords: ['test', 'tests', 'unittest', 'test-tags', 'failed', 'changed', 'feature', 'junit', 'ci', 'tour', 'chrome', 'watch'],
     sections: [
       {
         id: 'run',
@@ -444,11 +444,12 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('Open a project and press **Tests** next to Databases and Modules. OdHive runs Odoo’s own tests (`--test-enable`) of your modules on a throwaway database — never on your own databases.'),
           steps(
-            'Under **What to test**, choose **One module**, **Several modules** or **Tag spec**.',
+            'Under **What to test**, choose **One module**, **Several modules**, **Tag spec** or **Changed on this feature**.',
             'Press **Run tests**. The progress shows the step, the module being loaded and how many tests started, failed or raised an error so far. **Cancel** stops the run.',
             'When it ends, the run opens under **Results**.',
           ),
           p('A tag spec is Odoo’s `--test-tags`, for example `/my_module:TestSale.test_confirm` for one test or `/my_module,-at_install` to leave some out. It reaches Odoo’s own modules too.'),
+          p('**Changed on this feature** tests the modules whose files changed on the feature checked out since it left its base branch — commits, uncommitted and new files alike. It needs a feature checked out through OdHive.'),
           tip('Ctrl+K finds **Tests of shop** and **Re-run failed tests of shop**.'),
         ],
       },
@@ -501,6 +502,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive test shop --module my_module'),
           command('odhive test shop --tags /my_module:TestSale'),
           command('odhive test shop --failed'),
+          command('odhive test shop --changed'),
           command('odhive test shop --module my_module --junit report.xml'),
           command('odhive test-watch shop on'),
           p('`--module` can be given more than once. `--json` prints a report for other tools, `--junit` writes JUnit XML that CI can read; `--fresh-base` and `--timeout` (seconds) work as on the page. The exit code is 0 when every test passed, 1 when tests failed and 2 when the run couldn’t run.'),

@@ -308,6 +308,7 @@ Traceback paths are mapped back to your files. Odoo's zip backups need
 odhive test shop --module my_module          # -m again for more modules
 odhive test shop --tags /my_module:TestSale  # Odoo's --test-tags spec
 odhive test shop --failed                    # only what failed in the last run
+odhive test shop --changed                   # modules changed on the current feature
 odhive test shop -m my_module --junit report.xml   # or --json on stdout
 odhive test-watch shop on                    # test a module after each Smart Reload
 ```

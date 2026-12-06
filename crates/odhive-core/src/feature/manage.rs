@@ -131,6 +131,23 @@ pub enum ManageError {
     /// The feature is the current one, or its branch is checked out.
     #[error("feature {0:?} is checked out; switch to another feature or its base first")]
     Current(String),
+    /// No feature is checked out (the project is on its base branch).
+    #[error("no feature is checked out: switch to a feature first")]
+    NoCurrent,
+    /// The named feature is not the one checked out.
+    #[error("feature {0:?} is not checked out: switch to it first")]
+    NotCurrent(String),
+    /// A repository of the current feature is on another branch (switched
+    /// outside OdHive).
+    #[error("{repo}: {branch:?} is checked out, not the feature's {expected:?}; switch back first")]
+    OffBranch {
+        /// Repository root.
+        repo: String,
+        /// Branch checked out there.
+        branch: String,
+        /// The feature's branch.
+        expected: String,
+    },
     /// A step failed; what was done before it was undone, except what
     /// `left` names (kept as recorded stashes or branches).
     #[error("{repo}: {error}{}", left_text(.left))]

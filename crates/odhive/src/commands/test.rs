@@ -128,6 +128,9 @@ fn scope(args: &TestArgs) -> anyhow::Result<Scope> {
         TagSpec::parse(spec).with_context(|| format!("invalid tag spec {spec:?}"))?;
         return Ok(Scope::Tags { spec: spec.clone() });
     }
+    if args.changed {
+        return Ok(Scope::Changed { feature: None });
+    }
     if args.failed {
         if let Some(id) = &args.run
             && !is_run_id(id)
@@ -142,7 +145,7 @@ fn scope(args: &TestArgs) -> anyhow::Result<Scope> {
         bail!("invalid module name {bad:?}: lowercase letters, digits and _ only");
     }
     match args.module.as_slice() {
-        [] => bail!("name what to test: --module, --tags or --failed"),
+        [] => bail!("name what to test: --module, --tags, --failed or --changed"),
         [one] => Ok(Scope::Module {
             module: one.clone(),
         }),
@@ -353,6 +356,7 @@ mod tests {
                 run: Some("1764930000000-3fa2c91b".into())
             }
         );
+        assert_eq!(s(&["shop", "--changed"]), Scope::Changed { feature: None });
     }
 
     #[test]
@@ -361,6 +365,10 @@ mod tests {
         assert!(args(&["shop"]).is_err());
         assert!(args(&["shop", "-m", "a", "--tags", "/a"]).is_err());
         assert!(args(&["shop", "-m", "a", "--failed"]).is_err());
+        assert!(args(&["shop", "-m", "a", "--changed"]).is_err());
+        assert!(args(&["shop", "--failed", "--changed"]).is_err());
+        assert!(args(&["shop", "--tags", "/a", "--changed"]).is_err());
+        assert!(args(&["shop", "--changed", "--run", "1764930000000-3fa2c91b"]).is_err());
         assert!(args(&["shop", "-m", "a", "--run", "1764930000000-3fa2c91b"]).is_err());
         assert!(args(&["shop", "-m", "a", "--json", "--junit", "r.xml"]).is_err());
         assert!(args(&["shop", "-m", "a", "--timeout", "0"]).is_err());

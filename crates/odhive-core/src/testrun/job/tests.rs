@@ -1140,3 +1140,67 @@ async fn a_cancelled_container_run_removes_its_tool_container() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn changed_modules_resolve_like_modules_and_record_the_feature() {
+    let g = graph();
+    let set = |names: &[&str]| {
+        names
+            .iter()
+            .map(|m| (*m).to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let changed = Scope::Changed { feature: None };
+    // Without the feature's changes there is nothing to resolve.
+    assert_eq!(changed.resolve(&g), Err(ScopeError::NeedsChanges));
+
+    // A module removed on the feature (`gone`) is no longer in the index
+    // and is left out; the others are tested with their dependencies.
+    let (scope, t) = Scope::resolve_changed(&g, "qr", &set(&["sale", "gone", "stock"])).unwrap();
+    assert_eq!(
+        scope,
+        Scope::Changed {
+            feature: Some("qr".into())
+        }
+    );
+    assert_eq!(t.modules, ["sale", "stock"]);
+    assert_eq!(t.dependencies, ["base", "web"]);
+    assert_eq!(t.spec.to_string(), "/sale,/stock");
+
+    // Nothing left to test.
+    assert_eq!(
+        Scope::resolve_changed(&g, "qr", &set(&[])),
+        Err(ScopeError::NothingChanged("qr".into()))
+    );
+    assert_eq!(
+        Scope::resolve_changed(&g, "qr", &set(&["gone"])),
+        Err(ScopeError::NothingChanged("qr".into()))
+    );
+    // A changed module that can't be installed is refused like a named one.
+    assert_eq!(
+        Scope::resolve_changed(&g, "qr", &set(&["sale", "needs_old"])),
+        Err(ScopeError::Unusable {
+            module: "needs_old".into(),
+            dependency: "old".into()
+        })
+    );
+    // More than one run can install.
+    let many: BTreeSet<String> = (0..=MAX_MODULES).map(|i| format!("m{i}")).collect();
+    let big = DependencyGraph::new(
+        &many
+            .iter()
+            .map(|m| module(m, &[], true))
+            .chain([module("base", &[], true)])
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        Scope::resolve_changed(&big, "qr", &many),
+        Err(ScopeError::TooMany)
+    );
+
+    // The JSON shape the UI and the CLI send.
+    let parsed: Scope = serde_json::from_str(r#"{"kind": "changed"}"#).unwrap();
+    assert_eq!(parsed, changed);
+    let named: Scope = serde_json::from_str(r#"{"kind": "changed", "feature": "qr"}"#).unwrap();
+    assert_eq!(named, scope);
+}

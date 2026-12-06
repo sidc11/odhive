@@ -47,6 +47,8 @@ describe('pickScope', () => {
     expect(pickScope('tags', [], ' /shop_sale:TestSale ')).toEqual({ kind: 'tags', spec: '/shop_sale:TestSale' })
     expect(pickScope('tags', [], '  ')).toHaveProperty('error')
     expect(pickScope('tags', [], 'x'.repeat(MAX_SPEC_CHARS + 1))).toHaveProperty('error')
+    // The server finds the feature and its changed modules; nothing is sent from the picker.
+    expect(pickScope('changed', ['shop_sale'], '/x')).toEqual({ kind: 'changed' })
   })
 
   it('refuses names and specs that try to smuggle arguments (principle 12)', () => {
@@ -65,6 +67,8 @@ describe('texts', () => {
     expect(scopeText({ kind: 'modules', modules: ['a', 'b', 'c', 'd'] })).toBe('4 modules')
     expect(scopeText({ kind: 'tags', spec: '/a:T' })).toBe('/a:T')
     expect(scopeText({ kind: 'failed', run: 'x' })).toBe('Failed tests again')
+    expect(scopeText({ kind: 'changed', feature: 'invoice-qr' })).toBe('Changed on invoice-qr')
+    expect(scopeText({ kind: 'changed' })).toBe('Changed on this feature')
     expect(countsText(null)).toBe('')
     expect(countsText({ passed: 3, failed: 1, errors: 1, skipped: 2, total: 5, unfinished: 1 })).toBe(
       '3 passed · 1 failed · 1 error · 2 skipped · 1 unfinished',

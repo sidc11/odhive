@@ -17,7 +17,7 @@ notes of its GitHub release and of the desktop app's update dialog.
   with tracebacks that open in your editor, the last 20 runs, **Re-run
   failed**, and an opt-in watch mode that tests a module on its own database
   after each Smart Reload. Works for projects that run Odoo in a container.
-  `odhive test <project> (--module | --tags | --failed)` exits 0, 1 or 2 and
+  `odhive test <project> (--module | --tags | --failed | --changed)` exits 0, 1 or 2 and
   writes a JSON report (`--json`) or JUnit XML (`--junit <file>`);
   `odhive test-watch` turns watch mode on or off. New Help topic "Running
   tests".

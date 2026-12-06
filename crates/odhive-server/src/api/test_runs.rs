@@ -14,6 +14,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use odhive_core::config::GlobalConfig;
 use odhive_core::db::OdooCommand;
+use odhive_core::feature::manage::FeatureStore;
+use odhive_core::feature::repo::Git;
+use odhive_core::feature::switch::changed_on_feature;
 use odhive_core::launch::LoadedProject;
 use odhive_core::modules::deps::DependencyGraph;
 use odhive_core::testrun::{
@@ -27,6 +30,7 @@ use utoipa::ToSchema;
 use super::Params;
 use super::databases::{host_python, odoo_command, project_snapshots};
 use super::error::{ApiError, ApiResult, ErrorBody};
+use super::features::GIT;
 use super::{Body, Service};
 use crate::jobs::{Job, JobKind, JobResult, JobStep};
 
@@ -37,9 +41,10 @@ pub const MAX_TIMEOUT_SECS: u64 = 24 * 60 * 60;
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartTestRun {
-    /// What to test: one module, several, a tag spec naming its modules, or
+    /// What to test: one module, several, a tag spec naming its modules,
     /// the tests that failed in an earlier run (`{"kind": "failed"}`, or
-    /// with `"run"` set to that run's id).
+    /// with `"run"` set to that run's id), or the modules changed on the
+    /// feature checked out (`{"kind": "changed"}`).
     pub scope: Scope,
     /// Build the template database again even when one with the same
     /// dependencies is ready (after a dependency's code changed).
@@ -58,7 +63,12 @@ pub struct StartTestRun {
 /// (`/module:Class.method`; a failing class set-up re-runs its class, a
 /// module set-up its module); the record keeps the run it re-ran
 /// (`409 no_test_run` without an earlier run, `409 nothing_failed` when
-/// nothing failed there). The run never uses one of the project's
+/// nothing failed there). Scope `changed` tests the modules changed on the
+/// feature checked out since it left its base branch (working tree against
+/// `merge-base <base> <branch>`, plus untracked files); the record keeps
+/// the feature (`409 feature_not_current` when none, or another, is
+/// checked out, `409 off_branch` when a repository is on another branch,
+/// `409 nothing_changed` when no module changed). The run never uses one of the project's
 /// databases: it builds (or reuses) a template database with the
 /// dependencies, copies it to a run database, installs the tested modules
 /// there with `--test-enable`, and drops the copy afterwards. Runs left
@@ -112,12 +122,32 @@ pub(super) async fn start(
             format!("project {name} is switching features (job {})", job.id),
         ));
     }
+    // "Changed on this feature" reads git first (refused off the feature).
+    let changes = match &req.scope {
+        Scope::Changed { feature } => Some(
+            changed_on_feature(
+                &Git::new(GIT),
+                &FeatureStore::new(project.dir()),
+                project.dir(),
+                &project.config,
+                feature.as_deref(),
+            )
+            .await?,
+        ),
+        _ => None,
+    };
     let index = svc.module_scan(&name).await?;
     let store = RunStore::new(project.dir());
     let (scope, target) = {
         let (scope, store) = (req.scope, store.clone());
         tokio::task::spawn_blocking(move || {
-            scope.resolve_with(&DependencyGraph::new(&index), &store)
+            let graph = DependencyGraph::new(&index);
+            match changes {
+                Some(c) => {
+                    Scope::resolve_changed(&graph, &c.feature, &c.modules).map_err(ApiError::from)
+                }
+                None => scope.resolve_with(&graph, &store).map_err(ApiError::from),
+            }
         })
         .await
         .map_err(|e| ApiError::internal(format!("test scope: {e}")))??
