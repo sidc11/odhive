@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+use std::time::Duration;
 
 use odhive_core::mcp::{McpLevel, PROTOCOL_VERSIONS, TOOLS};
 
@@ -9,6 +10,12 @@ struct Fake {
     settings: Mutex<McpSettings>,
     answer: Result<Answer, String>,
     calls: Mutex<Vec<Request>>,
+    timeout: Duration,
+}
+
+/// A client end with nothing more to say.
+fn no_peer() -> Peer<&'static [u8], tokio::io::Sink> {
+    Peer::new(&b""[..], tokio::io::sink())
 }
 
 impl Fake {
@@ -24,6 +31,7 @@ impl Fake {
                 body: body.to_vec(),
             }),
             calls: Mutex::new(Vec::new()),
+            timeout: Duration::from_secs(5),
         }
     }
 
@@ -45,6 +53,10 @@ impl Backend for Fake {
     async fn send(&self, request: &Request) -> Result<Answer, String> {
         self.calls.lock().expect("lock").push(request.clone());
         self.answer.clone()
+    }
+
+    fn confirm_timeout(&self) -> Duration {
+        self.timeout
     }
 }
 
@@ -104,7 +116,7 @@ async fn initialize_agrees_on_a_version_and_offers_tools() {
 async fn session_remembers_the_client() {
     let mut s = Session::default();
     let fake = Fake::new();
-    s.handle(&fake, INIT.as_bytes()).await;
+    s.handle(&fake, INIT.as_bytes(), &mut no_peer()).await;
     assert_eq!(s.client, "claude-code");
     assert!(s.elicitation);
     assert_eq!(s.protocol, Some("2025-06-18"));
@@ -339,14 +351,9 @@ async fn run_tools_are_refused_below_their_level_or_when_they_must_ask() {
         s.confirm_from = McpLevel::Run;
     }
     let out = session(&fake, &[INIT, &start]).await;
-    assert_eq!(out[1]["result"]["isError"], true, "{}", out[1]);
-    assert!(
-        out[1]["result"]["content"][0]["text"]
-            .as_str()
-            .is_some_and(|t| t.contains("confirmation")),
-        "{}",
-        out[1]
-    );
+    assert_eq!(out[1]["method"], "elicitation/create", "{}", out[1]);
+    // The client went away without answering: no.
+    assert_eq!(out[2]["result"]["isError"], true, "{}", out[2]);
     assert!(fake.calls().is_empty());
 
     // The production override and bad bodies never reach the service.
@@ -410,28 +417,53 @@ async fn bad_arguments_never_reach_the_service() {
 #[tokio::test]
 async fn tools_above_the_level_or_while_off_are_refused() {
     let fake = Fake::new();
-    // Not offered at all in this version, whatever the level.
-    fake.settings.lock().expect("lock").level = McpLevel::Delete;
-    for tool in ["restore_snapshot", "delete_database", "make_safe"] {
+    // Above the level: refused before anyone is asked.
+    fake.settings.lock().expect("lock").level = McpLevel::Run;
+    for (tool, needed) in [
+        ("restore_snapshot", "change"),
+        ("make_safe", "change"),
+        ("delete_database", "delete"),
+        ("delete_snapshot", "delete"),
+    ] {
         let out = session(
             &fake,
             &[
                 INIT,
-                &call_line(1, tool, &json!({"project": "s", "instance": "i"})),
+                &call_line(
+                    1,
+                    tool,
+                    &json!({"project": "s", "database": "d", "snapshot": "x"}),
+                ),
             ],
         )
         .await;
-        assert_eq!(out[1]["error"]["code"], INVALID_PARAMS, "{tool}");
+        assert_eq!(out.len(), 2, "{tool}: nothing asked {out:?}");
+        assert_eq!(out[1]["result"]["isError"], true, "{tool}");
+        assert!(
+            out[1]["result"]["content"][0]["text"]
+                .as_str()
+                .is_some_and(|t| t.contains(&format!("needs the {needed} level"))),
+            "{tool}: {}",
+            out[1]
+        );
     }
+    assert!(fake.calls().is_empty());
     // Off: refused, and the developer's choice is read on every call.
     let fake = Fake::new();
     let mut s = Session::default();
-    s.handle(&fake, INIT.as_bytes()).await;
+    let mut peer = no_peer();
+    s.handle(&fake, INIT.as_bytes(), &mut peer).await;
     let line = call_line(1, "list_projects", &json!({}));
-    let ok = s.handle(&fake, line.as_bytes()).await.expect("answer");
+    let ok = s
+        .handle(&fake, line.as_bytes(), &mut peer)
+        .await
+        .expect("answer");
     assert_eq!(ok["result"]["isError"], false);
     fake.settings.lock().expect("lock").enabled = false;
-    let off = s.handle(&fake, line.as_bytes()).await.expect("answer");
+    let off = s
+        .handle(&fake, line.as_bytes(), &mut peer)
+        .await
+        .expect("answer");
     assert_eq!(off["result"]["isError"], true);
     assert!(
         off["result"]["content"][0]["text"]
@@ -530,12 +562,307 @@ async fn lines_are_read_up_to_the_limit_only() {
     let input = format!("{exact}\n{over}\nlast");
     let mut r = tokio::io::BufReader::with_capacity(1024, input.as_bytes());
     assert!(
-        matches!(read_line(&mut r).await.expect("read"), Line::Message(m) if m.len() == MAX_MESSAGE_BYTES)
+        matches!(Peer::new(&mut r, tokio::io::sink()).read().await.expect("read"), Line::Message(m) if m.len() == MAX_MESSAGE_BYTES)
     );
     assert!(matches!(
-        read_line(&mut r).await.expect("read"),
+        Peer::new(&mut r, tokio::io::sink())
+            .read()
+            .await
+            .expect("read"),
         Line::TooLong
     ));
-    assert!(matches!(read_line(&mut r).await.expect("read"), Line::Message(m) if m == b"last"));
-    assert!(matches!(read_line(&mut r).await.expect("read"), Line::End));
+    assert!(
+        matches!(Peer::new(&mut r, tokio::io::sink()).read().await.expect("read"), Line::Message(m) if m == b"last")
+    );
+    assert!(matches!(
+        Peer::new(&mut r, tokio::io::sink())
+            .read()
+            .await
+            .expect("read"),
+        Line::End
+    ));
+}
+
+/// The client's answer to the `n`th confirmation.
+fn answer_line(n: u32, result: &Value) -> String {
+    json!({"jsonrpc": "2.0", "id": format!("odhive-confirm-{n}"), "result": result}).to_string()
+}
+
+fn allow() -> Value {
+    json!({"action": "accept", "content": {"allow": true}})
+}
+
+fn at_level(level: McpLevel) -> Fake {
+    let fake = Fake::new();
+    fake.settings.lock().expect("lock").level = level;
+    fake
+}
+
+fn text(out: &Value) -> &str {
+    out["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn change_tools_run_once_the_developer_allows_them() {
+    let fake = at_level(McpLevel::Change);
+    let restore = call_line(
+        1,
+        "restore_snapshot",
+        &json!({"project": "shop", "snapshot": "shop_main__snap_20261206101500"}),
+    );
+    let out = session(&fake, &[INIT, &restore, &answer_line(1, &allow())]).await;
+    let ask = &out[1];
+    assert_eq!(ask["method"], "elicitation/create", "{ask}");
+    assert_eq!(ask["id"], "odhive-confirm-1");
+    let message = ask["params"]["message"].as_str().expect("message");
+    assert!(
+        message.starts_with("claude-code asks OdHive to: Restore a snapshot.")
+            && message.contains("snapshot: shop_main__snap_20261206101500"),
+        "{message}"
+    );
+    let schema = &ask["params"]["requestedSchema"];
+    assert_eq!(schema["properties"]["allow"]["type"], "boolean");
+    assert_eq!(schema["required"], json!(["allow"]));
+    assert_eq!(out[2]["id"], 1);
+    assert_eq!(out[2]["result"]["isError"], false, "{}", out[2]);
+    assert_eq!(
+        fake.requests(),
+        vec![Request {
+            method: Method::Post,
+            path: "/projects/shop/snapshots/shop_main__snap_20261206101500/restore".into(),
+            body: Some(json!({})),
+        }]
+    );
+
+    // Every tool of the change and delete levels asks and then sends its
+    // request.
+    let fake = at_level(McpLevel::Delete);
+    let calls = [
+        (
+            "duplicate_database",
+            json!({"project": "s", "database": "d", "new_database": "d2"}),
+            "/projects/s/databases/d/duplicate",
+        ),
+        (
+            "make_safe",
+            json!({"project": "s", "database": "d"}),
+            "/projects/s/databases/d/make-safe",
+        ),
+        (
+            "switch_feature",
+            json!({"project": "s", "to": "fix-1"}),
+            "/projects/s/features/switch",
+        ),
+        (
+            "delete_database",
+            json!({"project": "s", "database": "d"}),
+            "/projects/s/databases/d",
+        ),
+        (
+            "delete_snapshot",
+            json!({"project": "s", "snapshot": "d__snap_20261206101500"}),
+            "/projects/s/snapshots/d__snap_20261206101500",
+        ),
+    ];
+    for (i, (tool, args, path)) in calls.iter().enumerate() {
+        let out = session(
+            &fake,
+            &[INIT, &call_line(1, tool, args), &answer_line(1, &allow())],
+        )
+        .await;
+        assert_eq!(out[1]["method"], "elicitation/create", "{tool}");
+        assert_eq!(out[2]["result"]["isError"], false, "{tool}: {}", out[2]);
+        assert_eq!(fake.requests()[i].path, *path, "{tool}");
+    }
+    // The typed confirmation is filled once the developer said yes.
+    assert_eq!(fake.requests()[3].body, Some(json!({"confirm": "d"})));
+}
+
+#[tokio::test]
+async fn anything_but_an_explicit_yes_runs_nothing() {
+    let delete = call_line(
+        1,
+        "delete_database",
+        &json!({"project": "s", "database": "d"}),
+    );
+    for answer in [
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1", "result": {"action": "decline"}}),
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1", "result": {"action": "cancel"}}),
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1",
+               "result": {"action": "accept", "content": {"allow": false}}}),
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1",
+               "result": {"action": "accept", "content": {"allow": "true"}}}),
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1", "result": {"action": "accept"}}),
+        json!({"jsonrpc": "2.0", "id": "odhive-confirm-1",
+               "error": {"code": -1, "message": "no"}}),
+        // The client cancels the tool call itself.
+        json!({"jsonrpc": "2.0", "method": "notifications/cancelled",
+               "params": {"requestId": 1}}),
+    ] {
+        let fake = at_level(McpLevel::Delete);
+        let out = session(&fake, &[INIT, &delete, &answer.to_string()]).await;
+        assert_eq!(out[1]["method"], "elicitation/create");
+        assert_eq!(out[2]["id"], 1, "{answer}");
+        assert_eq!(out[2]["result"]["isError"], true, "{answer}");
+        assert!(text(&out[2]).contains("Nothing was done"), "{answer}");
+        assert!(fake.calls().is_empty(), "{answer}");
+    }
+    // An answer to another question doesn't count.
+    let fake = at_level(McpLevel::Delete);
+    let out = session(&fake, &[INIT, &delete, &answer_line(7, &allow())]).await;
+    assert_eq!(out[2]["result"]["isError"], true);
+    assert!(fake.calls().is_empty());
+}
+
+#[tokio::test]
+async fn delete_tools_always_ask_and_change_tools_follow_the_setting() {
+    let fake = at_level(McpLevel::Delete);
+    fake.settings.lock().expect("lock").confirm_from = McpLevel::Delete;
+    let out = session(
+        &fake,
+        &[
+            INIT,
+            &call_line(1, "make_safe", &json!({"project": "s", "database": "d"})),
+            &call_line(
+                2,
+                "delete_snapshot",
+                &json!({"project": "s", "snapshot": "d__snap_1"}),
+            ),
+        ],
+    )
+    .await;
+    // make_safe runs without asking; delete_snapshot asks (and the client
+    // ends without answering).
+    assert_eq!(out[1]["id"], 1);
+    assert_eq!(out[1]["result"]["isError"], false);
+    assert_eq!(out[2]["method"], "elicitation/create");
+    assert_eq!(out[3]["result"]["isError"], true);
+    assert_eq!(fake.calls(), vec!["/projects/s/databases/d/make-safe"]);
+}
+
+#[tokio::test]
+async fn clients_that_cant_ask_get_nothing_done() {
+    let delete = call_line(
+        1,
+        "delete_database",
+        &json!({"project": "s", "database": "d"}),
+    );
+    for init in [
+        // No elicitation capability.
+        INIT.replace(r#""elicitation":{}"#, r#""roots":{}"#),
+        // URL mode only: no yes / no form.
+        INIT.replace(r#""elicitation":{}"#, r#""elicitation":{"url":{}}"#),
+        // A protocol version without elicitation.
+        INIT.replace("2025-06-18", "2025-03-26"),
+    ] {
+        let fake = at_level(McpLevel::Delete);
+        let out = session(&fake, &[&init, &delete, &answer_line(1, &allow())]).await;
+        assert_eq!(out.len(), 2, "nothing asked: {out:?}");
+        assert_eq!(out[1]["result"]["isError"], true);
+        assert!(text(&out[1]).contains("can't show"), "{}", out[1]);
+        assert!(fake.calls().is_empty());
+    }
+    // Form mode named explicitly can ask.
+    let init = INIT.replace(
+        r#""elicitation":{}"#,
+        r#""elicitation":{"form":{},"url":{}}"#,
+    );
+    let fake = at_level(McpLevel::Delete);
+    let out = session(&fake, &[&init, &delete, &answer_line(1, &allow())]).await;
+    assert_eq!(out[1]["method"], "elicitation/create");
+    assert_eq!(fake.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn bad_arguments_are_refused_before_the_developer_is_asked() {
+    let fake = at_level(McpLevel::Delete);
+    let out = session(
+        &fake,
+        &[
+            INIT,
+            &call_line(
+                1,
+                "delete_database",
+                &json!({"project": "s", "database": "../x"}),
+            ),
+            &call_line(
+                2,
+                "delete_database",
+                &json!({"project": "s", "database": "d", "confirm": "d"}),
+            ),
+        ],
+    )
+    .await;
+    assert_eq!(out.len(), 3, "nobody asked: {out:?}");
+    for o in &out[1..] {
+        assert_eq!(o["result"]["isError"], true, "{o}");
+    }
+    assert!(fake.calls().is_empty());
+}
+
+/// Drives a session over a pipe that stays open, so the server waits.
+#[tokio::test]
+async fn while_waiting_pings_are_answered_and_no_answer_is_no() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let mut fake = at_level(McpLevel::Change);
+    fake.timeout = Duration::from_millis(200);
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (server_r, server_w) = tokio::io::split(server);
+    let (client_r, mut client_w) = tokio::io::split(client);
+    let serving = serve(&fake, BufReader::new(server_r), server_w);
+    let driving = async {
+        let mut lines = BufReader::new(client_r).lines();
+        let mut next = async || -> Value {
+            serde_json::from_str(&lines.next_line().await.expect("read").expect("line"))
+                .expect("json")
+        };
+        let mut say = async |line: String| {
+            client_w
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .expect("write");
+        };
+        say(INIT.to_owned()).await;
+        assert_eq!(next().await["id"], 0);
+        let restore = |id: u32| {
+            call_line(
+                id,
+                "restore_snapshot",
+                &json!({"project": "s", "snapshot": "d__snap_1"}),
+            )
+        };
+
+        // Nobody answers: no, after the timeout.
+        say(restore(1)).await;
+        assert_eq!(next().await["method"], "elicitation/create");
+        say(r#"{"jsonrpc":"2.0","id":"p","method":"ping"}"#.to_owned()).await;
+        assert_eq!(
+            next().await,
+            json!({"jsonrpc": "2.0", "id": "p", "result": {}})
+        );
+        say(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#.to_owned()).await;
+        assert_eq!(next().await["error"]["code"], BUSY);
+        let late = next().await;
+        assert_eq!(late["id"], 1);
+        assert!(text(&late).contains("did not answer"), "{late}");
+
+        // The late yes to that question is ignored.
+        say(answer_line(1, &allow())).await;
+        // The developer disconnects while the next question is open.
+        say(restore(2)).await;
+        let ask = next().await;
+        assert_eq!(ask["id"], "odhive-confirm-2");
+        fake.settings.lock().expect("lock").enabled = false;
+        say(answer_line(2, &allow())).await;
+        let off = next().await;
+        assert_eq!(off["id"], 2);
+        assert!(text(&off).contains("turned off"), "{off}");
+        drop(client_w);
+    };
+    let (served, ()) = tokio::join!(serving, driving);
+    served.expect("serve");
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }
