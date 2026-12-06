@@ -41,55 +41,132 @@ fn every_mcp_tool_calls_a_documented_operation() {
     }
 }
 
-/// Each argument of an offered MCP tool is one parameter of its API
-/// operation: same name, place and type, the same choices, required when
-/// the API requires it. No argument the API doesn't have.
+/// Each argument of an offered MCP tool is one parameter or body field of
+/// its API operation: same name, place and type, the same choices, required
+/// when the API requires it. No argument the API doesn't have; every API
+/// parameter not offered is withheld on purpose.
 #[test]
 fn every_mcp_argument_is_an_api_parameter() {
-    use odhive_core::mcp::call::{Kind, SPECS};
+    use odhive_core::mcp::call::{Place, SPECS};
     let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");
     for spec in SPECS {
         let tool = odhive_core::mcp::find(spec.name).expect("tool");
         let path = format!("/api/v1{}", tool.path);
         let op = &doc["paths"][&path][tool.method.as_str()];
         let api = op["parameters"].as_array().cloned().unwrap_or_default();
+        let body = &op["requestBody"]["content"]["application/json"]["schema"];
         assert_eq!(
-            api.len(),
-            spec.params.len(),
-            "{}: the API has {} parameters",
-            spec.name,
-            api.len()
+            spec.body,
+            body.is_object(),
+            "{}: the API's request body",
+            spec.name
         );
+        let body = resolve(&doc, body);
+        let fields = body["properties"].as_object().cloned().unwrap_or_default();
+        if spec.body {
+            assert_eq!(body["additionalProperties"], false, "{}", spec.name);
+        }
+        assert_eq!(
+            api.len() + fields.len(),
+            spec.params.len() + spec.withheld.len(),
+            "{}: the API has {} parameters and {} body fields",
+            spec.name,
+            api.len(),
+            fields.len()
+        );
+        for w in spec.withheld {
+            assert!(
+                api.iter().any(|a| a["name"] == *w) || fields.contains_key(*w),
+                "{}: withheld {w} is not an API parameter",
+                spec.name
+            );
+            assert!(
+                spec.params.iter().all(|p| p.api != *w),
+                "{}: {w} offered and withheld",
+                spec.name
+            );
+        }
         for p in spec.params {
-            let found = api
-                .iter()
-                .find(|a| a["name"] == p.api && a["in"] == p.place.as_str())
-                .unwrap_or_else(|| {
-                    panic!(
-                        "{}.{}: no {} parameter {}",
-                        spec.name,
-                        p.arg,
-                        p.place.as_str(),
-                        p.api
-                    )
-                });
-            if found["required"] == true {
-                assert!(p.required, "{}.{} is required by the API", spec.name, p.arg);
+            let at = format!("{}.{}", spec.name, p.arg);
+            let (schema, required) = if p.place == Place::Body {
+                let schema = fields
+                    .get(p.api)
+                    .unwrap_or_else(|| panic!("{at}: no body field {}", p.api));
+                let required = body["required"]
+                    .as_array()
+                    .is_some_and(|r| r.iter().any(|n| n == p.api));
+                (resolve(&doc, schema), required)
+            } else {
+                let found = api
+                    .iter()
+                    .find(|a| a["name"] == p.api && a["in"] == p.place.as_str())
+                    .unwrap_or_else(|| panic!("{at}: no {} parameter {}", p.place.as_str(), p.api));
+                (found["schema"].clone(), found["required"] == true)
+            };
+            if required {
+                assert!(p.required, "{at} is required by the API");
             }
-            let schema = &found["schema"];
-            match p.kind {
-                Kind::Text => assert_eq!(schema["type"], "string", "{}.{}", spec.name, p.arg),
-                Kind::Count => {
-                    assert_eq!(schema["type"], "integer", "{}.{}", spec.name, p.arg);
-                    assert_eq!(schema["minimum"], 0, "{}.{}", spec.name, p.arg);
-                }
-                Kind::OneOf(words) => {
-                    assert_eq!(
-                        schema["enum"],
-                        serde_json::json!(words),
-                        "{}.{}",
-                        spec.name,
-                        p.arg
+            check_kind(&doc, &at, p.kind, &schema);
+        }
+    }
+}
+
+/// A schema with a `$ref` followed.
+fn resolve(doc: &serde_json::Value, schema: &serde_json::Value) -> serde_json::Value {
+    match schema["$ref"].as_str() {
+        Some(r) => {
+            let name = r.trim_start_matches("#/components/schemas/");
+            doc["components"]["schemas"][name].clone()
+        }
+        None => schema.clone(),
+    }
+}
+
+/// The API's schema has the argument's type.
+fn check_kind(
+    doc: &serde_json::Value,
+    at: &str,
+    kind: odhive_core::mcp::call::Kind,
+    schema: &serde_json::Value,
+) {
+    use odhive_core::mcp::call::{Kind, SCOPE_KINDS};
+    let types = |t: &str| {
+        schema["type"] == t
+            || schema["type"]
+                .as_array()
+                .is_some_and(|a| a.iter().any(|x| x == t))
+    };
+    match kind {
+        Kind::Text => assert!(types("string"), "{at}: {schema}"),
+        Kind::Count => {
+            assert!(types("integer"), "{at}: {schema}");
+            assert_eq!(schema["minimum"], 0, "{at}");
+        }
+        Kind::OneOf(words) => assert_eq!(schema["enum"], serde_json::json!(words), "{at}"),
+        Kind::Flag => assert!(types("boolean"), "{at}: {schema}"),
+        Kind::Names => {
+            assert!(types("array"), "{at}: {schema}");
+            assert_eq!(schema["items"]["type"], "string", "{at}");
+        }
+        Kind::TestScope => {
+            let api = schema["oneOf"].as_array().expect("Scope is a oneOf");
+            assert_eq!(api.len(), SCOPE_KINDS.len(), "{at}: scope kinds");
+            for (name, fields) in SCOPE_KINDS {
+                let variant = api
+                    .iter()
+                    .find(|v| v["properties"]["kind"]["enum"] == serde_json::json!([name]))
+                    .unwrap_or_else(|| panic!("{at}: no scope kind {name}"));
+                let props = variant["properties"].as_object().expect("properties");
+                assert_eq!(props.len(), fields.len() + 1, "{at}: {name} fields");
+                for (field, kind) in *fields {
+                    let f = props
+                        .get(*field)
+                        .unwrap_or_else(|| panic!("{at}: {name}.{field}"));
+                    check_kind(
+                        doc,
+                        &format!("{at}.{name}.{field}"),
+                        *kind,
+                        &resolve(doc, f),
                     );
                 }
             }

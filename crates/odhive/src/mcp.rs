@@ -10,9 +10,9 @@
 use std::future::Future;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
-use odhive_core::mcp::call::{self, ArgError};
+use odhive_core::mcp::call::{self, ArgError, Request};
 use odhive_core::mcp::{
-    self as design, Access, MAX_MESSAGE_BYTES, McpSettings, SERVER_NAME, client_label,
+    self as design, Access, MAX_MESSAGE_BYTES, McpSettings, Method, SERVER_NAME, client_label,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt};
@@ -40,9 +40,9 @@ pub(crate) trait Backend {
     /// read, MCP counts as off.
     fn settings(&self) -> McpSettings;
 
-    /// A GET of `path` (below the API prefix, query included); `Err` with
-    /// a message for the AI tool when the service can't be reached.
-    fn get(&self, path: &str) -> impl Future<Output = Result<Answer, String>>;
+    /// Sends `request` (path below the API prefix, query included); `Err`
+    /// with a message for the AI tool when the service can't be reached.
+    fn send(&self, request: &Request) -> impl Future<Output = Result<Answer, String>>;
 }
 
 /// The real backend: `config.toml` and the running service.
@@ -61,7 +61,7 @@ impl Backend for Live {
         )
     }
 
-    async fn get(&self, path: &str) -> Result<Answer, String> {
+    async fn send(&self, request: &Request) -> Result<Answer, String> {
         let client = match crate::service::connect(&self.paths).await {
             Ok(Some(c)) => c,
             Ok(None) => return Err(NOT_RUNNING.to_owned()),
@@ -70,8 +70,20 @@ impl Backend for Live {
                 return Err(NOT_RUNNING.to_owned());
             }
         };
+        let (method, timeout) = match request.method {
+            Method::Get => (hyper::Method::GET, crate::client::REQUEST_TIMEOUT),
+            // Starting, stopping or restarting waits for the work, within
+            // the service's own 60 s request limit.
+            Method::Post => (hyper::Method::POST, crate::client::SLOW_TIMEOUT),
+            Method::Delete => (hyper::Method::DELETE, crate::client::SLOW_TIMEOUT),
+        };
         let reply = client
-            .get(&format!("{}{path}", crate::client::API))
+            .call(
+                method,
+                &format!("{}{}", crate::client::API, request.path),
+                request.body.as_ref(),
+                timeout,
+            )
             .await
             .map_err(|e| format!("{e:#}"))?;
         Ok(Answer {
@@ -264,7 +276,8 @@ impl Session {
         match design::access(&backend.settings(), name) {
             Access::Allowed => {}
             Access::Denied(why) => return Ok(tool_error(&why.to_string())),
-            // Only read-level tools are offered so far; none asks first.
+            // Asking the developer comes with the change and delete tools;
+            // until then a tool that must ask is not run.
             Access::Confirm => {
                 return Ok(tool_error(
                     "this tool needs the developer's confirmation, which this OdHive \
@@ -272,13 +285,13 @@ impl Session {
                 ));
             }
         }
-        let path = match call::request_path(tool, spec, params.get("arguments")) {
-            Ok(p) => p,
+        let request = match call::request(tool, spec, params.get("arguments")) {
+            Ok(r) => r,
             Err(e @ ArgError::NotAnObject) => return Err((INVALID_PARAMS, e.to_string())),
             Err(e) => return Ok(tool_error(&e.to_string())),
         };
         tracing::info!(client = %self.client, tool = name, "MCP tool call");
-        Ok(match backend.get(&path).await {
+        Ok(match backend.send(&request).await {
             Ok(answer) => tool_answer(&answer),
             Err(message) => tool_error(&message),
         })
