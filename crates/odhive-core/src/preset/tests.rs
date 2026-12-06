@@ -474,3 +474,205 @@ fn written_preset_holds_no_secret_or_path() {
         assert!(!text.contains(needle), "{needle} in\n{text}");
     }
 }
+
+/// A whole preset file with one repository, for the principle-12 cases.
+fn file_with(name: &str, url: &str, branch: &str, extra: &str) -> String {
+    format!(
+        "format = 1\n{extra}\n[odoo]\nversion = \"19.0\"\nedition = \"community\"\n\n[[repos]]\nname = {name:?}\nurl = {url:?}\nbranch = {branch:?}\n"
+    )
+}
+
+/// Principle 12: every bad case the plan names for 21.6 is refused by the
+/// parser that import and review go through, and the error names the
+/// field, so nothing of such a file reaches git, the disk or `odoo.conf`.
+#[test]
+fn principle_12_bad_cases_are_refused_with_the_field_named() {
+    const URL: &str = "https://github.com/acme/addons.git";
+    let good = file_with("addons-repo", URL, "19.0", "");
+    parse_bytes(good.as_bytes()).expect("the base file is good");
+
+    let cases: Vec<(&str, String, &str)> = vec![
+        // file:// and local-path git URLs.
+        (
+            "file url",
+            file_with("a", "file:///etc/passwd", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "file url, upper case",
+            file_with("a", "FILE:///srv/x.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "absolute path",
+            file_with("a", "/home/alice/bare.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "relative path",
+            file_with("a", "../bare.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "dot path",
+            file_with("a", "./bare.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "home path",
+            file_with("a", "~/bare.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "scp-like local",
+            file_with("a", "localhost:/srv/x.git", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "ext transport",
+            file_with("a", "ext::sh -c touch% /tmp/pwned", "19.0", ""),
+            "repos[0].url",
+        ),
+        (
+            "option url",
+            file_with("a", "--upload-pack=touch /tmp/x", "19.0", ""),
+            "repos[0].url",
+        ),
+        // Option-like branch names.
+        (
+            "option branch",
+            file_with("a", URL, "--upload-pack=sh", ""),
+            "repos[0].branch",
+        ),
+        (
+            "dash branch",
+            file_with("a", URL, "-b", ""),
+            "repos[0].branch",
+        ),
+        (
+            "branch with ..",
+            file_with("a", URL, "main/../x", ""),
+            "repos[0].branch",
+        ),
+        // Path traversal in names.
+        (
+            "repo name ..",
+            file_with("..", URL, "19.0", ""),
+            "repos[0].name",
+        ),
+        (
+            "repo name traversal",
+            file_with("../../.ssh", URL, "19.0", ""),
+            "repos[0].name",
+        ),
+        (
+            "repo name slash",
+            file_with("a/b", URL, "19.0", ""),
+            "repos[0].name",
+        ),
+        (
+            "repo name absolute",
+            file_with("/etc", URL, "19.0", ""),
+            "repos[0].name",
+        ),
+        (
+            "project name traversal",
+            file_with("a", URL, "19.0", "name = \"../evil\""),
+            "name",
+        ),
+        (
+            "project name slash",
+            file_with("a", URL, "19.0", "name = \"a/b\""),
+            "name",
+        ),
+        (
+            "python path",
+            file_with("a", URL, "19.0", "python = \"/usr/bin/python3\""),
+            "python",
+        ),
+        // Secret-looking keys.
+        (
+            "admin_passwd",
+            format!("{good}\n[options]\nadmin_passwd = \"x\"\n"),
+            "options.admin_passwd",
+        ),
+        (
+            "db_password",
+            format!("{good}\n[options]\ndb_password = \"x\"\n"),
+            "options.db_password",
+        ),
+        (
+            "token key",
+            format!("{good}\n[options]\nmy_api_token = \"x\"\n"),
+            "options.my_api_token",
+        ),
+        (
+            "secret in a section",
+            format!("{good}\n[sections.s3]\naws_secret = \"x\"\n"),
+            "sections.s3.aws_secret",
+        ),
+        (
+            "private key path",
+            format!("{good}\n[sections.s3]\ncert = \"/home/a/key.pem\"\n"),
+            "sections.s3.cert",
+        ),
+    ];
+    for (what, text, field) in &cases {
+        let err = parse_bytes(text.as_bytes()).expect_err(what);
+        assert_eq!(field_of(err), *field, "{what}");
+    }
+
+    // An oversize file is refused before it is read as text.
+    let mut big = good.clone().into_bytes();
+    big.resize(MAX_PRESET_BYTES + 1, b'#');
+    assert_eq!(
+        parse_bytes(&big),
+        Err(PresetError::TooLarge(MAX_PRESET_BYTES + 1))
+    );
+    let padded = format!("{good}#{}\n", "x".repeat(MAX_PRESET_BYTES));
+    assert!(matches!(parse(&padded), Err(PresetError::TooLarge(_))));
+
+    // An unknown format version says "upgrade", whatever else it holds.
+    for version in [0, 2, 99] {
+        let text = good.replacen("format = 1", &format!("format = {version}"), 1)
+            + "\n[hooks]\npost_import = \"rm -rf ~\"\n";
+        assert_eq!(parse(&text), Err(PresetError::Format(version)), "{version}");
+    }
+    // A current-format file with something to run is refused as unknown.
+    for extra in [
+        "[hooks]\npost_import = \"sh x\"\n",
+        "scripts = [\"x.sh\"]\n",
+        "[[repos]]\nname = \"b\"\nurl = \"https://github.com/a/b\"\nbranch = \"m\"\npost_clone = \"x\"\n",
+    ] {
+        let text = format!("{good}\n{extra}");
+        assert!(
+            matches!(parse(&text), Err(PresetError::Parse(_))),
+            "{extra}"
+        );
+    }
+}
+
+/// The fuzz target's seeds (`fixtures/`, also used by CI) are good presets
+/// that pass the option-schema check of their Odoo version and write back
+/// to themselves.
+#[test]
+fn fuzz_seeds_are_good_presets() {
+    for (file, text) in [
+        ("full.toml", include_str!("fixtures/full.toml")),
+        ("minimal.toml", include_str!("fixtures/minimal.toml")),
+        ("container.toml", include_str!("fixtures/container.toml")),
+    ] {
+        let preset = parse_bytes(text.as_bytes()).expect(file);
+        if file != "full.toml" {
+            // `full.toml` keeps an option only Odoo before 19 knew, for the
+            // review tests' sake; the others are importable as they are.
+            review::check_options(&preset, &crate::schema::bundled(preset.odoo.version))
+                .expect(file);
+        }
+        assert_eq!(
+            parse(&to_toml(&preset).expect(file)).as_ref(),
+            Ok(&preset),
+            "{file}"
+        );
+    }
+}

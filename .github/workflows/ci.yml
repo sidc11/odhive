@@ -351,6 +351,13 @@ jobs:
           cargo +nightly fuzz run --target x86_64-unknown-linux-gnu mail_parse fuzz/corpus/mail_parse \
             -- -max_total_time=60 -max_len=65536
 
+      - name: fuzz the preset parser (seeded with good presets)
+        run: |
+          mkdir -p fuzz/corpus/preset_parse
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu preset_parse fuzz/corpus/preset_parse \
+            crates/odhive-core/src/preset/fixtures \
+            -- -max_total_time=60 -max_len=65536
+
   cargo-deny:
     name: cargo-deny
     runs-on: ubuntu-latest

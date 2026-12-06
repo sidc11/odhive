@@ -737,3 +737,156 @@ async fn a_failed_clone_leaves_nothing_behind() {
     let (_, projects) = api.get("/api/v1/projects").await;
     assert_eq!(projects, json!([]), "{projects}");
 }
+
+/// The lead's setup: two repositories on their own branches (https: the
+/// test git wrapper maps that host to local folders), options of several
+/// kinds, two third-party sections, Smart Reload off, mail catcher on.
+const LEAD_PRESET: &str = r#"
+format = 1
+name = "lead"
+description = "The team's Odoo 19 setup."
+
+[odoo]
+version = "19.0"
+edition = "community"
+
+[dev]
+reload = "off"
+mail_catcher = true
+
+[[repos]]
+name = "shop-addons"
+url = "https://git.example.test/shop-addons"
+branch = "19.0"
+
+[[repos]]
+name = "oca-web"
+url = "https://git.example.test/oca-web"
+branch = "19.0-dev"
+
+[options]
+limit_time_cpu = "120"
+list_db = "False"
+log_level = "debug"
+
+[sections.queue_job]
+channels = "root:2"
+
+[sections.fs_storage]
+default = "local"
+"#;
+
+async fn import_as(api: &Api, content: &str, name: Option<&str>) -> String {
+    let reviewed = review_of(api, content, name).await;
+    assert_eq!(reviewed["blockers"], json!([]), "{reviewed}");
+    let (status, job) = api
+        .post(
+            "/api/v1/presets/import",
+            Some(json!({
+                "content": content,
+                "name": name,
+                "fingerprint": reviewed["fingerprint"],
+                "setup": false,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let job = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(job["state"], "succeeded", "{job}");
+    job["project"].as_str().expect("project").to_owned()
+}
+
+async fn export_of(api: &Api, project: &str) -> String {
+    let (status, body) = api.get(&format!("/api/v1/projects/{project}/preset")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Only the project's own `addons/` folder stays out: every project
+    // gets its own, the import makes it.
+    let left: Vec<&str> = body["left_out"]
+        .as_array()
+        .expect("left_out")
+        .iter()
+        .filter_map(|l| l["item"].as_str())
+        .collect();
+    assert_eq!(left, ["addons path addons"], "{body}");
+    body["content"].as_str().expect("content").to_owned()
+}
+
+/// `odhive.toml` of `project` with what differs between two projects by
+/// nature (name, own folder in the addons paths, ports) taken out.
+fn comparable(env: &Env, project: &str) -> ProjectConfig {
+    let dir = fs::canonicalize(env.project_dir(project)).expect("dir");
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.name = String::new();
+    for path in &mut p.addons_paths {
+        if let Ok(rel) = path.strip_prefix(&dir) {
+            *path = rel.to_path_buf();
+        }
+    }
+    for instance in &mut p.instances {
+        instance.http_port = None;
+        instance.gevent_port = None;
+    }
+    p
+}
+
+#[tokio::test]
+async fn export_then_import_gives_an_equal_project() {
+    let env = Env::new();
+    let api = import_app(&env);
+    let web = env.home.join("upstream-repos/oca-web");
+    fs::create_dir_all(web.join("web_tweak")).expect("mkdir");
+    fs::write(web.join("web_tweak/__manifest__.py"), "{'name': 'Tweak'}\n").expect("write");
+    git(&web, &["init", "-q", "-b", "19.0-dev"]);
+    git(&web, &["add", "."]);
+    git(&web, &["commit", "-q", "-m", "init"]);
+    api.add_source(&env.source_dir()).await;
+
+    // The lead's project, then the teammate's from the lead's export.
+    assert_eq!(import_as(&api, LEAD_PRESET, None).await, "lead");
+    let shared = export_of(&api, "lead").await;
+    assert_eq!(import_as(&api, &shared, Some("mate")).await, "mate");
+
+    // Same project: sources, addons paths (in order, own folder first),
+    // options, sections, mail catcher, reload mode, PostgreSQL, where Odoo
+    // runs, instances.
+    let lead = comparable(&env, "lead");
+    let mate = comparable(&env, "mate");
+    assert_eq!(mate, lead);
+    assert_eq!(
+        lead.addons_paths,
+        ["addons", "repos/shop-addons", "repos/oca-web"].map(PathBuf::from)
+    );
+    assert_eq!(lead.odoo_options.0.len(), 3);
+    assert_eq!(lead.odoo_sections.len(), 2);
+    assert!(lead.mail.catch);
+    assert!(
+        lead.instances
+            .iter()
+            .all(|i| i.reload_mode == ReloadMode::Off)
+    );
+
+    // Each clone is on its branch.
+    for project in ["lead", "mate"] {
+        let (_, body) = api.get(&format!("/api/v1/projects/{project}")).await;
+        let branches: Vec<&str> = body["git"]
+            .as_array()
+            .expect("git")
+            .iter()
+            .filter_map(|g| g["branch"].as_str())
+            .collect();
+        assert_eq!(branches, ["19.0", "19.0-dev"], "{project}: {body}");
+    }
+
+    // And exporting the teammate's project gives the same preset back, as
+    // the lead's file and as the original one apart from the name and the
+    // description.
+    let again = preset::parse(&export_of(&api, "mate").await).expect("parse");
+    let mut shared = preset::parse(&shared).expect("parse");
+    assert_eq!(shared.name.as_deref(), Some("lead"));
+    shared.name = again.name.clone();
+    assert_eq!(again, shared);
+    let mut original = preset::parse(LEAD_PRESET).expect("parse");
+    original.name = again.name.clone();
+    original.description = again.description.clone();
+    assert_eq!(again, original);
+}

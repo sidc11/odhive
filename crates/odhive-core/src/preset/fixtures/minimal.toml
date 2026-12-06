@@ -1,0 +1,5 @@
+format = 1
+
+[odoo]
+version = "20.0"
+edition = "community"
