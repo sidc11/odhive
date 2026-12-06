@@ -15,8 +15,8 @@
 
 use serde_json::{Value, json};
 
-use super::Method;
 use super::call::{Request, is_segment};
+use super::{Method, data};
 
 /// Scheme and host of every OdHive resource URI.
 pub const URI_PREFIX: &str = "odhive://";
@@ -189,7 +189,12 @@ pub fn contents(spec: &ResourceSpec, uri: &str, answer: &Value) -> Value {
         Value::String(s) => s.clone(),
         other => serde_json::to_string_pretty(other).unwrap_or_default(),
     };
-    json!({"uri": uri, "mimeType": spec.mime, "text": text})
+    json!({
+        "uri": uri,
+        "mimeType": spec.mime,
+        "text": text,
+        "_meta": data::meta(data::resource_source(spec.name)),
+    })
 }
 
 /// The `resourceTemplates` of `resources/templates/list`.
@@ -466,6 +471,7 @@ pub fn fix_traceback_prompt(project: &str, instance: &str, last: &LastTraceback)
                     "uri": uri,
                     "mimeType": spec.mime,
                     "text": serde_json::to_string_pretty(record).unwrap_or_default(),
+                    "_meta": data::meta(data::resource_source(spec.name)),
                 },
             },
         }));

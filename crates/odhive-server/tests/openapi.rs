@@ -176,6 +176,94 @@ fn every_mcp_resource_reads_a_documented_operation() {
     assert!(r.path.starts_with("/projects/p/instances/i/tracebacks?"));
 }
 
+/// Prompt-injection safety: no MCP tool or resource reaches an operation
+/// that opens a file, reads or changes options or settings, answers the
+/// auto-fix, hands out raw mail, HTML or attachments, or downloads a
+/// backup; and no tool's operation takes a path, command, SQL or Python.
+#[test]
+fn no_mcp_tool_reaches_an_operation_that_runs_or_opens_something() {
+    use odhive_core::mcp::resource::RESOURCES;
+    use odhive_core::mcp::{Method, TOOLS};
+    let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");
+    let forbidden = [
+        ("post", "/projects/{name}/open-file"),
+        ("post", "/projects/{name}/instances/{id}/fix/confirm"),
+        ("post", "/projects/{name}/instances/{id}/fix/decline"),
+        ("get", "/projects/{name}/instances/{id}/settings"),
+        ("put", "/projects/{name}/instances/{id}/settings"),
+        ("get", "/projects/{name}/options"),
+        ("put", "/projects/{name}/options"),
+        ("post", "/projects/{name}/options/preview"),
+        ("post", "/projects/{name}/options/reveal"),
+        ("post", "/projects/{name}/options/import"),
+        ("put", "/projects/{name}/odoo-runtime"),
+        ("put", "/containers/settings"),
+        ("put", "/projects/{name}/mail-settings"),
+        ("put", "/projects/{name}/backup-settings"),
+        ("get", "/projects/{name}/backups/{file}"),
+        ("get", "/projects/{name}/mail/{id}/html"),
+        ("get", "/projects/{name}/mail/{id}/raw"),
+        ("get", "/projects/{name}/mail/{id}/attachments/{index}"),
+    ];
+    let reached: Vec<(&str, &str)> = TOOLS
+        .iter()
+        .map(|t| (t.method.as_str(), t.path))
+        .chain(RESOURCES.iter().map(|r| (Method::Get.as_str(), r.path)))
+        .collect();
+    for (method, path) in forbidden {
+        assert!(
+            doc["paths"][format!("/api/v1{path}")][method].is_object(),
+            "{method} {path} is not an operation any more; update this list"
+        );
+        assert!(
+            !reached.contains(&(method, path)),
+            "an MCP tool or resource reaches {method} {path}"
+        );
+    }
+    let risky = [
+        "path",
+        "file",
+        "files",
+        "command",
+        "cmd",
+        "shell",
+        "args",
+        "extra_args",
+        "sql",
+        "code",
+        "python",
+        "script",
+        "env",
+        "environment",
+        "addons_path",
+        "url",
+    ];
+    for tool in TOOLS {
+        let op = &doc["paths"][format!("/api/v1{}", tool.path)][tool.method.as_str()];
+        let params = op["parameters"].as_array().cloned().unwrap_or_default();
+        for p in &params {
+            let name = p["name"].as_str().unwrap_or_default();
+            assert!(!risky.contains(&name), "{}: parameter {name}", tool.name);
+        }
+        let body = &op["requestBody"]["content"]["application/json"]["schema"];
+        if body.is_object() {
+            let body = resolve(&doc, body);
+            for name in body["properties"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, _)| k)
+            {
+                assert!(
+                    !risky.contains(&name.as_str()),
+                    "{}: field {name}",
+                    tool.name
+                );
+            }
+        }
+    }
+}
+
 fn resolve(doc: &serde_json::Value, schema: &serde_json::Value) -> serde_json::Value {
     match schema["$ref"].as_str() {
         Some(r) => {
