@@ -104,6 +104,12 @@
 </script>
 
 <h1 class="text-2xl font-semibold tracking-tight">New project</h1>
+<p class="mt-1 text-sm text-fg-muted">
+  A teammate sent you a preset?
+  <a href={routeHref({ name: 'new_from_preset' })} class="text-link underline underline-offset-2" onclick={router.link}
+    >New project from preset…</a
+  >
+</p>
 
 {#if envBlockers.length > 0}
   <section

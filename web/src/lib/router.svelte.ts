@@ -5,6 +5,7 @@ import { isHelpTopicId, type HelpTopicId } from './help/topics'
 export type Route =
   | { name: 'dashboard' }
   | { name: 'new_project' }
+  | { name: 'new_from_preset' }
   | { name: 'environment' }
   | { name: 'project'; project: string }
   | { name: 'instance'; project: string; instance: string }
@@ -44,6 +45,7 @@ export function parseRoute(path: string): Route {
   if (parts.length === 0) return { name: 'dashboard' }
   // Not below /projects/: "new" is a valid project name.
   if (parts.length === 1 && parts[0] === 'new') return { name: 'new_project' }
+  if (parts.length === 2 && parts[0] === 'new' && parts[1] === 'preset') return { name: 'new_from_preset' }
   if (parts.length === 1 && parts[0] === 'environment') return { name: 'environment' }
   if (parts[0] === 'help') {
     if (parts.length === 1) return { name: 'help', topic: null }
@@ -90,6 +92,8 @@ export function routeHref(route: Exclude<Route, { name: 'not_found' }>): string 
       return '/'
     case 'new_project':
       return '/new'
+    case 'new_from_preset':
+      return '/new/preset'
     case 'environment':
       return '/environment'
     case 'project':

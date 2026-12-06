@@ -45,7 +45,7 @@ const ids = (commands: { id: string }[]): string[] => commands.map((command) => 
 describe('buildCommands', () => {
   it('always offers the pages, the wizard and the help', () => {
     const commands = buildCommands({ status: 'loading' }, deps())
-    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project', ...HELP])
+    expect(ids(commands)).toEqual(['page-dashboard', 'page-environment', 'page-logs', 'new-project', 'new-project-from-preset', ...HELP])
   })
 
   it('opens Help and its topics', () => {
@@ -98,6 +98,7 @@ describe('buildCommands', () => {
       'instance:shop/test',
       'instance:crm/main',
       'new-project',
+      'new-project-from-preset',
       // Odoo options per project, then per instance. Running: stop and
       // restart, no start. Stopped: start only. Both: update modules.
       // No venv: nothing to run. Settings: always.
@@ -276,7 +277,7 @@ describe('search', () => {
   const commands = buildCommands(READY, deps())
 
   it('returns everything in list order for an empty query', () => {
-    expect(ids(search(commands, '  ').map((match) => match.command))).toEqual(ids(commands))
+    expect(ids(search(commands, '  ').map((match) => match.command))).toEqual(ids(commands).slice(0, MAX_RESULTS))
   })
 
   it('ranks the closest title first and ignores spaces in the query', () => {
