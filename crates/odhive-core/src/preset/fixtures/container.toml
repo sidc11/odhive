@@ -1,0 +1,28 @@
+# A team setup where Odoo and PostgreSQL run in containers.
+format = 1
+name = "shop"
+description = "Shop on Odoo 20.\nNo local Python needed."
+
+[odoo]
+version = "20.0"
+edition = "community"
+run = "container"
+
+[postgres]
+run = "container"
+major = 17
+
+[dev]
+reload = "restart"
+
+[[repos]]
+name = "shop-addons"
+url = "ssh://git@git.example.com:2222/team/shop-addons.git"
+branch = "20.0"
+
+[options]
+limit_time_cpu = "120"
+list_db = "False"
+
+[sections.queue_job]
+channels = "root:2"
