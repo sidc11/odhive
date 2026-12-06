@@ -1670,3 +1670,26 @@ fn the_audit_report_reads_the_result_when_nothing_was_set() {
     let r = set.report("c", &Ok(tool_error("x")));
     assert_eq!((r.outcome, r.detail), (McpOutcome::Declined, None));
 }
+
+#[test]
+fn install_prints_the_command_and_the_snippet_and_writes_nothing() {
+    let text = install_text(setup::McpClient::ClaudeCode, "odhive");
+    assert!(text.starts_with("Connect Claude Code to OdHive\n\n1. "));
+    assert!(text.contains("\n    claude mcp add --scope user odhive -- odhive mcp\n"));
+    assert!(text.contains("Snippet for .mcp.json:"));
+    assert!(text.contains("    \"mcpServers\": {"));
+    assert!(text.contains("OdHive has not changed any file"));
+
+    let text = install_text(setup::McpClient::Cursor, "/opt/odhive/bin/odhive");
+    assert!(!text.contains("Command:"), "Cursor has no command");
+    assert!(text.contains("Snippet for ~/.cursor/mcp.json:"));
+    assert!(text.contains(r#""command": "/opt/odhive/bin/odhive""#));
+    // Every step is numbered, in order.
+    let steps = setup::setup(setup::McpClient::Cursor, "odhive").steps;
+    for (i, step) in steps.iter().enumerate() {
+        assert!(text.contains(&format!("{}. {step}\n", i + 1)), "{step}");
+    }
+
+    let text = install_text(setup::McpClient::Codex, "odhive");
+    assert!(text.contains("    [mcp_servers.odhive]\n    command = \"odhive\"\n"));
+}

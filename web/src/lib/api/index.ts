@@ -20,6 +20,8 @@ export type McpAsk = Schemas['Ask']
 export type McpActivity = Schemas['McpActivity']
 /** What AI tools may do: `[mcp]` in `config.toml`. */
 export type McpAccess = Schemas['McpSettings']
+/** How to connect one AI tool to `odhive mcp`: command and config snippet. */
+export type McpSetup = Schemas['McpSetup']
 export type SourceEntry = Schemas['SourceEntry']
 export type NewSource = Schemas['NewSource']
 export type SchemaInfo = Schemas['SchemaInfo']

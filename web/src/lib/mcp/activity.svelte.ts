@@ -3,7 +3,7 @@
 // service) and whether AI access is on (`GET /mcp/access`). Read while the
 // page is open and the tab visible. **Disconnect all** turns AI access off
 // at once and denies every waiting question.
-import type { McpAccess, McpActivity } from '../api'
+import type { McpAccess, McpActivity, McpSetup } from '../api'
 import type { ApiClient } from '../api/client'
 import type { ToastStore } from '../toasts.svelte'
 
@@ -52,6 +52,20 @@ function isEntry(item: unknown): item is McpActivity {
   )
 }
 
+function isSetup(item: unknown): item is McpSetup {
+  if (typeof item !== 'object' || item === null) return false
+  const s = item as McpSetup
+  return (
+    typeof s.client === 'string' &&
+    typeof s.title === 'string' &&
+    typeof s.file === 'string' &&
+    typeof s.snippet === 'string' &&
+    (s.command === null || s.command === undefined || typeof s.command === 'string') &&
+    Array.isArray(s.steps) &&
+    s.steps.every((step) => typeof step === 'string')
+  )
+}
+
 export class ActivityStore {
   /** Calls, newest first. */
   entries = $state<McpActivity[]>([])
@@ -63,6 +77,8 @@ export class ActivityStore {
   error = $state<string | null>(null)
   /** Disconnect, connect or clear is being sent. */
   busy = $state(false)
+  /** How to connect each AI tool; read once, empty until then or when it can't be read. */
+  setups = $state<McpSetup[]>([])
   private poller: ReturnType<typeof setInterval> | null = null
   private inFlight = false
   private readonly api: ApiClient
@@ -86,6 +102,7 @@ export class ActivityStore {
     }
     document.addEventListener('visibilitychange', onvisible)
     void this.refresh()
+    if (this.setups.length === 0) void this.loadSetups()
     this.poller = setInterval(() => void this.refresh(), ACTIVITY_POLL_MS)
     return () => {
       document.removeEventListener('visibilitychange', onvisible)
@@ -111,6 +128,17 @@ export class ActivityStore {
     } finally {
       this.inFlight = false
       this.loaded = true
+    }
+  }
+
+  /** Reads how to connect each AI tool (it doesn't change while OdHive runs). */
+  async loadSetups(): Promise<void> {
+    try {
+      const list = await this.api.mcpSetups()
+      this.setups = Array.isArray(list) ? list.filter(isSetup) : []
+    } catch {
+      // The page still works; the setup card says where else to look.
+      this.setups = []
     }
   }
 

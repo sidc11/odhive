@@ -460,6 +460,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How to connect each AI tool OdHive knows to `odhive mcp`: the command
+         *     to run and the config snippet to paste (task 22.6). Only text: OdHive
+         *     never writes another tool's config.
+         */
+        get: operations["list_mcp_setups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/odoo-containers": {
         parameters: {
             query?: never;
@@ -4505,6 +4526,11 @@ export interface components {
             outcome: components["schemas"]["McpOutcome"];
         };
         /**
+         * @description An MCP client OdHive gives setup steps for.
+         * @enum {string}
+         */
+        McpClient: "claude-code" | "cursor" | "vscode" | "windsurf" | "codex" | "gemini" | "other";
+        /**
          * @description What an AI tool may do, lowest first. Each level includes the ones below.
          * @enum {string}
          */
@@ -4525,6 +4551,27 @@ export interface components {
             enabled?: boolean;
             /** @description Highest level a tool may have. */
             level?: components["schemas"]["McpLevel"];
+        };
+        /** @description How to connect one client. */
+        McpSetup: {
+            client: components["schemas"]["McpClient"];
+            /**
+             * @description A command to run in a terminal that registers `odhive mcp` with the
+             *     client, when the client has one.
+             */
+            command?: string | null;
+            /** @description Where the snippet goes (a file of the client's, `~` for home). */
+            file: string;
+            format: components["schemas"]["SnippetFormat"];
+            /**
+             * @description What to put in that file (merge the `odhive` entry when the file
+             *     already has others).
+             */
+            snippet: string;
+            /** @description The steps, in order. */
+            steps: string[];
+            /** @description The client's name. */
+            title: string;
         };
         /** @description Modules to install and to update in one restart. */
         ModuleActions: {
@@ -6074,6 +6121,11 @@ export interface components {
          * @enum {string}
          */
         SnapshotStep: "stop_instances" | "copy" | "filestore" | "swap" | "cleanup" | "restart_instances";
+        /**
+         * @description The format of a config snippet.
+         * @enum {string}
+         */
+        SnippetFormat: "json" | "toml";
         /** @description One Odoo source tree known to OdHive, shared between projects. */
         SourceEntry: {
             /** @description Community or Enterprise. */
@@ -7393,6 +7445,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_mcp_setups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSetup"][];
                 };
             };
         };

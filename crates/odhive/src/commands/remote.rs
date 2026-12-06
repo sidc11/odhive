@@ -92,7 +92,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Quit
         | Command::Service(_)
         | Command::Token(_)
-        | Command::Mcp => {
+        | Command::Mcp(_) => {
             unreachable!("handled by the service module")
         }
         Command::Db(_)

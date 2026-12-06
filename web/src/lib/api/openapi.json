@@ -1069,6 +1069,30 @@
         }
       }
     },
+    "/api/v1/mcp/setup": {
+      "get": {
+        "tags": [
+          "mcp"
+        ],
+        "summary": "How to connect each AI tool OdHive knows to `odhive mcp`: the command\nto run and the config snippet to paste (task 22.6). Only text: OdHive\nnever writes another tool's config.",
+        "operationId": "list_mcp_setups",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpSetup"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/odoo-containers": {
       "get": {
         "tags": [
@@ -13219,6 +13243,19 @@
         },
         "additionalProperties": false
       },
+      "McpClient": {
+        "type": "string",
+        "description": "An MCP client OdHive gives setup steps for.",
+        "enum": [
+          "claude-code",
+          "cursor",
+          "vscode",
+          "windsurf",
+          "codex",
+          "gemini",
+          "other"
+        ]
+      },
       "McpLevel": {
         "type": "string",
         "description": "What an AI tool may do, lowest first. Each level includes the ones below.",
@@ -13258,6 +13295,52 @@
           "level": {
             "$ref": "#/components/schemas/McpLevel",
             "description": "Highest level a tool may have."
+          }
+        }
+      },
+      "McpSetup": {
+        "type": "object",
+        "description": "How to connect one client.",
+        "required": [
+          "client",
+          "title",
+          "file",
+          "snippet",
+          "format",
+          "steps"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/McpClient"
+          },
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A command to run in a terminal that registers `odhive mcp` with the\nclient, when the client has one."
+          },
+          "file": {
+            "type": "string",
+            "description": "Where the snippet goes (a file of the client's, `~` for home)."
+          },
+          "format": {
+            "$ref": "#/components/schemas/SnippetFormat"
+          },
+          "snippet": {
+            "type": "string",
+            "description": "What to put in that file (merge the `odhive` entry when the file\nalready has others)."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps, in order."
+          },
+          "title": {
+            "type": "string",
+            "description": "The client's name."
           }
         }
       },
@@ -17266,6 +17349,14 @@
           "swap",
           "cleanup",
           "restart_instances"
+        ]
+      },
+      "SnippetFormat": {
+        "type": "string",
+        "description": "The format of a config snippet.",
+        "enum": [
+          "json",
+          "toml"
         ]
       },
       "SourceEntry": {
