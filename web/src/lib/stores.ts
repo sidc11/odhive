@@ -6,6 +6,7 @@ import { ContainersStore } from './containers/containers.svelte'
 import { OdooContainersStore } from './containers/odoo-containers.svelte'
 import { EnvironmentStore } from './environment.svelte'
 import { FixRunner } from './errors/fixes.svelte'
+import { FeatureDialogs, FeatureStore } from './features/features.svelte'
 import { JobsStore } from './jobs.svelte'
 import { LiveConnection } from './live.svelte'
 import { MailAlerts } from './mail/mail.svelte'
@@ -45,6 +46,10 @@ export const odooContainers = new OdooContainersStore(api, jobs)
 export const palette = new PaletteStore()
 export const updateDialog = new UpdateDialogStore()
 export const shortcuts = new ShortcutsStore()
+/** Each project's features (git branch + database) and their jobs. */
+export const features = new FeatureStore(api, jobs)
+/** The feature switch dialog (project header, Features page, Ctrl+K). */
+export const featureDialogs = new FeatureDialogs()
 /** New-mail counts and notifications of every project's mail catcher. */
 export const mailAlerts = new MailAlerts({ open: (project) => router.navigate(routeHref({ name: 'mail', project })) })
 

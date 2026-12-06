@@ -2932,8 +2932,12 @@ export interface components {
             last_used?: number | null;
             /** @description Why its repositories could not be read. */
             problem?: string | null;
-            /** @description Its repositories. */
-            repos: components["schemas"]["FeatureRepo"][];
+            /**
+             * @description The state of each of its repositories. Serialized as `repo_states`:
+             *     the flattened entry already has `repos` (its addons path entries),
+             *     and one JSON object must not hold the same key twice.
+             */
+            repo_states: components["schemas"]["FeatureRepo"][];
         };
         /** @description A project's features and the state of its repositories. */
         FeatureList: {

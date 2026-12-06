@@ -358,9 +358,16 @@ async fn the_list_and_the_preview_read_the_repository_and_change_nothing() {
     let qr = &list["features"][0];
     assert_eq!(qr["database"], "shop_main_qr", "{list}");
     assert_eq!(qr["current"], false, "{list}");
-    assert_eq!(qr["repos"][0]["branch_exists"], true, "{list}");
-    assert_eq!(qr["repos"][0]["merged"], false, "{list}");
-    assert_eq!(list["features"][1]["repos"][0]["merged"], true, "{list}");
+    assert!(
+        qr["repos"][0].is_string(),
+        "the entry's addons paths: {list}"
+    );
+    assert_eq!(qr["repo_states"][0]["branch_exists"], true, "{list}");
+    assert_eq!(qr["repo_states"][0]["merged"], false, "{list}");
+    assert_eq!(
+        list["features"][1]["repo_states"][0]["merged"], true,
+        "{list}"
+    );
 
     let (status, p) = api
         .get("/api/v1/projects/shop/features/preview?to=qr")

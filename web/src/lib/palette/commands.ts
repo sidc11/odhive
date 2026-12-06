@@ -1,6 +1,7 @@
 // What the command palette offers, and the fuzzy search over it. Pure
 // functions: the component only renders and runs the result.
 import type { InstanceAction } from '../actions.svelte'
+import type { FeatureList } from '../api'
 import { HELP_TOPICS } from '../help/topics'
 import type { ProjectsState } from '../projects.svelte'
 import { routeHref } from '../router.svelte'
@@ -31,6 +32,10 @@ export interface CommandDeps {
   shortcuts: () => void
   /** Re-runs the tests that failed in the project's newest test run; no entry without it. */
   retest?: (project: string) => void
+  /** The project's feature list once read; feature switches are offered for it. */
+  features?: (project: string) => FeatureList | undefined
+  /** Opens the switch dialog (`to` null: back to the base branch). */
+  switchFeature?: (project: string, to: string | null) => void
 }
 
 const ACTION_TITLE: Record<InstanceAction, string> = {
@@ -42,7 +47,7 @@ const ACTION_TITLE: Record<InstanceAction, string> = {
 const ACTION_ORDER: InstanceAction[] = ['start', 'stop', 'restart', 'update']
 
 export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[] {
-  const { navigate, act, settings, shortcuts, retest } = deps
+  const { navigate, act, settings, shortcuts, retest, features, switchFeature } = deps
   const commands: Command[] = [
     {
       id: 'page-dashboard',
@@ -175,6 +180,39 @@ export function buildCommands(state: ProjectsState, deps: CommandDeps): Command[
         keywords: ['test', 'tests', 'rerun', 'failed', 'again'],
         run: () => retest(project.name),
       })
+    }
+    actionCommands.push({
+      id: `features:${project.name}`,
+      group: 'Actions',
+      title: `Features of ${project.name}`,
+      hint: 'Git branches with their own database',
+      keywords: ['feature', 'features', 'branch', 'git', 'new feature', 'finish', 'merge'],
+      run: () => navigate(routeHref({ name: 'features', project: project.name })),
+    })
+    const list = features?.(project.name)
+    if (list && switchFeature) {
+      for (const feature of list.features) {
+        if (feature.name === list.current) continue
+        actionCommands.push({
+          id: `switch-feature:${project.name}:${feature.name}`,
+          group: 'Actions',
+          title: `Switch ${project.name} to feature ${feature.name}`,
+          hint: `Branch ${feature.branch}, database ${feature.database}`,
+          keywords: ['feature', 'switch', 'branch', 'checkout', 'git', feature.branch],
+          run: () => switchFeature(project.name, feature.name),
+        })
+      }
+      const current = list.current == null ? undefined : list.features.find((feature) => feature.name === list.current)
+      if (current) {
+        actionCommands.push({
+          id: `switch-base:${project.name}`,
+          group: 'Actions',
+          title: `Switch ${project.name} back to the base branch`,
+          hint: `Leaves feature ${current.name} for ${current.base}`,
+          keywords: ['feature', 'switch', 'branch', 'base', 'git', current.base],
+          run: () => switchFeature(project.name, null),
+        })
+      }
     }
     for (const view of project.instances) {
       const name = `${project.name}/${view.id}`

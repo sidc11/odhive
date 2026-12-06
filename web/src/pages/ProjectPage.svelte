@@ -1,7 +1,21 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import Skeleton from '../lib/shell/Skeleton.svelte'
   import { advanced } from '../lib/advanced/advanced.svelte'
-  import { actions, api, containers, fixes, mailAlerts, projects, settingsDrawer, updateDialog, usage } from '../lib/stores'
+  import {
+    actions,
+    api,
+    containers,
+    featureDialogs,
+    features,
+    fixes,
+    mailAlerts,
+    projects,
+    settingsDrawer,
+    updateDialog,
+    usage,
+  } from '../lib/stores'
+  import FeatureHeader from '../lib/features/FeatureHeader.svelte'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
   import AddServerDialog from '../lib/project/AddServerDialog.svelte'
@@ -20,6 +34,12 @@
     if (containers.state.status === 'idle') void containers.load()
   })
 
+  // The header's feature line; read again when the page opens.
+  $effect(() => {
+    const project = name
+    untrack(() => void features.load(project))
+  })
+
   let adding = $state(false)
 
   const link =
@@ -35,6 +55,7 @@
   <p class="mt-2 text-sm text-fg-muted">
     {project.odoo_version ? `Odoo ${project.odoo_version}` : 'Odoo version unknown'}{project.enterprise ? ' Enterprise' : ''}
   </p>
+  <FeatureHeader project={name} store={features} onswitch={(to) => featureDialogs.showSwitch(name, to)} />
 
   <section aria-labelledby="odoo-heading" class="mt-4 rounded-lg border border-line bg-surface-raised p-5">
     <h2 id="odoo-heading" class={several ? 'mb-3 text-lg font-semibold tracking-tight' : 'sr-only'} title="Instances">
@@ -88,6 +109,7 @@
     <a href={routeHref({ name: 'databases', project: name })} class={link} onclick={router.link}>Databases</a>
     <a href={routeHref({ name: 'modules', project: name })} class={link} onclick={router.link}>Modules</a>
     <a href={routeHref({ name: 'tests', project: name })} class={link} onclick={router.link}>Tests</a>
+    <a href={routeHref({ name: 'features', project: name })} class={link} onclick={router.link}>Features</a>
     <a href={routeHref({ name: 'config', project: name })} class={link} onclick={router.link}>Odoo settings</a>
     <a href={routeHref({ name: 'mail', project: name })} class="{link} gap-2" onclick={router.link}>
       Mail

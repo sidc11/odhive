@@ -713,3 +713,27 @@ async fn real_git_finish_deletes_only_merged_branches() {
         assert!(list[0].problem.is_some(), "{list:?}");
     }
 }
+
+#[test]
+fn a_listed_feature_keeps_its_entry_repos_apart_from_their_states() {
+    let p = project();
+    let feature = plan_feature(&p, &new("qr")).unwrap();
+    let info = FeatureInfo {
+        feature,
+        current: false,
+        last_used: None,
+        repos: vec![FeatureRepo {
+            repo: "/work/addons".into(),
+            branch_exists: true,
+            merged: Some(false),
+            checked_out: false,
+            stashed: false,
+        }],
+        problem: None,
+    };
+    let text = serde_json::to_string(&info).unwrap();
+    assert_eq!(text.matches("\"repos\":").count(), 1, "{text}");
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(value["repos"], serde_json::json!(["addons"]), "{text}");
+    assert_eq!(value["repo_states"][0]["repo"], "/work/addons", "{text}");
+}

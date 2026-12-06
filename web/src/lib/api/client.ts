@@ -631,6 +631,34 @@ export class ApiClient {
     return this.call('PUT', `${this.projectPath(project)}/test-watch`, { body })
   }
 
+  // Features
+
+  /** The project's features and the branch each addons repository is on. */
+  listFeatures(project: string): Promise<Ok<'list_project_features', 200>> {
+    return this.get(`${this.projectPath(project)}/features`)
+  }
+
+  /** What a switch to `to` (null: back to the base branch) would do. */
+  previewFeatureSwitch(project: string, to: string | null): Promise<Ok<'preview_project_feature_switch', 200>> {
+    return this.get(`${this.projectPath(project)}/features/preview`, { to })
+  }
+
+  switchFeature(project: string, body: Body<'switch_project_feature'>): Promise<Ok<'switch_project_feature', 202>> {
+    return this.post(`${this.projectPath(project)}/features/switch`, body)
+  }
+
+  createFeature(project: string, body: Body<'create_project_feature'>): Promise<Ok<'create_project_feature', 202>> {
+    return this.post(`${this.projectPath(project)}/features`, body)
+  }
+
+  finishFeature(
+    project: string,
+    feature: string,
+    body: Body<'finish_project_feature'>,
+  ): Promise<Ok<'finish_project_feature', 202>> {
+    return this.post(`${this.projectPath(project)}/features/${segment(feature)}/finish`, body)
+  }
+
   // Jobs
 
   listJobs():Promise<Ok<'list_jobs', 200>> {

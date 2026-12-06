@@ -37,6 +37,11 @@
           { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
           { label: 'Odoo settings' },
         ]
+      case 'features':
+        return [
+          { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
+          { label: 'Features' },
+        ]
       case 'databases':
         return [
           { label: route.project, href: routeHref({ name: 'project', project: route.project }) },
