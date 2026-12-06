@@ -1,3 +1,9 @@
+//! Ports come from 31800–32450: away from the other test files' ranges
+//! (tests/manager.rs holds 27000–29500, tests/reload.rs 31100–31700) and
+//! below the Linux ephemeral range (32768–60999). Test processes run side
+//! by side, so two files scanning the same block can take each other's
+//! ports between the probe and the bind.
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpStream};
 
@@ -48,7 +54,7 @@ fn send(port: u16) -> Vec<String> {
 
 #[tokio::test]
 async fn a_project_with_the_catcher_on_gets_a_listener_that_keeps_mail() {
-    let base = free_block(27_100, 10);
+    let base = free_block(31_800, 10);
     let tmp = tempfile::tempdir().expect("tmp");
     let catchers = Catchers::with_first_port(PortRegistry::new(), base);
     assert_eq!(
@@ -97,7 +103,7 @@ async fn a_project_with_the_catcher_on_gets_a_listener_that_keeps_mail() {
 
 #[tokio::test]
 async fn changed_settings_restart_on_the_same_port_and_projects_get_their_own() {
-    let base = free_block(27_200, 10);
+    let base = free_block(31_900, 10);
     let tmp = tempfile::tempdir().expect("tmp");
     let catchers = Catchers::with_first_port(PortRegistry::new(), base);
     let shop = catchers
@@ -143,8 +149,12 @@ async fn changed_settings_restart_on_the_same_port_and_projects_get_their_own() 
 
 #[tokio::test]
 async fn a_taken_pinned_port_is_an_error_and_nothing_runs() {
-    let base = free_block(27_300, 10);
-    let taken = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, base)).expect("bind");
+    let base = free_block(32_000, 10);
+    // The port the system hands out is held from the start: probing a
+    // port free and binding it later can lose it to a test running in
+    // another process (CI run 47670224073).
+    let taken = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bind");
+    let pinned = taken.local_addr().expect("addr").port();
     let tmp = tempfile::tempdir().expect("tmp");
     let catchers = Catchers::with_first_port(PortRegistry::new(), base);
     let err = catchers
@@ -152,7 +162,7 @@ async fn a_taken_pinned_port_is_an_error_and_nothing_runs() {
             "shop",
             tmp.path(),
             &MailSettings {
-                port: Some(base),
+                port: Some(pinned),
                 ..on()
             },
         )
@@ -165,7 +175,7 @@ async fn a_taken_pinned_port_is_an_error_and_nothing_runs() {
 
 #[tokio::test]
 async fn the_running_store_indexes_caught_mail_and_a_restart_applies_new_limits() {
-    let base = free_block(27_400, 10);
+    let base = free_block(32_100, 10);
     let tmp = tempfile::tempdir().expect("tmp");
     let catchers = Catchers::with_first_port(PortRegistry::new(), base);
     assert!(catchers.store("shop").await.is_none());
@@ -204,7 +214,7 @@ async fn the_running_store_indexes_caught_mail_and_a_restart_applies_new_limits(
 
 #[tokio::test]
 async fn caught_mail_is_published_and_the_inbox_stays_readable_with_the_catcher_off() {
-    let base = free_block(27_300, 10);
+    let base = free_block(32_200, 10);
     let tmp = tempfile::tempdir().expect("tmp");
     let catchers = Catchers::with_first_port(PortRegistry::new(), base);
 
