@@ -15,6 +15,7 @@ export const HELP_TOPIC_IDS = [
   'tests',
   'features',
   'presets',
+  'ai-tools',
   'databases',
   'client-database',
   'mail',
@@ -687,6 +688,55 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive project create --preset odhive-preset.toml'),
           command('odhive project create --preset odhive-preset.toml shop2 --no-setup'),
           p('`export` never replaces a file that exists, and `-o -` prints the preset. `create --preset` prints the review, stops when something must be fixed first, and asks before it imports; `--yes` skips the question, `--no-setup` leaves Python for later. A preset in a repository is a file like any other: `odhive project create --preset ~/src/team-addons/.odhive/preset.toml`.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'ai-tools',
+    group: 'How to',
+    title: 'Connect an AI tool',
+    summary: 'Let Claude Code, Cursor, VS Code or another MCP client use OdHive, within the permissions you choose.',
+    keywords: ['ai', 'mcp', 'claude', 'claude code', 'cursor', 'vscode', 'copilot', 'windsurf', 'codex', 'gemini', 'agent', 'assistant'],
+    sections: [
+      {
+        id: 'how',
+        heading: 'How it works',
+        blocks: [
+          p('Your AI tool starts `odhive mcp` itself and talks to it over its input and output. `odhive mcp` uses the OdHive that is running, with your own sign-in; it never starts OdHive and opens no network port.'),
+          p('By default an AI tool can only read: status, logs, tests, modules and mail. Raise the level in `[mcp]` of OdHive’s `config.toml` to let it start and stop servers or change databases; from `change` up it asks you first, and deleting always asks. Every call shows on the [AI activity](/ai-activity) page, where **Disconnect all** turns AI access off at once.'),
+          tip('OdHive never changes another tool’s settings. It shows the command to run or the snippet to paste, and you do it.'),
+        ],
+      },
+      {
+        id: 'steps',
+        heading: 'Connect it',
+        blocks: [
+          steps(
+            'Start OdHive.',
+            'Open [AI activity](/ai-activity). Under **Connect an AI tool**, choose your tool.',
+            'Press **Copy** next to the command and run it in a terminal, or copy the snippet into the file named above it. If that file already lists other servers, add only the `odhive` entry.',
+            'Restart the AI tool, or reload its MCP servers. It lists `odhive` once it is connected.',
+          ),
+          p('The same steps in a terminal:'),
+          command('odhive mcp install --client claude-code'),
+        ],
+      },
+      {
+        id: 'clients',
+        heading: 'Each tool',
+        blocks: [
+          list(
+            '**Claude Code**: run `claude mcp add --scope user odhive -- odhive mcp`, or put the snippet in `.mcp.json` at a project’s root. `/mcp` lists it.',
+            '**Cursor**: paste the snippet in `~/.cursor/mcp.json`, or `.cursor/mcp.json` for one project.',
+            '**VS Code** (Copilot agent mode): run the `code --add-mcp` command, or put the snippet in `.vscode/mcp.json`.',
+            '**Windsurf**: paste the snippet in `~/.codeium/windsurf/mcp_config.json`, then refresh the MCP servers.',
+            '**Codex CLI**: run `codex mcp add odhive -- odhive mcp`, or add the snippet to `~/.codex/config.toml`.',
+            '**Gemini CLI**: run `gemini mcp add --scope user odhive odhive mcp`, or add the snippet to `~/.gemini/settings.json`.',
+            '**Another MCP client**: add a stdio server named `odhive` that runs `odhive mcp`, with no URL and no environment.',
+          ),
+          p('If `odhive` isn’t on the AI tool’s `PATH`, the command and snippet OdHive shows use its full path instead.'),
+          command('odhive mcp install --client cursor'),
         ],
       },
     ],

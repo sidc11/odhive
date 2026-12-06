@@ -102,7 +102,51 @@ pub enum Command {
     Token(TokenCommand),
     /// Serve MCP on stdin / stdout for an AI tool (it starts this command
     /// itself). Uses the running OdHive service; never starts it.
-    Mcp,
+    Mcp(McpArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct McpArgs {
+    #[command(subcommand)]
+    pub command: Option<McpCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum McpCommand {
+    /// Print how to connect an AI tool to `odhive mcp`: the command to run
+    /// and the config snippet to paste. Nothing is written: OdHive never
+    /// edits another tool's config.
+    Install {
+        /// The AI tool.
+        #[arg(long, value_enum)]
+        client: McpClientArg,
+    },
+}
+
+/// The AI tools `odhive mcp install` knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum McpClientArg {
+    ClaudeCode,
+    Cursor,
+    Vscode,
+    Windsurf,
+    Codex,
+    Gemini,
+    Other,
+}
+
+impl From<McpClientArg> for odhive_core::mcp::setup::McpClient {
+    fn from(c: McpClientArg) -> Self {
+        match c {
+            McpClientArg::ClaudeCode => Self::ClaudeCode,
+            McpClientArg::Cursor => Self::Cursor,
+            McpClientArg::Vscode => Self::Vscode,
+            McpClientArg::Windsurf => Self::Windsurf,
+            McpClientArg::Codex => Self::Codex,
+            McpClientArg::Gemini => Self::Gemini,
+            McpClientArg::Other => Self::Other,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]

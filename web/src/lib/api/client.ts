@@ -724,6 +724,11 @@ export class ApiClient {
     return this.post('/mcp/access/connect')
   }
 
+  /** How to connect each AI tool to `odhive mcp` (text only; nothing is written). */
+  mcpSetups(): Promise<Ok<'list_mcp_setups', 200>> {
+    return this.get('/mcp/setup')
+  }
+
   // Jobs
 
   listJobs():Promise<Ok<'list_jobs', 200>> {

@@ -11,6 +11,7 @@ mod service;
 use std::process::ExitCode;
 
 use clap::Parser;
+use odhive_core::mcp::setup;
 use odhive_core::platform::{effective_uid, ensure_not_root};
 use tracing_subscriber::EnvFilter;
 
@@ -49,7 +50,16 @@ async fn main() -> anyhow::Result<ExitCode> {
         Some(Command::Service(ServiceCommand::Uninstall(args))) => {
             autostart::uninstall(args.keep_running).await
         }
-        Some(Command::Mcp) => mcp::run().await,
+        Some(Command::Mcp(args)) => match args.command {
+            None => mcp::run().await,
+            Some(cli::McpCommand::Install { client }) => {
+                print!(
+                    "{}",
+                    mcp::install_text(client.into(), &setup::current_program())
+                );
+                Ok(ExitCode::SUCCESS)
+            }
+        },
         Some(command) => commands::dispatch(command, cli.port).await,
     }
 }
@@ -95,7 +105,7 @@ mod tests {
             Cli::try_parse_from(["odhive", "mcp"])
                 .expect("parse")
                 .command,
-            Some(Command::Mcp)
+            Some(Command::Mcp(cli::McpArgs { command: None }))
         ));
         assert!(Cli::try_parse_from(["odhive", "mcp", "--level", "delete"]).is_err());
         let cli =
@@ -106,6 +116,39 @@ mod tests {
         ));
         assert!(Cli::try_parse_from(["odhive", "service", "uninstall"]).is_ok());
         assert!(Cli::try_parse_from(["odhive", "service"]).is_err());
+    }
+
+    #[test]
+    fn mcp_install_prints_for_a_known_client_and_never_writes() {
+        use crate::cli::{McpArgs, McpClientArg, McpCommand};
+        use odhive_core::mcp::setup::McpClient;
+        let parse = |args: &[&str]| {
+            let mut all = vec!["odhive", "mcp", "install"];
+            all.extend_from_slice(args);
+            Cli::try_parse_from(all).map(|c| c.command)
+        };
+        let Ok(Some(Command::Mcp(McpArgs {
+            command: Some(McpCommand::Install { client }),
+        }))) = parse(&["--client", "claude-code"])
+        else {
+            panic!("install");
+        };
+        assert_eq!(client, McpClientArg::ClaudeCode);
+        // Every client the core knows can be named, by the same id.
+        for c in McpClient::ALL {
+            let Ok(Some(Command::Mcp(McpArgs {
+                command: Some(McpCommand::Install { client }),
+            }))) = parse(&["--client", c.id()])
+            else {
+                panic!("{}", c.id());
+            };
+            assert_eq!(McpClient::from(client), c);
+        }
+        assert!(parse(&[]).is_err(), "--client is required");
+        assert!(parse(&["--client", "notepad"]).is_err());
+        // No way to make it write another tool's config.
+        assert!(parse(&["--client", "cursor", "--write"]).is_err());
+        assert!(parse(&["--client", "cursor", "--yes"]).is_err());
     }
 
     #[test]

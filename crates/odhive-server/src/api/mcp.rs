@@ -21,6 +21,9 @@
 //! confirmation; `POST /mcp/access/connect` turns AI access back on with the
 //! level unchanged. No MCP tool reaches `/mcp`, so an AI tool can't turn
 //! itself back on or rewrite its own record through MCP.
+//!
+//! `GET /mcp/setup` gives the setup steps per AI tool for the UI's copy
+//! buttons ([`odhive_core::mcp::setup`]).
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -30,6 +33,7 @@ use axum::http::StatusCode;
 use odhive_core::mcp::McpSettings;
 use odhive_core::mcp::ask::{Ask, AskError, is_ask_id};
 use odhive_core::mcp::audit::{MAX_ENTRIES, McpActivity, McpActivityReport};
+use odhive_core::mcp::setup::{self, McpSetup};
 use serde::Deserialize;
 use serde_json::Value;
 use utoipa::{IntoParams, ToSchema};
@@ -293,4 +297,13 @@ pub(super) async fn connect(State(svc): State<Service>) -> ApiResult<Json<McpSet
         .await?;
     tracing::info!(level = %settings.level, "MCP connected: AI access is on");
     Ok(Json(settings))
+}
+
+/// How to connect each AI tool OdHive knows to `odhive mcp`: the command
+/// to run and the config snippet to paste (task 22.6). Only text: OdHive
+/// never writes another tool's config.
+#[utoipa::path(operation_id = "list_mcp_setups", get, path = "/mcp/setup", tag = "mcp",
+    responses((status = OK, description = "Success", body = Vec<McpSetup>)))]
+pub(super) async fn setups() -> Json<Vec<McpSetup>> {
+    Json(setup::all(&setup::current_program()))
 }

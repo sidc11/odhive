@@ -25,6 +25,7 @@ use odhive_core::mcp::audit::{self, McpActivityKind, McpActivityReport, McpOutco
 use odhive_core::mcp::call::{self, ArgError, Request};
 use odhive_core::mcp::data;
 use odhive_core::mcp::resource::{self, LastTraceback};
+use odhive_core::mcp::setup;
 use odhive_core::mcp::{
     self as design, Access, CONFIRM_TIMEOUT_SECS, ConfirmRoute, Denial, MAX_MESSAGE_BYTES,
     McpLevel, McpSettings, McpTool, Method, SERVER_NAME, client_label,
@@ -224,6 +225,29 @@ fn off() -> McpSettings {
 }
 
 /// Runs `odhive mcp` on this process's stdin / stdout until stdin closes.
+/// What `odhive mcp install --client …` prints: the steps, the command to
+/// run and the snippet with the file it goes in. Only printed: OdHive never
+/// writes another tool's config.
+pub fn install_text(client: setup::McpClient, program: &str) -> String {
+    use std::fmt::Write as _;
+    let s = setup::setup(client, program);
+    let mut out = format!("Connect {} to OdHive\n\n", s.title);
+    for (i, step) in s.steps.iter().enumerate() {
+        let _ = writeln!(out, "{}. {step}", i + 1);
+    }
+    if let Some(command) = &s.command {
+        let _ = write!(out, "\nCommand:\n\n    {command}\n");
+    }
+    let _ = write!(out, "\nSnippet for {}:\n\n", s.file);
+    for line in s.snippet.lines() {
+        let _ = writeln!(out, "    {line}");
+    }
+    out.push_str(
+        "\nOdHive has not changed any file; run the command or paste the snippet yourself.\n",
+    );
+    out
+}
+
 pub async fn run() -> anyhow::Result<std::process::ExitCode> {
     let backend = Live {
         paths: AppPaths::discover()?,

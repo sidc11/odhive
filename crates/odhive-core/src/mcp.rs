@@ -57,6 +57,7 @@ pub mod audit;
 pub mod call;
 pub mod data;
 pub mod resource;
+pub mod setup;
 
 /// Name `odhive mcp` gives itself in `initialize` (`serverInfo.name`).
 pub const SERVER_NAME: &str = "odhive";

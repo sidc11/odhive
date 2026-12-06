@@ -174,3 +174,69 @@ describe('AiActivityPage', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull()
   })
 })
+
+describe('Connect an AI tool', () => {
+  const SETUPS = [
+    {
+      client: 'claude-code',
+      title: 'Claude Code',
+      command: 'claude mcp add --scope user odhive -- odhive mcp',
+      file: '.mcp.json',
+      snippet: '{\n  "mcpServers": {\n    "odhive": {\n      "args": [\n        "mcp"\n      ],\n      "command": "odhive"\n    }\n  }\n}\n',
+      format: 'json',
+      steps: ['Start OdHive (run `odhive` or open the app).', 'Run the command <img src=x onerror=alert(1)>.', 'Done.'],
+    },
+    {
+      client: 'cursor',
+      title: 'Cursor',
+      command: null,
+      file: '~/.cursor/mcp.json',
+      snippet: '{"mcpServers":{"odhive":{"command":"odhive","args":["mcp"]}}}\n',
+      format: 'json',
+      steps: ['Open `~/.cursor/mcp.json`.', 'Paste.', 'Done.'],
+    },
+    { client: 'broken', title: 3 },
+  ]
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('shows the steps per tool as text and copies the command and the snippet', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const { store, calls } = setup({ [LIST]: [200, []], 'GET /mcp/setup': [200, SETUPS] })
+    const { container } = render(AiActivityPage, { store })
+    await waitFor(() => expect(screen.getByTestId('mcp-setup-command')).toBeInTheDocument())
+    expect(store.setups).toHaveLength(2)
+    expect(screen.getByTestId('mcp-setup-command')).toHaveTextContent('claude mcp add --scope user odhive -- odhive mcp')
+    expect(screen.getByTestId('mcp-setup-steps').querySelectorAll('li')).toHaveLength(3)
+    expect(screen.getByTestId('mcp-setup-steps')).toHaveTextContent('<img src=x onerror=alert(1)>')
+    expect(container.querySelector('img')).toBeNull()
+
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy command for Claude Code' }))
+    expect(writeText).toHaveBeenCalledWith('claude mcp add --scope user odhive -- odhive mcp')
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy snippet for Claude Code' }))
+    expect(writeText).toHaveBeenLastCalledWith(SETUPS[0]?.snippet)
+    expect(await screen.findByRole('button', { name: 'Copy snippet for Claude Code' })).toHaveTextContent('Copied')
+
+    await fireEvent.change(screen.getByTestId('mcp-setup-client'), { target: { value: 'cursor' } })
+    await waitFor(() => expect(screen.queryByTestId('mcp-setup-command')).toBeNull())
+    expect(screen.getByText('~/.cursor/mcp.json', { selector: 'p code' })).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole('button', { name: 'Copy snippet for Cursor' }))
+    expect(writeText).toHaveBeenLastCalledWith(SETUPS[1]?.snippet)
+    // Only read: nothing is sent to change anything.
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([])
+  })
+
+  it('points to the command line when the steps cannot be read, and says when copying fails', async () => {
+    const { store } = setup({ [LIST]: [200, []] })
+    render(AiActivityPage, { store })
+    await waitFor(() => expect(screen.getByText(/odhive mcp install --client claude-code/)).toBeInTheDocument())
+
+    vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } })
+    const ok = setup({ [LIST]: [200, []], 'GET /mcp/setup': [200, SETUPS] })
+    await ok.store.loadSetups()
+    render(AiActivityPage, { store: ok.store })
+    await fireEvent.click(await screen.findByRole('button', { name: 'Copy command for Claude Code' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not copy')
+  })
+})

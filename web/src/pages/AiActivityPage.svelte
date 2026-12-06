@@ -3,6 +3,7 @@
   import { filled } from '../lib/buttons'
   import { formatTime } from '../lib/format'
   import { KINDS, LEVELS, OUTCOMES, type ActivityStore } from '../lib/mcp/activity.svelte'
+  import SetupCard from '../lib/mcp/SetupCard.svelte'
   import { mcpActivity as defaultStore } from '../lib/stores'
 
   let { store = defaultStore }: { store?: ActivityStore } = $props()
@@ -61,6 +62,8 @@
     </p>
   {/if}
 </div>
+
+<SetupCard setups={store.setups} />
 
 {#if store.error}
   <p class="mt-4 text-sm text-state-crashed" role="alert">Couldn't read the AI activity: {store.error}</p>

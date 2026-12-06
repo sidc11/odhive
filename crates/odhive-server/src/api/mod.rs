@@ -179,6 +179,7 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mcp::access))
         .routes(routes!(mcp::disconnect))
         .routes(routes!(mcp::connect))
+        .routes(routes!(mcp::setups))
         .routes(routes!(ws::upgrade))
 }
 

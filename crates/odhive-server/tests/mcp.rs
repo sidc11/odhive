@@ -317,3 +317,41 @@ fn no_mcp_tool_reaches_the_activity_or_access() {
         assert!(!r.path.starts_with("/mcp"), "{}", r.name);
     }
 }
+
+#[tokio::test]
+async fn setup_steps_are_given_for_every_known_client_and_nothing_is_written() {
+    use odhive_core::mcp::setup::McpClient;
+    let env = Env::new();
+    let api = env.app();
+    let before = std::fs::read_dir(&env.paths.config_dir)
+        .map(|d| d.count())
+        .unwrap_or(0);
+
+    let (status, list) = api.get("/api/v1/mcp/setup").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let list = list.as_array().expect("array");
+    let ids: Vec<&str> = list.iter().filter_map(|s| s["client"].as_str()).collect();
+    let known: Vec<&str> = McpClient::ALL.iter().map(|c| c.id()).collect();
+    assert_eq!(ids, known);
+    for s in list {
+        let snippet = s["snippet"].as_str().expect("snippet");
+        assert!(snippet.contains("\"mcp\""), "{s}");
+        assert!(s["file"].as_str().is_some_and(|f| !f.is_empty()));
+        assert!(s["steps"].as_array().is_some_and(|t| t.len() >= 3));
+        assert!(["json", "toml"].contains(&s["format"].as_str().unwrap_or_default()));
+    }
+    let claude = &list[0];
+    assert_eq!(claude["title"], "Claude Code");
+    assert!(
+        claude["command"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("claude mcp add --scope user odhive -- ")),
+        "{claude}"
+    );
+    assert_eq!(list[1]["command"], Value::Null, "Cursor has no command");
+
+    let after = std::fs::read_dir(&env.paths.config_dir)
+        .map(|d| d.count())
+        .unwrap_or(0);
+    assert_eq!(before, after, "reading the steps writes nothing");
+}
