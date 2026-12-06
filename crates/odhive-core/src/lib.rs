@@ -23,6 +23,7 @@ pub mod launch;
 pub mod logs;
 pub mod mail;
 pub mod manager;
+pub mod mcp;
 pub mod modules;
 pub mod names;
 pub mod paths;
