@@ -69,6 +69,11 @@ pub enum Command {
     /// Show or switch a project's test watch mode: after a Smart Reload,
     /// the reloaded modules' tests run on test databases of their own.
     TestWatch(TestWatchArgs),
+    /// Work on features: a git branch of the project's addons repositories
+    /// with a database of its own. Switching moves the branch and the
+    /// database and updates only the modules that changed.
+    #[command(subcommand)]
+    Feature(FeatureCommand),
     /// List, create, start, stop and remove OdHive's PostgreSQL containers
     /// (Docker / Podman; turned on under This machine in the web UI).
     #[command(subcommand)]
@@ -303,6 +308,106 @@ pub struct TestWatchArgs {
     /// `on` or `off`; without it, shows the current state.
     #[arg(value_enum)]
     pub state: Option<OnOff>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FeatureCommand {
+    /// List a project's features (branch, base, database, last used,
+    /// merged) and the branch each addons repository is on.
+    List(FeatureListArgs),
+    /// Make a feature: its branch from the base, and its database (a
+    /// neutralized copy of the instance's database, or empty).
+    New(FeatureNewArgs),
+    /// Switch to a feature (or back to the base branch): instances stop,
+    /// the branches switch, the instances start on the feature's database
+    /// with `-u` of the modules that changed. Uncommitted work is never
+    /// lost: the switch refuses it, or stashes it with `--stash`.
+    Switch(FeatureSwitchArgs),
+    /// Finish a merged feature: delete its branches (only when merged into
+    /// the base) and remove it; its database is kept unless
+    /// `--drop-database`.
+    Finish(FeatureFinishArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct FeatureListArgs {
+    /// Project name.
+    pub project: String,
+    /// Print the list as JSON.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct FeatureNewArgs {
+    /// Project name.
+    pub project: String,
+    /// Feature name: lower-case letters, digits, `-` and `_`.
+    pub name: String,
+    /// The branch it starts from and is merged into; default the current
+    /// feature's base, else the branch the first repository is on.
+    #[arg(long, value_name = "BRANCH")]
+    pub base: Option<String>,
+    /// The branch to make; default `feature/<name>`.
+    #[arg(long, value_name = "BRANCH")]
+    pub branch: Option<String>,
+    /// The instance that runs it; default the project's first.
+    #[arg(long)]
+    pub instance: Option<String>,
+    /// An addons path entry (as `odhive.toml` writes it) whose repository
+    /// gets the branch (repeat for several); default the first addons path.
+    #[arg(long = "repo", value_name = "ADDONS_PATH")]
+    pub repos: Vec<PathBuf>,
+    /// Start with no database (create it later under the feature's
+    /// database name) instead of a copy.
+    #[arg(long, conflicts_with = "safety")]
+    pub empty: bool,
+    /// How far to make the copy client-safe (never below the level of the
+    /// database copied). Default `neutralize`.
+    #[arg(long, value_enum, value_name = "LEVEL")]
+    pub safety: Option<SafetyArg>,
+    #[command(flatten)]
+    pub stop: StopInstancesArg,
+    /// Switch to it once it is made.
+    #[arg(long = "switch")]
+    pub switch_to: bool,
+    /// With `--switch`: stash uncommitted work instead of refusing it.
+    #[arg(long, requires = "switch_to")]
+    pub stash: bool,
+}
+
+#[derive(Debug, Args)]
+#[command(group(clap::ArgGroup::new("to").required(true).args(["feature", "base"])))]
+pub struct FeatureSwitchArgs {
+    /// Project name.
+    pub project: String,
+    /// The feature to switch to.
+    pub feature: Option<String>,
+    /// Go back to the current feature's base branch instead.
+    #[arg(long)]
+    pub base: bool,
+    /// Stash uncommitted work (OdHive applies it again when you come back
+    /// to that branch). Without it, uncommitted work refuses the switch:
+    /// commit it with your own tools first.
+    #[arg(long)]
+    pub stash: bool,
+    /// Take a snapshot of the database being left first.
+    #[arg(long)]
+    pub snapshot: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct FeatureFinishArgs {
+    /// Project name.
+    pub project: String,
+    /// Feature name.
+    pub feature: String,
+    /// Drop the feature's database and filestore too (asks for its name).
+    #[arg(long)]
+    pub drop_database: bool,
+    /// With `--drop-database`: do not ask for the name.
+    #[arg(long, short, requires = "drop_database")]
+    pub yes: bool,
 }
 
 /// A switch on the command line.
