@@ -158,6 +158,12 @@ The **Help** page inside OdHive walks through everything below.
   error per test, tracebacks that open in your editor, **Re-run failed**, an
   opt-in watch mode after each Smart Reload, and `odhive test` with exit codes,
   a JSON report and JUnit XML for CI.
+- **Feature branches** — a feature is a git branch of your addons with its
+  own database (a neutralized copy, or empty). Switching moves the branch and
+  the database together and updates only the modules that changed; work you
+  haven't committed is stashed and comes back when you return, never thrown
+  away. **Finish** deletes a merged branch and keeps or drops its database.
+  Also `odhive feature list | new | switch | finish`.
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -320,6 +326,25 @@ from Odoo's log; the last 20 runs are kept in `projects/<name>/test-runs/`.
 The exit code is 0 when every test passed, 1 when tests failed and 2 when
 the run couldn't run. Tours need Chrome or Chromium on this computer;
 without it Odoo skips them and the run says so.
+
+### Working on features
+
+```sh
+odhive feature list shop
+odhive feature new shop invoice-qr --base 19.0 --switch   # branch feature/invoice-qr, database shop_invoice-qr
+odhive feature switch shop invoice-qr --stash   # stash uncommitted work instead of refusing
+odhive feature switch shop --base               # back to the base branch
+odhive feature finish shop invoice-qr           # --drop-database to delete its database too
+```
+
+OdHive runs `git` for you with a fixed list of commands — status, branch,
+switch, stash, diff and merge-base — and never commits, resets, cleans,
+pushes or fetches. A switch stops the project's running servers, switches
+every repository of the feature, and starts them again on the feature's
+database with `-u` of the modules whose files differ between the branches;
+if a step fails, the previous branch and database are put back. Features are
+stored in `odhive.toml` under `[[features]]`; `odhive test shop --changed`
+tests the modules changed on the current feature.
 
 ### Opening files from tracebacks
 

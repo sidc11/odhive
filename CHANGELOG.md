@@ -9,6 +9,20 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Feature branches.** A project's **Features** page gives each feature a
+  git branch of its addons repositories and a database of its own (a
+  neutralized copy of the instance's database, never less safe than it, or
+  empty). Switching stops the running servers, switches the branches, and
+  starts them on the feature's database with `-u` of only the modules that
+  changed; uncommitted work is stashed per branch and comes back when you
+  return, and a failed switch puts the previous branch and database back.
+  **Finish** deletes a branch only when it is merged and keeps the database
+  unless you type its name. The project header shows the current feature
+  with a switcher (also in Ctrl+K), the Tests page gains **Changed on this
+  feature**, and `odhive feature list | new | switch | finish` and
+  `odhive test --changed` do the same from the terminal. New Help topic
+  "Working on features".
+
 - **Test runner.** A project's **Tests** page runs its modules' Odoo tests
   (one module, several, or a `--test-tags` spec) on a throwaway copy of a
   template database that has the dependencies installed once, so a run

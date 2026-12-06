@@ -23,6 +23,7 @@ const HELP = [
   'help:modules',
   'help:reload',
   'help:tests',
+  'help:features',
   'help:databases',
   'help:client-database',
   'help:mail',
@@ -58,6 +59,7 @@ describe('buildCommands', () => {
     expect(search(commands, 'rebuild')[0]?.command.id).toBe('help:odoo-container')
     expect(search(commands, 'anonymize')[0]?.command.id).toBe('help:client-database')
     expect(search(commands, 'junit')[0]?.command.id).toBe('help:tests')
+    expect(search(commands, 'stash')[0]?.command.id).toBe('help:features')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()

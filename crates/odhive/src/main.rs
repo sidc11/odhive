@@ -495,6 +495,10 @@ mod tests {
             "odhive test shop --failed",
             "odhive test shop --changed",
             "odhive test-watch shop on",
+            "odhive feature new shop invoice-qr --base 19.0 --switch",
+            "odhive feature switch shop invoice-qr --stash",
+            "odhive feature switch shop --base",
+            "odhive feature finish shop invoice-qr",
         ] {
             assert!(readme.contains(command), "{command}");
         }
