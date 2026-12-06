@@ -5,6 +5,7 @@ mod autostart;
 mod cli;
 mod client;
 mod commands;
+mod mcp;
 mod service;
 
 use std::process::ExitCode;
@@ -48,6 +49,7 @@ async fn main() -> anyhow::Result<ExitCode> {
         Some(Command::Service(ServiceCommand::Uninstall(args))) => {
             autostart::uninstall(args.keep_running).await
         }
+        Some(Command::Mcp) => mcp::run().await,
         Some(command) => commands::dispatch(command, cli.port).await,
     }
 }
@@ -89,6 +91,13 @@ mod tests {
         assert!(Cli::try_parse_from(["odhive", "quit"]).is_ok());
         assert!(Cli::try_parse_from(["odhive", "token", "rotate"]).is_ok());
         assert!(Cli::try_parse_from(["odhive", "token"]).is_err());
+        assert!(matches!(
+            Cli::try_parse_from(["odhive", "mcp"])
+                .expect("parse")
+                .command,
+            Some(Command::Mcp)
+        ));
+        assert!(Cli::try_parse_from(["odhive", "mcp", "--level", "delete"]).is_err());
         let cli =
             Cli::try_parse_from(["odhive", "--port", "7070", "service", "install"]).expect("parse");
         assert!(matches!(

@@ -100,6 +100,9 @@ pub enum Command {
     /// Manage the API token the CLI and the desktop app sign in with.
     #[command(subcommand)]
     Token(TokenCommand),
+    /// Serve MCP on stdin / stdout for an AI tool (it starts this command
+    /// itself). Uses the running OdHive service; never starts it.
+    Mcp,
 }
 
 #[derive(Debug, Subcommand)]
