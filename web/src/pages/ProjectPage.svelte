@@ -16,6 +16,7 @@
     usage,
   } from '../lib/stores'
   import FeatureHeader from '../lib/features/FeatureHeader.svelte'
+  import PresetExport from '../lib/preset/PresetExport.svelte'
   import DebugBundle from '../lib/bundle/DebugBundle.svelte'
   import OdooRow from '../lib/dashboard/OdooRow.svelte'
   import AddServerDialog from '../lib/project/AddServerDialog.svelte'
@@ -126,6 +127,7 @@
     {/each}
   </nav>
 
+  <PresetExport project={name} {api} />
   <DebugBundle project={name} instances={project.instances.map((instance) => instance.id)} {api} />
 {:else if projects.state.status === 'ready'}
   <p class="mt-2 text-sm text-fg-muted">No project named “{name}”.</p>

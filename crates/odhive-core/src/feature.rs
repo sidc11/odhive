@@ -324,6 +324,10 @@ pub enum GitOp {
     CurrentBranch,
     /// Local branch names, one per line.
     Branches,
+    /// The URL of the remote the checked-out branch tracks (else `origin`,
+    /// else the only remote), as `git ls-remote --get-url` prints it
+    /// without contacting it; exit status 128 when there is no remote.
+    RemoteUrl,
     /// Creates `branch` at `base`, without switching to it.
     CreateBranch {
         /// New branch.
@@ -389,7 +393,11 @@ impl GitOp {
     /// The first refused name.
     pub fn validate(&self) -> Result<(), FeatureError> {
         match self {
-            Self::Status | Self::CurrentBranch | Self::Branches | Self::StashList => Ok(()),
+            Self::Status
+            | Self::CurrentBranch
+            | Self::Branches
+            | Self::RemoteUrl
+            | Self::StashList => Ok(()),
             Self::CreateBranch { branch, base } => {
                 validate_branch(branch)?;
                 validate_rev(base)
@@ -443,6 +451,7 @@ impl GitOp {
             ]),
             Self::CurrentBranch => strings(&["branch", "--show-current"]),
             Self::Branches => strings(&["branch", "--list", "--format=%(refname:short)"]),
+            Self::RemoteUrl => strings(&["ls-remote", "--get-url"]),
             Self::CreateBranch { branch, base } => with_names(
                 &["branch", "--no-track", "--end-of-options"],
                 [branch.as_str(), base.as_str()],

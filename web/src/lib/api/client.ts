@@ -634,6 +634,11 @@ export class ApiClient {
   // Features
 
   /** The project's features and the branch each addons repository is on. */
+  /** The project's setup as a preset file, and what it leaves out. Reads only. */
+  exportPreset(project: string): Promise<Ok<'export_project_preset', 200>> {
+    return this.get(`${this.projectPath(project)}/preset`)
+  }
+
   listFeatures(project: string): Promise<Ok<'list_project_features', 200>> {
     return this.get(`${this.projectPath(project)}/features`)
   }
