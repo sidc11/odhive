@@ -4,9 +4,14 @@ import { HELP_TOPICS, ISSUES_URL, PROBLEM_HELP } from '../lib/help/topics'
 import finishDialog from '../lib/features/FinishFeatureDialog.svelte?raw'
 import newDialog from '../lib/features/NewFeatureDialog.svelte?raw'
 import switchDialog from '../lib/features/SwitchFeatureDialog.svelte?raw'
+import presetExport from '../lib/preset/PresetExport.svelte?raw'
+import presetReview from '../lib/preset/PresetReview.svelte?raw'
+import repoPresets from '../lib/preset/RepoPresets.svelte?raw'
 import { PICKER_KINDS } from '../lib/tests/tests.svelte'
 import featuresPage from './FeaturesPage.svelte?raw'
 import HelpPage from './HelpPage.svelte'
+import newFromPreset from './NewFromPreset.svelte?raw'
+import newProject from './NewProject.svelte?raw'
 
 
 describe('HelpPage', () => {
@@ -236,6 +241,61 @@ describe('HelpPage', () => {
     expect(within(tests).getByRole('link', { name: 'Tests' })).toHaveAttribute('href', '/help/tests')
     const finish = screen.getByRole('region', { name: 'Finish a feature' })
     expect(within(finish).getByText(/refuses a branch that isn’t merged/)).toBeInTheDocument()
+  })
+
+  it('explains sharing a project setup: what goes in, export, import, safety, repository presets and the terminal', () => {
+    render(HelpPage, { topic: 'presets' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Sharing a project setup' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    for (const [name, href] of [
+      ['What a preset holds', '#what'],
+      ['Export a preset', '#export'],
+      ['Start a project from a preset', '#import'],
+      ['A preset from someone else', '#safety'],
+      ['A preset in an addons repository', '#repository'],
+      ['From the terminal', '#terminal'],
+    ]) {
+      expect(within(contents).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+    // Every label the topic names in bold, and where it is written, so a
+    // renamed button fails here instead of leaving the help wrong.
+    const sources = [presetExport, repoPresets, presetReview, newFromPreset, newProject].join('\n')
+    for (const [label, written] of [
+      ['Share this setup', '>Share this setup<'],
+      ['Export preset', "'Export preset'"],
+      ['Save odhive-preset.toml', '>Save {exported.file_name}<'],
+      ['Show the file', '>Show the file<'],
+      ['Left out', '>Left out<'],
+      ['New project from preset…', '>New project from preset…<'],
+      ['Choose the file', '>Choose the file<'],
+      ['Or paste it', '>Or paste it<'],
+      ['Project name', '>Project name<'],
+      ['Review', "'Review'"],
+      ['Fix these first', '>Fix these first<'],
+      ['Import', "'Import'"],
+      ['Set up Python and install Odoo’s packages at the end', "Set up Python and install Odoo's packages at the end"],
+      ['Cancel import', '>Cancel import<'],
+      ['Open project', '>Open project<'],
+      ['New project from this preset…', '>New project from this preset…<'],
+    ] as [string, string][]) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length, label).toBeGreaterThan(0)
+      expect(sources, label).toContain(written)
+    }
+    expect(presetReview).toContain('Nothing runs until you confirm')
+    for (const command of [
+      'odhive preset export shop -o odhive-preset.toml',
+      'odhive project create --preset odhive-preset.toml',
+      'odhive project create --preset odhive-preset.toml shop2 --no-setup',
+    ]) {
+      expect(screen.getByText(command, { selector: 'code' })).toBeInTheDocument()
+    }
+    const what = screen.getByRole('region', { name: 'What a preset holds' })
+    expect(within(what).getByText(/What never goes in: passwords, tokens and/)).toBeInTheDocument()
+    const safety = screen.getByRole('region', { name: 'A preset from someone else' })
+    expect(within(safety).getByText(/A preset can’t run anything/)).toBeInTheDocument()
+    expect(within(safety).getByText('file://', { selector: 'code' })).toBeInTheDocument()
+    const repository = screen.getByRole('region', { name: 'A preset in an addons repository' })
+    expect(within(repository).getByText('.odhive/preset.toml', { selector: 'code' })).toBeInTheDocument()
   })
 
   it('explains running tests: scopes, the test database, results, re-run, watch, Chrome and the terminal', () => {
