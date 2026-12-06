@@ -128,6 +128,31 @@ fn format_version_is_checked_first() {
         parse("format = \"1\"\n"),
         Err(PresetError::Parse(_))
     ));
+    // The format is read from a plain TOML table before the typed read
+    // (CodeQL rust/unsafe-deserialization, PR #212): every odd value is a
+    // parse error, broken TOML is one before the format is looked at.
+    for text in [
+        "format = -1\n",
+        "format = 4294967296\n",
+        "format = 1.0\n",
+        "format = true\n",
+        "format = [1]\n",
+        "format = 1\nformat = 1\n",
+        "format = 2\n[odoo\n",
+    ] {
+        assert!(
+            matches!(parse(text), Err(PresetError::Parse(_))),
+            "{text:?}: {:?}",
+            parse(text)
+        );
+    }
+    let unknown =
+        "format = 1\nhooks = \"rm -rf ~\"\n[odoo]\nversion = \"19.0\"\nedition = \"community\"\n";
+    assert!(
+        matches!(parse(unknown), Err(PresetError::Parse(ref m)) if m.contains("hooks")),
+        "{:?}",
+        parse(unknown)
+    );
     let mut p = minimal();
     p.format = 7;
     assert_eq!(to_toml(&p).expect_err("write 7"), PresetError::Format(7));

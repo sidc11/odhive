@@ -669,14 +669,13 @@ fn validate_url_path(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Only the format version, read before the strict parse.
-#[derive(Deserialize)]
-struct FormatOnly {
-    format: Option<u32>,
-}
-
-/// Reads a preset from untrusted text: size limit, format version, strict
-/// parse (unknown keys refused), then [`Preset::validate`].
+/// Reads a preset from untrusted text: size limit, TOML syntax, format
+/// version, strict typed read (unknown keys refused), then
+/// [`Preset::validate`].
+///
+/// The text is parsed once into a plain TOML table (no types of ours
+/// involved), the format version is read from that table, and only a
+/// current-format table is turned into a [`Preset`].
 ///
 /// # Errors
 /// [`PresetError::TooLarge`], [`PresetError::Parse`],
@@ -685,14 +684,29 @@ pub fn parse(text: &str) -> Result<Preset, PresetError> {
     if text.len() > MAX_PRESET_BYTES {
         return Err(PresetError::TooLarge(text.len()));
     }
-    let head: FormatOnly =
-        toml::from_str(text).map_err(|e| PresetError::Parse(e.message().to_owned()))?;
-    match head.format {
+    let table: toml::Table = text
+        .parse()
+        .map_err(|e: toml::de::Error| PresetError::Parse(e.message().to_owned()))?;
+    match table.get("format") {
         None => return Err(PresetError::Parse("missing `format`".to_owned())),
-        Some(PRESET_FORMAT) => {}
-        Some(other) => return Err(PresetError::Format(other)),
+        Some(toml::Value::Integer(n)) => match u32::try_from(*n) {
+            Ok(PRESET_FORMAT) => {}
+            Ok(other) => return Err(PresetError::Format(other)),
+            Err(_) => {
+                return Err(PresetError::Parse(format!(
+                    "`format` {n} is not a format version"
+                )));
+            }
+        },
+        Some(_) => {
+            return Err(PresetError::Parse(
+                "`format` must be a whole number".to_owned(),
+            ));
+        }
     }
-    let preset: Preset = toml::from_str(text).map_err(|e| PresetError::Parse(e.to_string()))?;
+    let preset: Preset = table
+        .try_into()
+        .map_err(|e: toml::de::Error| PresetError::Parse(e.to_string()))?;
     preset.validate()?;
     Ok(preset)
 }
