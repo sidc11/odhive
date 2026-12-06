@@ -756,6 +756,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lists the project's features (branch, base, instance, database, last
+         *     used, and per repository whether the branch exists, is merged into the
+         *     base, is checked out, and holds work OdHive stashed) with the branch
+         *     each of its addons repositories is on. Reads only; a repository that
+         *     cannot be read is named in `repos.problems` or the feature's `problem`.
+         */
+        get: operations["list_project_features"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/features/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What switching to feature `to` (or, without it, back to the current
+         *     feature's base branch) would do, for the switch dialog: the branch and
+         *     database left and reached, each repository's uncommitted files (listed,
+         *     not refused), whether OdHive keeps stashes there, and the modules that
+         *     would be updated. Reads only. The feature's database is checked when the
+         *     switch starts.
+         */
+        get: operations["preview_project_feature_switch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/features/switch": {
         parameters: {
             query?: never;
@@ -2449,6 +2496,16 @@ export interface components {
              */
             truncated: boolean;
         };
+        /** @description One changed or untracked file of a working tree. */
+        DirtyFile: {
+            /**
+             * @description Git's two-letter code (`XY`): index then working tree, `??` for
+             *     untracked.
+             */
+            code: string;
+            /** @description Path relative to the repository root. */
+            path: string;
+        };
         /**
          * @description What a dump file is.
          * @enum {string}
@@ -2728,6 +2785,81 @@ export interface components {
          * @enum {string}
          */
         FailureKind: "fail" | "error";
+        /**
+         * @description One `[[features]]` entry of `odhive.toml`.
+         *
+         *     ```toml
+         *     [[features]]
+         *     name = "invoice-qr"
+         *     branch = "feature/invoice-qr"
+         *     base = "19.0"
+         *     instance = "main"
+         *     database = "shop_invoice-qr"
+         *     repos = ["addons"]
+         *     ```
+         */
+        Feature: {
+            /** @description The branch it started from and is merged into. */
+            base: string;
+            /** @description The git branch, in every repository of `repos`. */
+            branch: string;
+            /** @description The feature's own database. */
+            database: string;
+            /** @description The instance that runs on the feature's database. */
+            instance: string;
+            /** @description Feature name ([`validate_feature_name`]). */
+            name: string;
+            /**
+             * @description The repositories the feature branches: entries of the project's
+             *     `addons_paths`, as written there.
+             */
+            repos: string[];
+        };
+        /** @description A feature with its state, for the feature list. */
+        FeatureInfo: components["schemas"]["Feature"] & {
+            /** @description It is the current feature. */
+            current: boolean;
+            /**
+             * Format: int64
+             * @description Last switch to it, milliseconds since the Unix epoch.
+             */
+            last_used?: number | null;
+            /** @description Why its repositories could not be read. */
+            problem?: string | null;
+            /** @description Its repositories. */
+            repos: components["schemas"]["FeatureRepo"][];
+        };
+        /** @description A project's features and the state of its repositories. */
+        FeatureList: {
+            /**
+             * @description The feature checked out now; `null` for a base branch (a current
+             *     feature the project no longer lists counts as a base branch).
+             */
+            current?: string | null;
+            /** @description Every `[[features]]` entry with its state. */
+            features: components["schemas"]["FeatureInfo"][];
+            /**
+             * @description The repositories behind the project's addons paths: branch checked
+             *     out, local branches and uncommitted files.
+             */
+            repos: components["schemas"]["ReposOverview"];
+        };
+        /** @description One repository of a listed feature. */
+        FeatureRepo: {
+            /** @description The feature's branch exists there. */
+            branch_exists: boolean;
+            /** @description The checked-out branch is the feature's. */
+            checked_out: boolean;
+            /**
+             * @description It is merged into the base; `None` when unknown (no branch, or git
+             *     could not tell).
+             */
+            merged?: boolean | null;
+            /** @description Repository root. */
+            repo: string;
+            /** @description OdHive keeps a stash of work left on the feature's branch. */
+            stashed: boolean;
+        };
         /** @description What the auto-fix does about a missing module. */
         FixAction: {
             /** @enum {string} */
@@ -4500,6 +4632,52 @@ export interface components {
             /** @description Whether the venv volume was removed. */
             venv_removed: boolean;
         };
+        /** @description One repository of a [`SwitchPreview`]. */
+        RepoPreview: {
+            /** @description Uncommitted and untracked files, at most [`MAX_DIRTY_LISTED`]. */
+            dirty: components["schemas"]["DirtyFile"][];
+            /** @description Number of uncommitted and untracked files. */
+            dirty_total: number;
+            /** @description The branch checked out now. */
+            from: string;
+            /** @description Repository root. */
+            repo: string;
+            /**
+             * @description OdHive still keeps a stash of the branch left that did not apply:
+             *     with uncommitted work the switch is refused (`stash_pending`).
+             */
+            stash_pending: boolean;
+            /** @description OdHive keeps a stash for the target branch; the switch applies it. */
+            stash_waiting: boolean;
+        };
+        /** @description An addons path whose repository could not be read. */
+        RepoProblem: {
+            /** @description The addons path. */
+            addons_path: string;
+            /** @description What went wrong. */
+            message: string;
+            /** @description The path is not inside a git repository at all. */
+            not_a_repo: boolean;
+        };
+        /** @description The state of one addons repository. */
+        RepoState: {
+            /** @description The project's addons paths inside this repository. */
+            addons_paths: string[];
+            /** @description Checked-out branch; `None` when the head is detached. */
+            branch?: string | null;
+            /** @description Local branches, sorted, at most [`MAX_BRANCHES_LISTED`]. */
+            branches: string[];
+            /** @description Number of local branches. */
+            branches_total: number;
+            /** @description Abbreviated commit when the head is detached. */
+            commit?: string | null;
+            /** @description Changed and untracked files, at most [`MAX_DIRTY_LISTED`]. */
+            dirty: components["schemas"]["DirtyFile"][];
+            /** @description Number of changed and untracked files. */
+            dirty_total: number;
+            /** @description Working tree root. */
+            root: string;
+        };
         /** @description What a switch did in one repository. */
         RepoSwitch: {
             /** @description Branch before the switch. */
@@ -4515,6 +4693,13 @@ export interface components {
             restored?: string | null;
             /** @description The stash made of the work left on `from`. */
             stashed?: string | null;
+        };
+        /** @description The repositories behind a project's addons paths. */
+        ReposOverview: {
+            /** @description Addons paths that could not be read. */
+            problems: components["schemas"]["RepoProblem"][];
+            /** @description One entry per repository. */
+            repos: components["schemas"]["RepoState"][];
         };
         /** @description A validated requirement, normalised to `name[extras]specifiers ; marker`. */
         Requirement: string;
@@ -5217,6 +5402,41 @@ export interface components {
              *     [`MAX_UPDATE_MODULES`] changed.
              */
             updated: string[];
+        };
+        /**
+         * @description What a switch would do, read without changing anything: shown by the
+         *     switch dialog before the developer confirms.
+         */
+        SwitchPreview: {
+            /** @description The branch checked out after the switch. */
+            branch: string;
+            /** @description The database that instance runs on afterwards. */
+            database: string;
+            /** @description The feature checked out now; `None` for a base branch. */
+            from?: string | null;
+            /** @description The instance that runs on `database` afterwards. */
+            instance: string;
+            /** @description The database left (a snapshot of it is taken when asked). */
+            left_database: string;
+            /**
+             * @description Modules whose files differ between the branches, or that hold
+             *     uncommitted files, sorted. Modules the target branch removes are
+             *     listed here but left out of `-u` when the switch runs; work OdHive
+             *     stashed on the target branch can add modules.
+             */
+            modules: string[];
+            /**
+             * @description The repositories that change branch (those already on `branch` are
+             *     left out).
+             */
+            repos: components["schemas"]["RepoPreview"][];
+            /**
+             * @description The feature switched to; `None` for the current feature's base
+             *     branch.
+             */
+            to?: string | null;
+            /** @description The `-u` list for `modules` (`["all"]` past [`MAX_UPDATE_MODULES`]). */
+            update: string[];
         };
         /**
          * @description A step of a feature switch.
@@ -7125,6 +7345,103 @@ export interface operations {
             };
             /** @description No such project or instance */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_project_features: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeatureList"];
+                };
+            };
+            /** @description No such project */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature state cannot be read */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_project_feature_switch: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The feature to switch to; left out = back to the current feature's
+                 *     base branch.
+                 */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SwitchPreview"];
+                };
+            };
+            /** @description Invalid feature name */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such project or feature, or a repository lacks the branch */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The feature is already checked out, a head is detached, or the feature state cannot be read */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -7,6 +7,10 @@
 //! service is its [`SwitchHost`]. A failed step goes back to the previous
 //! branch and database; the job cannot be cancelled half way (a cancel is
 //! ignored), so it always ends switched or back where it was.
+//!
+//! The list (`GET /projects/{name}/features`) and the switch preview
+//! (`GET /projects/{name}/features/preview`) only read git and OdHive's
+//! runtime state; they never change a repository.
 
 use std::ffi::OsString;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,19 +19,19 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use odhive_core::db::{SnapshotEvent, Snapshots};
-use odhive_core::feature::manage::{FeatureStore, find_feature};
-use odhive_core::feature::repo::Git;
+use odhive_core::feature::manage::{FeatureInfo, FeatureStore, find_feature, list_features};
+use odhive_core::feature::repo::{Git, ReposOverview};
 use odhive_core::feature::switch::{
-    Stopped, SwitchEvent, SwitchHost, SwitchRequest, switch_feature,
+    Stopped, SwitchEvent, SwitchHost, SwitchPreview, SwitchRequest, preview_switch, switch_feature,
 };
 use odhive_core::feature::validate_feature_name;
 use odhive_core::ports::PortOwner;
-use serde::Deserialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 
 use super::databases::{lists, project_snapshots};
 use super::error::{ApiError, ApiResult, ErrorBody};
-use super::{Body, Params, Service};
+use super::{Body, Params, QueryArgs, Service};
 use crate::jobs::{Job, JobKind, JobResult, JobStep, Reporter};
 
 /// The `git` program OdHive runs (found on `PATH`).
@@ -49,6 +53,93 @@ pub struct SwitchFeature {
     /// Take a snapshot of the database being left first.
     #[serde(default)]
     pub snapshot: bool,
+}
+
+/// A project's features and the state of its repositories.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct FeatureList {
+    /// The feature checked out now; `null` for a base branch (a current
+    /// feature the project no longer lists counts as a base branch).
+    pub current: Option<String>,
+    /// The repositories behind the project's addons paths: branch checked
+    /// out, local branches and uncommitted files.
+    pub repos: ReposOverview,
+    /// Every `[[features]]` entry with its state.
+    pub features: Vec<FeatureInfo>,
+}
+
+/// Lists the project's features (branch, base, instance, database, last
+/// used, and per repository whether the branch exists, is merged into the
+/// base, is checked out, and holds work OdHive stashed) with the branch
+/// each of its addons repositories is on. Reads only; a repository that
+/// cannot be read is named in `repos.problems` or the feature's `problem`.
+#[utoipa::path(operation_id = "list_project_features", get, path = "/projects/{name}/features", tag = "features",
+    params(("name" = String, Path, description = "Project name")),
+    responses(
+        (status = OK, description = "Success", body = FeatureList),
+        (status = NOT_FOUND, description = "No such project", body = ErrorBody),
+        (status = CONFLICT, description = "The feature state cannot be read", body = ErrorBody),
+    ))]
+pub(super) async fn list(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+) -> ApiResult<Json<FeatureList>> {
+    let (_, project) = svc.project(&name)?;
+    let config = &project.config;
+    let dir = project.dir();
+    let runtime = FeatureStore::new(dir).load()?;
+    let git = Git::new(GIT);
+    let repos = git.repos_state(&config.resolved_addons_paths(dir)).await;
+    let features = list_features(&git, dir, config, &runtime).await;
+    let current = runtime
+        .current
+        .filter(|c| config.features.iter().any(|f| &f.name == c));
+    Ok(Json(FeatureList {
+        current,
+        repos,
+        features,
+    }))
+}
+
+/// Which switch to preview.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewQuery {
+    /// The feature to switch to; left out = back to the current feature's
+    /// base branch.
+    pub to: Option<String>,
+}
+
+/// What switching to feature `to` (or, without it, back to the current
+/// feature's base branch) would do, for the switch dialog: the branch and
+/// database left and reached, each repository's uncommitted files (listed,
+/// not refused), whether OdHive keeps stashes there, and the modules that
+/// would be updated. Reads only. The feature's database is checked when the
+/// switch starts.
+#[utoipa::path(operation_id = "preview_project_feature_switch", get, path = "/projects/{name}/features/preview", tag = "features",
+    params(("name" = String, Path, description = "Project name"), PreviewQuery),
+    responses(
+        (status = OK, description = "Success", body = SwitchPreview),
+        (status = BAD_REQUEST, description = "Invalid feature name", body = ErrorBody),
+        (status = NOT_FOUND, description = "No such project or feature, or a repository lacks the branch", body = ErrorBody),
+        (status = CONFLICT, description = "The feature is already checked out, a head is detached, or the feature state cannot be read", body = ErrorBody),
+    ))]
+pub(super) async fn preview(
+    State(svc): State<Service>,
+    Params(name): Params<String>,
+    QueryArgs(q): QueryArgs<PreviewQuery>,
+) -> ApiResult<Json<SwitchPreview>> {
+    if let Some(to) = &q.to {
+        validate_feature_name(to)
+            .map_err(|e| ApiError::bad_request("invalid_name", e.to_string()))?;
+    }
+    let (_, project) = svc.project(&name)?;
+    let dir = project.dir();
+    let runtime = FeatureStore::new(dir).load()?;
+    let git = Git::new(GIT);
+    let preview = preview_switch(&git, dir, &project.config, &runtime, q.to.as_deref()).await?;
+    Ok(Json(preview))
 }
 
 /// `-u` arguments for `update` (none when empty).

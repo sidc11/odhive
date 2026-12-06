@@ -40,7 +40,7 @@ use super::manage::{
     FeatureRuntime, FeatureStore, ManageError, RepoSwitch, feature_roots, find_feature,
     switch_branches,
 };
-use super::repo::{Git, changed_modules};
+use super::repo::{DirtyFile, Git, MAX_DIRTY_LISTED, changed_modules};
 use crate::modules::MAX_UPDATE_MODULES;
 use crate::project::ProjectConfig;
 
@@ -280,6 +280,148 @@ async fn modules_of(
     Ok(changed_modules(root, addons, &files).modules)
 }
 
+/// The branch `root` is on and its uncommitted files; `None` when it is on
+/// `branch` already.
+///
+/// # Errors
+/// [`ManageError::Detached`], [`ManageError::NoBranch`] (no `branch`
+/// there), or git failing.
+async fn check_repo(
+    git: &Git,
+    root: &Path,
+    branch: &str,
+) -> Result<Option<(String, Vec<DirtyFile>)>, ManageError> {
+    let Some(from) = git.current_branch(root).await? else {
+        return Err(ManageError::Detached {
+            repo: root.display().to_string(),
+        });
+    };
+    if !git.branches(root).await?.iter().any(|b| b == branch) {
+        return Err(ManageError::NoBranch {
+            repo: root.display().to_string(),
+            branch: branch.to_owned(),
+        });
+    }
+    if from == branch {
+        return Ok(None);
+    }
+    Ok(Some((from, git.status(root).await?)))
+}
+
+/// One repository of a [`SwitchPreview`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct RepoPreview {
+    /// Repository root.
+    pub repo: String,
+    /// The branch checked out now.
+    pub from: String,
+    /// Uncommitted and untracked files, at most [`MAX_DIRTY_LISTED`].
+    pub dirty: Vec<DirtyFile>,
+    /// Number of uncommitted and untracked files.
+    pub dirty_total: usize,
+    /// OdHive still keeps a stash of the branch left that did not apply:
+    /// with uncommitted work the switch is refused (`stash_pending`).
+    pub stash_pending: bool,
+    /// OdHive keeps a stash for the target branch; the switch applies it.
+    pub stash_waiting: bool,
+}
+
+/// What a switch would do, read without changing anything: shown by the
+/// switch dialog before the developer confirms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+pub struct SwitchPreview {
+    /// The feature checked out now; `None` for a base branch.
+    pub from: Option<String>,
+    /// The feature switched to; `None` for the current feature's base
+    /// branch.
+    pub to: Option<String>,
+    /// The branch checked out after the switch.
+    pub branch: String,
+    /// The database left (a snapshot of it is taken when asked).
+    pub left_database: String,
+    /// The instance that runs on `database` afterwards.
+    pub instance: String,
+    /// The database that instance runs on afterwards.
+    pub database: String,
+    /// The repositories that change branch (those already on `branch` are
+    /// left out).
+    pub repos: Vec<RepoPreview>,
+    /// Modules whose files differ between the branches, or that hold
+    /// uncommitted files, sorted. Modules the target branch removes are
+    /// listed here but left out of `-u` when the switch runs; work OdHive
+    /// stashed on the target branch can add modules.
+    pub modules: Vec<String>,
+    /// The `-u` list for `modules` (`["all"]` past [`MAX_UPDATE_MODULES`]).
+    pub update: Vec<String>,
+}
+
+/// What switching to `to` (or, with `None`, back to the current feature's
+/// base branch) would do: nothing is changed. Uncommitted work is listed,
+/// not refused.
+///
+/// # Errors
+/// As the check step of [`switch_feature`], except
+/// [`ManageError::Dirty`] and [`ManageError::Stashed`] (shown in the
+/// preview instead).
+pub async fn preview_switch(
+    git: &Git,
+    project_dir: &Path,
+    config: &ProjectConfig,
+    runtime: &FeatureRuntime,
+    to: Option<&str>,
+) -> Result<SwitchPreview, SwitchError> {
+    let req = SwitchRequest {
+        to: to.map(str::to_owned),
+        ..SwitchRequest::default()
+    };
+    let plan = plan(project_dir, config, runtime, &req)?;
+    let addons = addons_dirs(project_dir, config);
+    let mut modules = BTreeSet::new();
+    let mut repos = Vec::new();
+    for root in &plan.roots {
+        let Some((from, dirty)) = check_repo(git, root, &plan.branch).await? else {
+            continue;
+        };
+        let repo = root.display().to_string();
+        let files: Vec<PathBuf> = dirty.iter().map(|f| f.path.clone()).collect();
+        modules.extend(modules_of(git, root, &addons, &from, &plan.branch, files).await?);
+        let dirty_total = dirty.len();
+        let mut dirty = dirty;
+        dirty.truncate(MAX_DIRTY_LISTED);
+        repos.push(RepoPreview {
+            stash_pending: runtime.stash_for(&repo, &from).is_some(),
+            stash_waiting: runtime.stash_for(&repo, &plan.branch).is_some(),
+            repo,
+            from,
+            dirty,
+            dirty_total,
+        });
+    }
+    let (instance, database) = match (plan.to, plan.from) {
+        (Some(t), _) => (t.instance.clone(), t.database.clone()),
+        (None, Some(f)) => {
+            let i = config
+                .instances
+                .iter()
+                .find(|i| i.id == f.instance)
+                .ok_or_else(|| ManageError::NoInstance(f.instance.clone()))?;
+            (i.id.clone(), i.db_name(&config.name))
+        }
+        (None, None) => unreachable!("plan refuses it"),
+    };
+    Ok(SwitchPreview {
+        from: plan.from.map(|f| f.name.clone()),
+        to: plan.to.map(|f| f.name.clone()),
+        branch: plan.branch,
+        left_database: plan.left_database,
+        instance,
+        database,
+        repos,
+        update: update_modules(&modules),
+        modules: modules.into_iter().collect(),
+    })
+}
+
 /// Runs a feature switch (see the module docs). `store` keeps the runtime
 /// state; `now` is recorded with the switch and its stashes.
 ///
@@ -305,28 +447,10 @@ pub async fn switch_feature(
     let addons = addons_dirs(project_dir, config);
     let mut modules = BTreeSet::new();
     for root in &plan.roots {
-        let Some(from) = git.current_branch(root).await? else {
-            return Err(ManageError::Detached {
-                repo: root.display().to_string(),
-            }
-            .into());
-        };
-        if !git.branches(root).await?.contains(&plan.branch) {
-            return Err(ManageError::NoBranch {
-                repo: root.display().to_string(),
-                branch: plan.branch.clone(),
-            }
-            .into());
-        }
-        if from == plan.branch {
+        let Some((from, dirty)) = check_repo(git, root, &plan.branch).await? else {
             continue;
-        }
-        let dirty: Vec<PathBuf> = git
-            .status(root)
-            .await?
-            .into_iter()
-            .map(|f| f.path)
-            .collect();
+        };
+        let dirty: Vec<PathBuf> = dirty.into_iter().map(|f| f.path).collect();
         if !dirty.is_empty()
             && runtime
                 .stash_for(&root.display().to_string(), &from)
