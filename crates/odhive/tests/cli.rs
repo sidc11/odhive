@@ -2499,6 +2499,40 @@ fn mcp_reads_through_the_running_service_and_never_starts_it() {
     assert_eq!(out[3]["result"]["isError"], false, "{}", out[3]);
     assert_eq!(out[4]["result"]["isError"], true, "{}", out[4]);
 
+    // Resources: listed from the API, odoo.conf read with secrets masked.
+    let mut lines = mcp_lines(&[]);
+    for (id, method, params) in [
+        (10, "resources/list", serde_json::json!({})),
+        (
+            11,
+            "resources/read",
+            serde_json::json!({"uri": "odhive://projects/shop/odoo.conf"}),
+        ),
+        (
+            12,
+            "resources/read",
+            serde_json::json!({"uri": "odhive://projects/shop/../../etc/passwd"}),
+        ),
+    ] {
+        lines.push(
+            serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+                .to_string(),
+        );
+    }
+    let (out, _) = mcp_session(&env, &lines);
+    assert!(
+        out[2]["result"]["resources"]
+            .to_string()
+            .contains("odhive://projects/shop/odoo.conf"),
+        "{}",
+        out[2]
+    );
+    let conf = out[3]["result"]["contents"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{}", out[3]));
+    assert!(conf.contains("[options]"), "{conf}");
+    assert!(out[4]["error"].is_object(), "{}", out[4]);
+
     // Disconnect all applies to the next call, without a restart.
     let config = env.home.join(".config/odhive/config.toml");
     let mut text = fs::read_to_string(&config).expect("config");

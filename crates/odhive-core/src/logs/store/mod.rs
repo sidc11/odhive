@@ -294,6 +294,21 @@ impl LogBuffer {
             .collect()
     }
 
+    /// The newest `n` held entries that contain a traceback, in log order.
+    #[must_use]
+    pub fn tracebacks(&self, n: usize) -> Vec<Arc<Record>> {
+        let mut found: Vec<Arc<Record>> = self
+            .records
+            .iter()
+            .rev()
+            .filter(|(r, _)| r.entry.has_traceback())
+            .take(n)
+            .map(|(r, _)| Arc::clone(r))
+            .collect();
+        found.reverse();
+        found
+    }
+
     /// Drops every entry. Sequence numbers keep counting.
     pub fn clear(&mut self) {
         self.records.clear();

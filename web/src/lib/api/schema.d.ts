@@ -1210,6 +1210,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{name}/instances/{id}/tracebacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The newest log entries of an instance run by this service that hold a
+         *     Python traceback, among the entries it keeps in memory.
+         */
+        get: operations["instance_tracebacks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{name}/instances/{id}/update": {
         parameters: {
             query?: never;
@@ -1484,6 +1504,26 @@ export interface paths {
          *     options until they restart. Refused while the project is being set up.
          */
         put: operations["put_project_options"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{name}/options/conf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's `odoo.conf` as the next start writes it, with every
+         *     secret value masked. Nothing is written.
+         */
+        get: operations["get_project_conf"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2348,6 +2388,13 @@ export interface components {
             /** @description The file the saved options give, secret values masked. */
             saved: string;
             /** @description The file the update would give, secret values masked. */
+            text: string;
+        };
+        /** @description The project's `odoo.conf` as OdHive writes it, secrets masked. */
+        ConfText: {
+            /** @description Where OdHive writes it. */
+            path: string;
+            /** @description The file the saved options give, secret values masked. */
             text: string;
         };
         /** @description A [`PgTarget`] as shown to the user: never the password itself. */
@@ -6171,6 +6218,17 @@ export interface components {
             /** @description Run a module's tests after each Smart Reload of it. */
             enabled: boolean;
         };
+        /** @description The newest log entries of one instance that hold a traceback. */
+        TracebackPage: {
+            /**
+             * Format: int64
+             * @description Sequence number the instance's next log entry gets (`from` for
+             *     `/logs`, to read what comes after).
+             */
+            next: number;
+            /** @description Entries in log order (the last one is the newest traceback). */
+            records: components["schemas"]["Record"][];
+        };
         /** @description Why a package is trusted. */
         Trust: {
             /** @description Where. */
@@ -9164,6 +9222,61 @@ export interface operations {
             };
         };
     };
+    instance_tracebacks: {
+        parameters: {
+            query?: {
+                /** @description Entries to return, 1–50 (default 10). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+                /** @description Instance id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TracebackPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description This service does not run the instance */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     update_modules: {
         parameters: {
             query?: never;
@@ -9969,6 +10082,38 @@ export interface operations {
             };
             /** @description Invalid option: bad key or value, a managed or command-line only option, a secret outside secrets */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_project_conf: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Project name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rendered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfText"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

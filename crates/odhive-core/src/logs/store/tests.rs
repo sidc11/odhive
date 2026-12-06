@@ -174,6 +174,28 @@ proptest! {
 }
 
 #[test]
+fn tracebacks_are_the_newest_entries_with_one() {
+    let mut buf = LogBuffer::new(roomy(10));
+    assert!(buf.tracebacks(5).is_empty());
+    for i in 0..8 {
+        let mut e = text(&format!("m{i}"));
+        if i % 3 == 0 {
+            e.exceptions.push(format!("ValueError: {i}"));
+        }
+        buf.push(e);
+    }
+    assert_eq!(messages(&buf.tracebacks(5)), ["m0", "m3", "m6"]);
+    assert_eq!(messages(&buf.tracebacks(2)), ["m3", "m6"]);
+    assert!(buf.tracebacks(0).is_empty());
+    // Only held entries count.
+    for i in 8..12 {
+        buf.push(text(&format!("m{i}")));
+    }
+    assert_eq!(messages(&buf.tracebacks(5)), ["m3", "m6"]);
+    assert_eq!(seqs(&buf.tracebacks(1)), [7]);
+}
+
+#[test]
 fn instance_log_parses_into_the_buffer_and_writes_the_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut log = InstanceLog::open(dir.path(), "main", &LogSettings::default()).expect("open");

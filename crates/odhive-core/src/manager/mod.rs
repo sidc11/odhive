@@ -705,6 +705,14 @@ impl Manager {
         Some(self.log_of(owner)?.tail(n))
     }
 
+    /// The newest `n` buffered entries of the instance that contain a
+    /// traceback, in log order. `None` for an unknown or re-attached
+    /// instance.
+    #[must_use]
+    pub fn log_tracebacks(&self, owner: &PortOwner, n: usize) -> Option<Vec<Arc<Record>>> {
+        Some(self.log_of(owner)?.tracebacks(n))
+    }
+
     /// The sequence number the instance's next entry gets: subscribe, then
     /// read up to it to see every entry exactly once.
     #[must_use]
