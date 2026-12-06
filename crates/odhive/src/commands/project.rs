@@ -14,7 +14,9 @@ use super::{Ctx, say, table};
 use crate::cli::{EnvArgs, ProjectAddArgs, ProjectSetupArgs};
 
 pub async fn add(ctx: &mut Ctx, args: ProjectAddArgs) -> anyhow::Result<ExitCode> {
-    let community = setup::community_source(&mut ctx.cfg, &args.source)?;
+    let (name, source) = args.name_and_source()?;
+    let (name, source) = (name.to_owned(), source.to_owned());
+    let community = setup::community_source(&mut ctx.cfg, &source)?;
     let enterprise = args
         .enterprise
         .as_deref()
@@ -28,7 +30,7 @@ pub async fn add(ctx: &mut Ctx, args: ProjectAddArgs) -> anyhow::Result<ExitCode
         .transpose()
         .context("invalid --python path")?;
     let new = NewProject {
-        name: args.name.clone(),
+        name: name.clone(),
         community: community.id.clone(),
         enterprise: enterprise.map(|e| e.id),
         addons_paths: args.addons,
@@ -42,19 +44,19 @@ pub async fn add(ctx: &mut Ctx, args: ProjectAddArgs) -> anyhow::Result<ExitCode
     ctx.save()?;
     say(format!(
         "created project {} (Odoo {}) at {}",
-        args.name,
+        name,
         community.odoo_version,
         project.dir().display()
     ));
     if args.no_setup {
         say(format!(
             "next: `odhive project setup {}`, then `odhive start {}`",
-            args.name, args.name
+            name, name
         ));
         return Ok(ExitCode::SUCCESS);
     }
     run_setup(ctx, &mut project, &args.env, false).await?;
-    say(format!("ready: `odhive start {}`", args.name));
+    say(format!("ready: `odhive start {}`", name));
     Ok(ExitCode::SUCCESS)
 }
 

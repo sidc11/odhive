@@ -184,11 +184,26 @@ pub struct ProjectRunOdooArgs {
 
 #[derive(Debug, Args)]
 pub struct ProjectAddArgs {
-    /// Project name: lowercase letters, digits, '_' and '-'.
-    pub name: String,
+    /// Project name: lowercase letters, digits, '_' and '-'. With
+    /// `--preset` it may be left out to use the preset's name.
+    #[arg(required_unless_present = "preset")]
+    pub name: Option<String>,
     /// Odoo Community source: a registered id or the path of an Odoo tree.
-    #[arg(long, value_name = "ID|PATH")]
-    pub source: String,
+    #[arg(long, value_name = "ID|PATH", required_unless_present = "preset")]
+    pub source: Option<String>,
+    /// Create the project from a preset file (`odhive preset export`).
+    /// Everything the import would do is listed first and nothing runs
+    /// until you confirm it.
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["source", "enterprise", "addons", "python", "no_requirements", "odoo_in_container"]
+    )]
+    pub preset: Option<PathBuf>,
+    /// With `--preset`: import without asking once the review lists no
+    /// blocker.
+    #[arg(short, long)]
+    pub yes: bool,
     /// Odoo Enterprise source: a registered id or the path of an Enterprise tree.
     #[arg(long, value_name = "ID|PATH")]
     pub enterprise: Option<String>,
@@ -204,6 +219,25 @@ pub struct ProjectAddArgs {
     /// on this machine. Needs containers on (This machine in the web UI).
     #[arg(long, conflicts_with = "python")]
     pub odoo_in_container: bool,
+}
+
+impl ProjectAddArgs {
+    /// Name and `--source` of a project created without a preset (clap
+    /// asks for both when `--preset` is not given).
+    ///
+    /// # Errors
+    /// One of them is missing, or `--yes` is given: it only confirms a
+    /// preset's review. (clap's `requires` is dropped when `--source`,
+    /// which conflicts with `--preset`, is present, so it is checked here.)
+    pub fn name_and_source(&self) -> anyhow::Result<(&str, &str)> {
+        if self.yes {
+            anyhow::bail!("--yes goes with --preset only");
+        }
+        match (self.name.as_deref(), self.source.as_deref()) {
+            (Some(name), Some(source)) => Ok((name, source)),
+            _ => anyhow::bail!("give a project name and --source, or --preset <file>"),
+        }
+    }
 }
 
 #[derive(Debug, Args)]
