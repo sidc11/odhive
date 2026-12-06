@@ -231,7 +231,8 @@ fn the_preset_keeps_what_a_teammate_needs() {
         ]
     );
     let options: Vec<&str> = p.options.keys().map(String::as_str).collect();
-    assert_eq!(options, ["limit_time_cpu", "list_db", "without_demo"]);
+    // `without_demo` is not an option of Odoo 19 (it has `with_demo`).
+    assert_eq!(options, ["limit_time_cpu", "list_db"]);
     let sections: Vec<&str> = p.sections.keys().map(String::as_str).collect();
     assert_eq!(sections, ["queue_job"]);
     assert_eq!(
@@ -253,6 +254,7 @@ fn the_preset_keeps_what_a_teammate_needs() {
         "option data_dir",
         "option http_port",
         "option server_wide_modules",
+        "option without_demo",
         "option [queue_job] jobrunner_password",
         "option [queue_job] cert",
         "option [only_secrets] secret",

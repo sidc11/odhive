@@ -12,7 +12,10 @@
 //!   [`Exported::left_out`] with a plain reason: options [`exclusion`]
 //!   names (secrets, paths, machine settings, OdHive's own), addons paths
 //!   that are not the root of a git repository with a shareable remote and
-//!   a branch, a Python version that is not `3.x`. Credentials in a remote
+//!   a branch, a Python version that is not `3.x`, and `[options]` entries
+//!   the import would refuse against Odoo's option schema
+//!   ([`super::review::check_options`]: unknown to that Odoo version, a
+//!   secret or a path for Odoo, or a value of the wrong type). Credentials in a remote
 //!   URL are removed before it is checked; they never reach the preset or
 //!   the summary. Left-out options are named by key only, never by value.
 
@@ -156,8 +159,11 @@ pub fn build(config: &ProjectConfig, facts: &ExportFacts) -> Result<Exported, Pr
         }
     }
     preset.repos = repos(&facts.repos, &mut out);
+    let schema = crate::schema::bundled(facts.version);
     for (key, value) in &config.odoo_options.0 {
-        if let Some(why) = option_left_out("options", key, value) {
+        let why = option_left_out("options", key, value)
+            .or_else(|| super::review::schema_refusal(&schema, key, value));
+        if let Some(why) = why {
             out.push(left(format!("option {key}"), why));
         } else {
             preset.options.insert(key.clone(), value.clone());

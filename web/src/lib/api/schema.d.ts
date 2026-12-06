@@ -392,6 +392,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presets/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reads a preset (untrusted) and lists everything importing it would do
+         *     on this machine: the project created and the sources it uses, each
+         *     repository cloned, containers created, the Python environment and
+         *     packages installed, options written. `blockers` names what must be
+         *     fixed first. Runs, clones and writes nothing; the import itself needs
+         *     the returned `fingerprint`, so it does exactly what was reviewed.
+         */
+        post: operations["review_preset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects": {
         parameters: {
             query?: never;
@@ -3157,6 +3181,103 @@ export interface components {
             text: string;
         };
         /**
+         * @description What importing a preset would do on this machine. Built by [`review`];
+         *     nothing has run.
+         */
+        ImportReview: {
+            /**
+             * @description What must be fixed before the import can run; empty = it can run
+             *     once confirmed.
+             */
+            blockers: string[];
+            /** @description The preset's description, as plain text. */
+            description?: string | null;
+            /** @description Community or Enterprise. */
+            edition: components["schemas"]["Edition"];
+            /**
+             * @description SHA-256 of the checked preset and the name; the import runs only
+             *     with the fingerprint of the review the developer confirmed.
+             */
+            fingerprint: string;
+            /**
+             * @description Project name used (the one asked for, else the preset's); `None`
+             *     when neither gives one.
+             */
+            name?: string | null;
+            /** @description Where Odoo runs. */
+            odoo_run: components["schemas"]["OdooRun"];
+            /** @description Odoo series, e.g. `19.0`. */
+            odoo_version: string;
+            /** @description Where PostgreSQL runs. */
+            postgres_run: components["schemas"]["PostgresRun"];
+            /** @description Everything the import would do, in order. */
+            steps: components["schemas"]["ImportStep"][];
+        };
+        /** @description One thing the import would do, in order. */
+        ImportStep: {
+            /** @description Registered Community source used. */
+            community: string;
+            /** @description Registered Enterprise source used. */
+            enterprise?: string | null;
+            /** @description Folder that is created. */
+            folder: string;
+            /** @enum {string} */
+            kind: "create_project";
+            /** @description Project name. */
+            name: string;
+        } | {
+            /** @description Branch checked out. */
+            branch: string;
+            /** @description Folder the repository is cloned into. */
+            folder: string;
+            /** @enum {string} */
+            kind: "clone_repo";
+            /** @description Folder name under `repos/`. */
+            name: string;
+            /** @description Clone URL, as the preset gives it. */
+            url: string;
+        } | {
+            /** @enum {string} */
+            kind: "postgres_container";
+            /**
+             * Format: int32
+             * @description PostgreSQL major version.
+             */
+            major: number;
+        } | {
+            /** @enum {string} */
+            kind: "odoo_container";
+            /** @description Python of the image. */
+            python: string;
+        } | {
+            /** @enum {string} */
+            kind: "python_env";
+            /**
+             * @description Python version asked for; `None` = the newest one on this
+             *     machine that the Odoo version supports.
+             */
+            python?: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "install_packages";
+        } | {
+            /** @enum {string} */
+            kind: "write_options";
+            /** @description `[options]` entries. */
+            options: number;
+            /** @description Entries of extra sections. */
+            section_entries: number;
+            /** @description Extra sections, by name. */
+            sections: string[];
+        } | {
+            /** @enum {string} */
+            kind: "dev_settings";
+            /** @description Mail catcher on. */
+            mail_catcher: boolean;
+            /** @description Smart Reload mode of the first instance. */
+            reload: components["schemas"]["ReloadMode"];
+        };
+        /**
          * @description Options read from an imported `odoo.conf`, for the form to review
          *     before saving. Nothing is saved by the import.
          */
@@ -4397,6 +4518,11 @@ export interface components {
              */
             venv_size?: number | null;
         };
+        /**
+         * @description Where the project's Odoo runs.
+         * @enum {string}
+         */
+        OdooRun: "native" | "container";
         /** @description Where a project's Odoo should run. */
         OdooRuntimeRequest: {
             /** @description `true`: in a container OdHive manages; `false`: on this machine. */
@@ -4653,6 +4779,11 @@ export interface components {
          * @enum {string}
          */
         PostgresLogStatus: "ok" | "not_found" | "permission_denied" | "unreadable";
+        /**
+         * @description Which PostgreSQL the project uses.
+         * @enum {string}
+         */
+        PostgresRun: "local" | "container";
         /** @description A project's exported preset. */
         PresetExport: {
             /**
@@ -4667,6 +4798,13 @@ export interface components {
              *     lists it. Options are named by key, never by value.
              */
             left_out: components["schemas"]["LeftOut"][];
+        };
+        /** @description A preset to review before importing it. */
+        PresetReviewRequest: {
+            /** @description The preset file's text (TOML), as received; untrusted. */
+            content: string;
+            /** @description Project name to create; omitted = the preset's `name`. */
+            name?: string | null;
         };
         /** @description What is still live in a database, as the production check sees it. */
         ProductionCheck: {
@@ -6570,6 +6708,48 @@ export interface operations {
                 };
             };
             /** @description Bad project name */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    review_preset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description What the import would do */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportReview"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The preset or the name is refused (`preset_refused`) */
             422: {
                 headers: {
                     [name: string]: unknown;

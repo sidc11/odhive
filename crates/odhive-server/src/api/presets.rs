@@ -2,7 +2,10 @@
 //!
 //! Export (`GET /projects/{name}/preset`) builds the project's preset with
 //! [`odhive_core::preset::export`] and returns the file's text and what was
-//! left out. It only reads: `odhive.toml`, the venv's `pyvenv.cfg`, each
+//! left out. Review (`POST /presets/review`) reads a preset someone sent
+//! (untrusted text) and lists everything importing it would do on this
+//! machine, with [`odhive_core::preset::review`]; it runs, clones and
+//! writes nothing. Export only reads: `odhive.toml`, the venv's `pyvenv.cfg`, each
 //! addons repository's branch and remote URL (git reads its configuration,
 //! it never contacts the remote) and, for a project on an OdHive PostgreSQL
 //! container, the container's major version from the engine. Secrets,
@@ -13,13 +16,14 @@ use axum::Json;
 use axum::extract::State;
 use odhive_core::feature::repo::Git;
 use odhive_core::preset::export::{LeftOut, build, gather};
-use odhive_core::preset::{PRESET_FILE, PresetError, to_toml};
-use serde::Serialize;
+use odhive_core::preset::review::{ImportReview, review as review_preset};
+use odhive_core::preset::{PRESET_FILE, PresetError, parse, to_toml};
+use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::Params;
 use super::error::{ApiError, ApiResult, ErrorBody};
 use super::features::GIT;
+use super::{Body, Params};
 use crate::service::Service;
 
 /// A project's exported preset.
@@ -85,4 +89,41 @@ pub(super) async fn export(
         content: to_toml(&exported.preset)?,
         left_out: exported.left_out,
     }))
+}
+
+/// A preset to review before importing it.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PresetReviewRequest {
+    /// The preset file's text (TOML), as received; untrusted.
+    pub content: String,
+    /// Project name to create; omitted = the preset's `name`.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// Reads a preset (untrusted) and lists everything importing it would do
+/// on this machine: the project created and the sources it uses, each
+/// repository cloned, containers created, the Python environment and
+/// packages installed, options written. `blockers` names what must be
+/// fixed first. Runs, clones and writes nothing; the import itself needs
+/// the returned `fingerprint`, so it does exactly what was reviewed.
+#[utoipa::path(operation_id = "review_preset", post, path = "/presets/review", tag = "presets",
+    request_body = PresetReviewRequest,
+    responses(
+        (status = OK, description = "What the import would do", body = ImportReview),
+        (status = BAD_REQUEST, description = "Invalid request", body = ErrorBody),
+        (status = UNPROCESSABLE_ENTITY, description = "The preset or the name is refused (`preset_refused`)", body = ErrorBody),
+    ))]
+pub(super) async fn review(
+    State(svc): State<Service>,
+    Body(req): Body<PresetReviewRequest>,
+) -> ApiResult<Json<ImportReview>> {
+    let refused = |e: PresetError| ApiError::invalid("preset_refused", e.to_string());
+    let preset = parse(&req.content).map_err(refused)?;
+    let cfg = svc.config()?;
+    let projects_dir = svc.workspace().projects_dir();
+    let reviewed =
+        review_preset(&preset, req.name.as_deref(), &cfg, &projects_dir).map_err(refused)?;
+    Ok(Json(reviewed))
 }
