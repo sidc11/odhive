@@ -1,7 +1,11 @@
 import { render, screen, within } from '@testing-library/svelte'
 import { describe, expect, it } from 'vitest'
 import { HELP_TOPICS, ISSUES_URL, PROBLEM_HELP } from '../lib/help/topics'
+import finishDialog from '../lib/features/FinishFeatureDialog.svelte?raw'
+import newDialog from '../lib/features/NewFeatureDialog.svelte?raw'
+import switchDialog from '../lib/features/SwitchFeatureDialog.svelte?raw'
 import { PICKER_KINDS } from '../lib/tests/tests.svelte'
+import featuresPage from './FeaturesPage.svelte?raw'
 import HelpPage from './HelpPage.svelte'
 
 
@@ -154,6 +158,84 @@ describe('HelpPage', () => {
     expect(within(when).getByRole('link', { name: 'PostgreSQL container' })).toHaveAttribute('href', '/help/postgres-container')
     const postgres = screen.getByRole('region', { name: 'Reaching PostgreSQL' })
     expect(within(postgres).getByText("listen_addresses = '*'", { selector: 'code' })).toBeInTheDocument()
+  })
+
+  it('explains working on features: new, switch, uncommitted work, the list, tests, finish and the terminal', () => {
+    render(HelpPage, { topic: 'features' })
+    expect(screen.getByRole('heading', { level: 1, name: 'Working on features' })).toBeInTheDocument()
+    const contents = screen.getByRole('navigation', { name: 'On this page' })
+    for (const [name, href] of [
+      ['What a feature is', '#what'],
+      ['Start a feature', '#new'],
+      ['Switch features', '#switch'],
+      ['Uncommitted changes', '#uncommitted'],
+      ['The feature list', '#list'],
+      ['Test what changed', '#tests'],
+      ['Finish a feature', '#finish'],
+      ['From the terminal', '#terminal'],
+    ]) {
+      expect(within(contents).getByRole('link', { name })).toHaveAttribute('href', href)
+    }
+    // Every label the topic names in bold, and where it is written, so a
+    // renamed button fails here. `shop` / `shop_invoice-qr` stand for the
+    // project and the feature's database the dialogs show.
+    const sources = [newDialog, switchDialog, finishDialog, featuresPage].join('\n')
+    for (const [label, written] of [
+      ['Features', '>Features<'],
+      ['New feature', 'New feature'],
+      ['Name', '>Name<'],
+      ['Starts from', '>Starts from<'],
+      ['Branch', '>Branch<'],
+      ['Runs on', '>Runs on<'],
+      ['Repositories that get the branch', '>Repositories that get the branch<'],
+      ['Its database', '>Its database'],
+      ['Copy shop', '>Copy {source'],
+      ['Empty', '>Empty<'],
+      ['Stop the instances on shop while it is copied', '>Stop the instances on {source} while it is copied<'],
+      ['Switch to it once it is made', '>Switch to it once it is made<'],
+      ['Make feature', "'Make feature'"],
+      ['Switch', '>Switch</'],
+      ['Back to the base branch', '>Back to the base branch</'],
+      ['Take a snapshot of shop_invoice-qr first', '>Take a snapshot of {preview.left_database} first<'],
+      ['Stash it', '>Stash it<'],
+      ['Commit first', '>Commit first<'],
+      ['Check again', '>Check again<'],
+      ['Cancel', '>Cancel<'],
+      ['stashed work', 'stashed work'],
+      ['Last used', '>Last used<'],
+      ['Repositories', '>Repositories<'],
+      ['Merged', "'Merged'"],
+      ['Not merged', "'Not merged'"],
+      ['current', '>current<'],
+      ['Finish', '>Finish</'],
+      ['Also delete its database shop_invoice-qr', '>Also delete its database {feature.database}<'],
+    ] as [string, string][]) {
+      expect(screen.getAllByText(label, { selector: 'strong' }).length, label).toBeGreaterThan(0)
+      if (label !== 'Merged' && label !== 'Not merged') expect(sources, label).toContain(written)
+    }
+    expect(screen.getAllByText('Changed on this feature', { selector: 'strong' }).length).toBeGreaterThan(0)
+    expect(PICKER_KINDS.map((kind) => kind.label)).toContain('Changed on this feature')
+    for (const label of ['Features of shop', 'Switch shop to feature invoice-qr', 'Switch shop back to the base branch']) {
+      expect(screen.getByText(label, { selector: 'strong' })).toBeInTheDocument()
+    }
+    for (const command of [
+      'odhive feature list shop',
+      'odhive feature new shop invoice-qr --base 19.0 --switch',
+      'odhive feature switch shop invoice-qr --stash',
+      'odhive feature switch shop --base',
+      'odhive feature finish shop invoice-qr',
+      'odhive test shop --changed',
+    ]) {
+      expect(screen.getByText(command, { selector: 'code' })).toBeInTheDocument()
+    }
+    const what = screen.getByRole('region', { name: 'What a feature is' })
+    expect(within(what).getByText(/never commits, never pushes or fetches, and never throws away changes/)).toBeInTheDocument()
+    const start = screen.getByRole('region', { name: 'Start a feature' })
+    expect(within(start).getByRole('link', { name: 'client’s database' })).toHaveAttribute('href', '/help/client-database')
+    const tests = screen.getByRole('region', { name: 'Test what changed' })
+    expect(within(tests).getByRole('link', { name: 'Tests' })).toHaveAttribute('href', '/help/tests')
+    const finish = screen.getByRole('region', { name: 'Finish a feature' })
+    expect(within(finish).getByText(/refuses a branch that isn’t merged/)).toBeInTheDocument()
   })
 
   it('explains running tests: scopes, the test database, results, re-run, watch, Chrome and the terminal', () => {

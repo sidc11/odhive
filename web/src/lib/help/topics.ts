@@ -13,6 +13,7 @@ export const HELP_TOPIC_IDS = [
   'modules',
   'reload',
   'tests',
+  'features',
   'databases',
   'client-database',
   'mail',
@@ -506,6 +507,102 @@ export const HELP_TOPICS: HelpTopic[] = [
           command('odhive test shop --module my_module --junit report.xml'),
           command('odhive test-watch shop on'),
           p('`--module` can be given more than once. `--json` prints a report for other tools, `--junit` writes JUnit XML that CI can read; `--fresh-base` and `--timeout` (seconds) work as on the page. The exit code is 0 when every test passed, 1 when tests failed and 2 when the run couldn’t run.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'features',
+    group: 'How to',
+    title: 'Working on features',
+    summary: 'Give each feature its own git branch and its own database, and switch between them without losing work.',
+    keywords: ['feature', 'features', 'branch', 'git', 'switch', 'stash', 'checkout', 'merge', 'finish', 'uncommitted'],
+    sections: [
+      {
+        id: 'what',
+        heading: 'What a feature is',
+        blocks: [
+          p('A feature is a git branch of the project’s addons repository together with a database of its own. Switching to a feature switches the branch and the database together, and updates only the modules whose files changed, so each feature keeps its own data and nothing from one leaks into another.'),
+          p('Your addons must be in a git repository. OdHive runs the `git` program on this computer for you; it never commits, never pushes or fetches, and never throws away changes.'),
+          p('Open a project and press **Features** to see them. The project page shows the feature and branch you are on; with features made, a list beside it switches between them.'),
+        ],
+      },
+      {
+        id: 'new',
+        heading: 'Start a feature',
+        blocks: [
+          steps(
+            'On the Features page, press **New feature**.',
+            'Type a **Name** such as `invoice-qr`: lower-case letters, digits, `-` and `_`.',
+            '**Starts from** is the branch it begins at and will be merged into, such as `19.0` or `main`. **Branch** is `feature/invoice-qr` unless you type another.',
+            'With several instances or addons repositories, pick the one under **Runs on** and the **Repositories that get the branch**.',
+            'Under **Its database**, choose **Copy shop** (the instance’s database), or **Empty** to create it later from the Databases page under the name shown. The database is named after the instance’s, here `shop_invoice-qr`.',
+            'Check **Switch to it once it is made** if you want to start on it now, then press **Make feature**.',
+          ),
+          p('A copy is always neutralized, and never less safe than the database it copies: a copy of a [client’s database](/help/client-database) keeps at least its level. A running instance on that database is stopped while it is copied when you check **Stop the instances on shop while it is copied**; without it the copy is refused.'),
+        ],
+      },
+      {
+        id: 'switch',
+        heading: 'Switch features',
+        blocks: [
+          p('Press **Switch** next to a feature, pick it in the project page’s list, or press **Back to the base branch**. The dialog shows the branch and database you will be on and the modules that will be updated, before anything happens.'),
+          steps(
+            'Every running instance of the project stops.',
+            'The database you leave stays as it is. Check **Take a snapshot of shop_invoice-qr first** to keep a copy you can restore from the Databases page.',
+            'The branches switch, in every repository of the feature together.',
+            'The instances start again, the feature’s instance on the feature’s database, with `-u` for the modules whose files differ between the two branches.',
+          ),
+          p('If a step fails, OdHive puts the previous branch and database back and starts what was running before. Nothing you made is lost.'),
+          tip('Ctrl+K finds **Features of shop**, **Switch shop to feature invoice-qr** and **Switch shop back to the base branch**.'),
+        ],
+      },
+      {
+        id: 'uncommitted',
+        heading: 'Uncommitted changes',
+        blocks: [
+          p('When a repository has changes you haven’t committed, the switch dialog lists the files and asks what to do with them:'),
+          list(
+            '**Stash it** puts the work aside with git stash, new files included, and applies it again when you come back to that branch. The stash is dropped only once it applied.',
+            '**Commit first**: commit in your editor or terminal, with your own hooks and signing, then press **Check again**.',
+            '**Cancel** leaves everything as it is.',
+          ),
+          p('Each branch keeps its own stashed work, so work left on one feature never shows up on another. The Features page marks a feature that has **stashed work**.'),
+        ],
+      },
+      {
+        id: 'list',
+        heading: 'The feature list',
+        blocks: [
+          p('Each feature shows its **Branch**, **Database**, when it was **Last used**, its **Repositories** and whether the branch is **Merged** into the branch it started from, **Not merged** or already gone. The feature you are on is marked **current**.'),
+        ],
+      },
+      {
+        id: 'tests',
+        heading: 'Test what changed',
+        blocks: [
+          p('On the [Tests](/help/tests) page, **Changed on this feature** tests the modules whose files changed since the feature left its base branch: commits, uncommitted and new files alike.'),
+        ],
+      },
+      {
+        id: 'finish',
+        heading: 'Finish a feature',
+        blocks: [
+          p('Once its branch is merged, press **Finish**. OdHive deletes the branch only where it is merged into the branch the feature started from, and removes the feature from `odhive.toml`. It refuses a branch that isn’t merged, the feature you are on, and a feature whose stashed work is still waiting: switch to it to get that work back first.'),
+          p('The database is kept unless you check **Also delete its database shop_invoice-qr** and type its name.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'From the terminal',
+        blocks: [
+          command('odhive feature list shop'),
+          command('odhive feature new shop invoice-qr --base 19.0 --switch'),
+          command('odhive feature switch shop invoice-qr --stash'),
+          command('odhive feature switch shop --base'),
+          command('odhive feature finish shop invoice-qr'),
+          command('odhive test shop --changed'),
+          p('`new` takes `--branch`, `--instance`, `--repo` (once per repository), `--empty` or `--safety`, and `--stop-instances`. Without `--stash`, `switch` refuses uncommitted work before anything stops; `--snapshot` keeps a copy of the database you leave. `finish --drop-database` asks for the database’s name (`--yes` skips that).'),
         ],
       },
     ],
