@@ -6,12 +6,14 @@
   import SettingsDrawer from './lib/settings/SettingsDrawer.svelte'
   import AppShell from './lib/shell/AppShell.svelte'
   import Toaster from './lib/shell/Toaster.svelte'
-  import { actions, api, connectStores, projects, toasts, updateDialog } from './lib/stores'
+  import { actions, api, connectStores, featureDialogs, features, projects, toasts, updateDialog } from './lib/stores'
+  import SwitchFeatureDialog from './lib/features/SwitchFeatureDialog.svelte'
   import ShortcutsDialog from './lib/shortcuts/ShortcutsDialog.svelte'
   import UpdateModuleDialog from './lib/update/UpdateModuleDialog.svelte'
   import ConfigPage from './pages/ConfigPage.svelte'
   import Dashboard from './pages/Dashboard.svelte'
   import DatabasesPage from './pages/DatabasesPage.svelte'
+  import FeaturesPage from './pages/FeaturesPage.svelte'
   import Environment from './pages/Environment.svelte'
   import HelpPage from './pages/HelpPage.svelte'
   import AboutPage from './pages/AboutPage.svelte'
@@ -49,6 +51,8 @@
         return `${route.project} modules · OdHive`
       case 'tests':
         return `${route.project} tests · OdHive`
+      case 'features':
+        return `${route.project} features · OdHive`
       case 'logs':
         return 'Logs · OdHive'
       case 'help':
@@ -98,6 +102,10 @@
     {#key route.project}
       <TestsPage project={route.project} />
     {/key}
+  {:else if route.name === 'features'}
+    {#key route.project}
+      <FeaturesPage project={route.project} />
+    {/key}
   {:else if route.name === 'logs'}
     <LogsPage panes={route.panes} />
   {:else if route.name === 'help'}
@@ -115,6 +123,16 @@
 {#if updateDialog.target}
   {#key updateDialog.target}
     <UpdateModuleDialog server={updateDialog.target} onclose={() => updateDialog.hide()} {api} {projects} {actions} />
+  {/key}
+{/if}
+{#if featureDialogs.target}
+  {#key featureDialogs.target}
+    <SwitchFeatureDialog
+      project={featureDialogs.target.project}
+      to={featureDialogs.target.to}
+      store={features}
+      onclose={() => featureDialogs.hide()}
+    />
   {/key}
 {/if}
 {#if actions.productionWarning}

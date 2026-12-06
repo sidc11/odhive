@@ -848,7 +848,10 @@ pub struct FeatureInfo {
     /// Last switch to it, milliseconds since the Unix epoch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_used: Option<u64>,
-    /// Its repositories.
+    /// The state of each of its repositories. Serialized as `repo_states`:
+    /// the flattened entry already has `repos` (its addons path entries),
+    /// and one JSON object must not hold the same key twice.
+    #[serde(rename = "repo_states")]
     pub repos: Vec<FeatureRepo>,
     /// Why its repositories could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]

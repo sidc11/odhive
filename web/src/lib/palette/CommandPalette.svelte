@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import type { ProjectsStore } from '../projects.svelte'
   import { router } from '../router.svelte'
   import StatusDot from '../shell/StatusDot.svelte'
@@ -7,6 +7,8 @@
   import {
     actions as defaultActions,
     api,
+    featureDialogs,
+    features,
     jobs,
     palette as defaultPalette,
     projects as defaultProjects,
@@ -30,8 +32,17 @@
       shortcuts: () => shortcuts.show(),
       retest: (project) =>
         void rerunFailedFrom({ api, jobs, toasts, navigate: (href) => router.navigate(href) }, project),
+      features: (project) => features.list(project),
+      switchFeature: (project, to) => featureDialogs.showSwitch(project, to),
     },
-  }: { palette?: PaletteStore; projects?: Pick<ProjectsStore, 'state'>; deps?: CommandDeps } = $props()
+    loadFeatures = (project: string) => features.ensure(project),
+  }: {
+    palette?: PaletteStore
+    projects?: Pick<ProjectsStore, 'state'>
+    deps?: CommandDeps
+    /** Reads a project's feature list unless it was read (its switches are offered). */
+    loadFeatures?: (project: string) => void
+  } = $props()
 
   let query = $state('')
   let active = $state(0)
@@ -62,6 +73,13 @@
     const { title, state, hint } = match.command
     return [title, state ? STATE_LABELS[state] : null, hint].filter(Boolean).join(', ')
   }
+
+  // Each project's features, read once, so their switches can be offered.
+  $effect(() => {
+    if (!palette.open || projects.state.status !== 'ready') return
+    const names = projects.state.projects.map((project) => project.name)
+    untrack(() => names.forEach((name) => loadFeatures(name)))
+  })
 
   // Fresh query each time it opens; focus the field once it is drawn.
   $effect(() => {

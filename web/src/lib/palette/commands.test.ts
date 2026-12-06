@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ProjectsState } from '../projects.svelte'
-import { instanceView, live, project } from '../../test-fixtures'
+import { featureInfo, featureList, instanceView, live, project } from '../../test-fixtures'
 import { buildCommands, fuzzyScore, highlight, MAX_RESULTS, search, type Command } from './commands'
 
 const READY: ProjectsState = {
@@ -104,6 +104,7 @@ describe('buildCommands', () => {
       'mail:shop',
       'modules:shop',
       'tests:shop',
+      'features:shop',
       'stop:shop/main',
       'restart:shop/main',
       'update:shop/main',
@@ -118,6 +119,7 @@ describe('buildCommands', () => {
       'mail:crm',
       'modules:crm',
       'tests:crm',
+      'features:crm',
       'logs:crm/main',
       'settings:crm/main',
       ...HELP,
@@ -150,6 +152,30 @@ describe('buildCommands', () => {
     entry?.run()
     expect(retest).toHaveBeenCalledWith('shop')
     expect(search(commands, 'rerun failed')[0]?.command.id).toMatch(/^retest:/)
+  })
+
+  it('opens the Features page, and offers a switch to each other feature once the list is read', () => {
+    const d = deps()
+    const page = buildCommands(READY, d).find((command) => command.id === 'features:shop')
+    expect(page?.title).toBe('Features of shop')
+    page?.run()
+    expect(d.navigate).toHaveBeenCalledWith('/projects/shop/features')
+    expect(buildCommands(READY, d).some((command) => command.id.startsWith('switch-'))).toBe(false)
+
+    const switchFeature = vi.fn()
+    const list = featureList([featureInfo('qr', { current: true }), featureInfo('pos')], { current: 'qr' })
+    const features = (name: string) => (name === 'shop' ? list : undefined)
+    const commands = buildCommands(READY, { ...d, features, switchFeature })
+    const switches = ids(commands).filter((id) => id.startsWith('switch-'))
+    expect(switches).toEqual(['switch-feature:shop:pos', 'switch-base:shop'])
+    const pos = commands.find((command) => command.id === 'switch-feature:shop:pos')
+    expect(pos).toMatchObject({ title: 'Switch shop to feature pos', hint: 'Branch feature/pos, database shop_main_pos' })
+    pos?.run()
+    expect(switchFeature).toHaveBeenCalledWith('shop', 'pos')
+    commands.find((command) => command.id === 'switch-base:shop')?.run()
+    expect(switchFeature).toHaveBeenLastCalledWith('shop', null)
+    expect(search(commands, 'switch pos')[0]?.command.id).toBe('switch-feature:shop:pos')
+    expect(search(commands, 'feature/pos')[0]?.command.id).toBe('switch-feature:shop:pos')
   })
 
   it('opens the module browser of a project', () => {

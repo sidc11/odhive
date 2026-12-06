@@ -201,6 +201,34 @@ describe('ApiClient', () => {
     expectTypeOf(api.createProject).parameter(0).toEqualTypeOf<CreateProject>()
   })
 
+  it('sends feature requests to their routes', async () => {
+    const job = { id: 1 }
+    const { fetcher, calls } = routedFetch({
+      'GET /projects/a%20b/features': [200, { current: null, features: [], repos: { problems: [], repos: [] } }],
+      'GET /projects/a%20b/features/preview?to=qr': [200, {}],
+      'GET /projects/a%20b/features/preview': [200, {}],
+      'POST /projects/a%20b/features/switch': [202, job],
+      'POST /projects/a%20b/features': [202, job],
+      'POST /projects/a%20b/features/qr/finish': [202, job],
+    })
+    const api = new ApiClient(fetcher)
+    await api.listFeatures('a b')
+    await api.previewFeatureSwitch('a b', 'qr')
+    await api.previewFeatureSwitch('a b', null)
+    await api.switchFeature('a b', { to: null, stash: true })
+    await api.createFeature('a b', { name: 'qr', base: 'main' })
+    await api.finishFeature('a b', 'qr', { drop_database: false })
+    expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
+      'GET /projects/a%20b/features',
+      'GET /projects/a%20b/features/preview?to=qr',
+      'GET /projects/a%20b/features/preview',
+      'POST /projects/a%20b/features/switch',
+      'POST /projects/a%20b/features',
+      'POST /projects/a%20b/features/qr/finish',
+    ])
+    expect(calls[3]?.body).toEqual({ to: null, stash: true })
+  })
+
   it('sends database requests to their routes', async () => {
     const job = { id: 1 }
     const { fetcher, calls } = routedFetch({

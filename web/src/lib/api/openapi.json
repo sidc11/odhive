@@ -8609,7 +8609,7 @@
             "type": "object",
             "required": [
               "current",
-              "repos"
+              "repo_states"
             ],
             "properties": {
               "current": {
@@ -8632,12 +8632,12 @@
                 ],
                 "description": "Why its repositories could not be read."
               },
-              "repos": {
+              "repo_states": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/FeatureRepo"
                 },
-                "description": "Its repositories."
+                "description": "The state of each of its repositories. Serialized as `repo_states`:\nthe flattened entry already has `repos` (its addons path entries),\nand one JSON object must not hold the same key twice."
               }
             }
           }

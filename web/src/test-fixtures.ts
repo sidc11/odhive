@@ -1,6 +1,8 @@
 // Shapes the API sends, for component and store tests.
 import { ADVANCED_SECTIONS, AdvancedStore, type AdvancedSection } from './lib/advanced/advanced.svelte'
 import type {
+  FeatureInfo,
+  FeatureList,
   Backup,
   ClientMessage,
   Containers,
@@ -467,6 +469,59 @@ export function testJob(id: number, extra: Partial<Job> = {}): Job {
   return {
     id,
     kind: 'test_run',
+    project: 'shop',
+    state: 'running',
+    started_at: 1,
+    steps: [],
+    output: [],
+    output_dropped: 0,
+    ...extra,
+  } as Job
+}
+
+/** A listed feature of project `shop` (instance `main`, one repository). */
+export function featureInfo(name: string, extra: Partial<FeatureInfo> = {}): FeatureInfo {
+  return {
+    name,
+    branch: `feature/${name}`,
+    base: 'main',
+    instance: 'main',
+    database: `shop_main_${name}`,
+    repos: ['addons'],
+    current: false,
+    repo_states: [{ repo: '/work/shop/addons', branch_exists: true, merged: false, checked_out: false, stashed: false }],
+    ...extra,
+  }
+}
+
+/** A feature list with one repository on `main`. */
+export function featureList(features: FeatureInfo[] = [], extra: Partial<FeatureList> = {}): FeatureList {
+  return {
+    current: null,
+    features,
+    repos: {
+      problems: [],
+      repos: [
+        {
+          root: '/work/shop/addons',
+          addons_paths: ['/work/shop/addons'],
+          branch: 'main',
+          branches: ['main', '19.0', ...features.map((feature) => feature.branch)],
+          branches_total: 2 + features.length,
+          dirty: [],
+          dirty_total: 0,
+        },
+      ],
+    },
+    ...extra,
+  }
+}
+
+/** A feature job of project `shop`. */
+export function featureJob(id: number, extra: Partial<Job> = {}): Job {
+  return {
+    id,
+    kind: 'switch_feature',
     project: 'shop',
     state: 'running',
     started_at: 1,
