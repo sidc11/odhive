@@ -4,6 +4,7 @@
 
 mod bundle;
 mod db;
+mod feature;
 pub mod logs;
 mod mail;
 mod modules;
@@ -73,6 +74,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Pg(cmd) => pg::run(&client, cmd).await,
             Command::Test(_) => unreachable!("started before the service is asked for"),
             Command::TestWatch(args) => test::watch(&client, &args).await,
+            Command::Feature(cmd) => feature::run(&client, cmd).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
             Command::Project(ProjectCommand::RunOdoo(args)) => {
                 odoo_container::run_odoo(&client, &args).await
@@ -126,6 +128,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
         | Command::Project(ProjectCommand::RunOdoo(_))
         | Command::Test(_)
         | Command::TestWatch(_)
+        | Command::Feature(_)
         | Command::Update(_)
         | Command::Install(_) => {
             unreachable!("run through the service")
@@ -135,7 +138,8 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
 
 /// Commands only the service does: they need its job runner, its running
 /// instances, its log buffers, its mail catchers, its module index and
-/// database reads, or its container checks (in use by a running instance).
+/// database reads, its container checks (in use by a running instance),
+/// or its feature jobs (instances stopped and started around a switch).
 fn needs_service(command: &Command) -> bool {
     matches!(
         command,
@@ -148,6 +152,7 @@ fn needs_service(command: &Command) -> bool {
             | Command::Project(ProjectCommand::RunOdoo(_))
             | Command::Test(_)
             | Command::TestWatch(_)
+            | Command::Feature(_)
             | Command::Update(_)
             | Command::Install(_)
     )

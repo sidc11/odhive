@@ -98,6 +98,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
         | Command::Pg(_)
         | Command::Test(_)
         | Command::TestWatch(_)
+        | Command::Feature(_)
         | Command::OdooContainer(_)
         | Command::Project(ProjectCommand::RunOdoo(_))
         | Command::Update(_)

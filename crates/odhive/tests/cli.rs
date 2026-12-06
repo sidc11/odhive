@@ -2075,3 +2075,204 @@ fn test_command_runs_tests_with_exit_codes_json_and_junit() {
     );
     assert!(left.is_empty(), "{left:?}");
 }
+
+/// Runs git in `dir` with a fixed identity and no user configuration.
+fn git(dir: &std::path::Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=OdHive Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("run git");
+    assert!(out.status.success(), "git {args:?}: {out:?}");
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+#[test]
+fn feature_commands_make_switch_and_finish_features_through_the_service() {
+    let Some(pg) = pg::TempPg::start() else {
+        eprintln!("no PostgreSQL server binaries: skipped");
+        return;
+    };
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_901, 18_902, &[])]);
+    let src = env.home.join("odoo-src");
+    manifest(&src.join("odoo/addons/base"), "{}");
+    // An addons repository on `main` with two modules.
+    let addons = dir.join("addons");
+    manifest(&addons.join("sale_x"), "{}");
+    manifest(&addons.join("stock_y"), "{}");
+    fs::write(addons.join("sale_x/models.py"), "a = 1\n").expect("write");
+    fs::write(addons.join("stock_y/models.py"), "b = 1\n").expect("write");
+    git(&addons, &["init", "-q", "-b", "main"]);
+    git(&addons, &["add", "."]);
+    git(&addons, &["commit", "-q", "-m", "init"]);
+    let socket = pg.socket_dir.to_str().expect("utf-8").to_owned();
+    let bin = pg.bin.to_str().expect("utf-8").to_owned();
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.addons_paths = vec![PathBuf::from("addons")];
+    for (k, v) in [
+        ("PGHOST", &socket),
+        ("PGPORT", &"5432".to_owned()),
+        ("FAKE_PG_BIN", &bin),
+    ] {
+        p.env.0.insert(k.into(), v.clone());
+    }
+    for (k, v) in [
+        ("db_host", &socket),
+        ("db_port", &"5432".to_owned()),
+        ("pg_path", &bin),
+    ] {
+        p.odoo_options.0.insert(k.into(), v.clone());
+    }
+    p.save(&dir).expect("save");
+    pg.psql("postgres", "CREATE DATABASE shop_main");
+    pg.psql(
+        "shop_main",
+        "CREATE TABLE ir_module_module (name text PRIMARY KEY, state text, \
+             latest_version text, write_date timestamp DEFAULT now()); \
+         INSERT INTO ir_module_module (name, state, latest_version) \
+             VALUES ('base', 'installed', '19.0.1.3'); \
+         CREATE TABLE ir_config_parameter (key text PRIMARY KEY, value text)",
+    );
+    let has_db = |db: &str| {
+        !pg.psql(
+            "postgres",
+            &format!("SELECT 1 FROM pg_database WHERE datname = '{db}'"),
+        )
+        .is_empty()
+    };
+    let branch = || git(&addons, &["branch", "--show-current"]);
+    assert!(env.run(&["--port", "18900", "serve"]).status.success());
+
+    // Bad names are refused before anything is sent (principle 12).
+    for (args, needle) in [
+        (&["feature", "new", "shop", "QR"][..], "feature name"),
+        (
+            &["feature", "new", "shop", "qr", "--base=--orphan"][..],
+            "base branch",
+        ),
+        (
+            &["feature", "new", "shop", "qr", "--branch", "-D"][..],
+            "-D",
+        ),
+        (
+            &["feature", "switch", "shop", "--", "--force"][..],
+            "feature name",
+        ),
+        (&["feature", "finish", "shop", "../qr"][..], "feature name"),
+        (&["feature", "list", "../shop"][..], "project name"),
+    ] {
+        let err = env.fails(args);
+        assert!(err.contains(needle), "{args:?}: {err}");
+    }
+    assert!(
+        env.ok(&["feature", "list", "shop"])
+            .contains("no features; `odhive feature new shop <name>` makes one")
+    );
+
+    // Made from the branch checked out, with a copy of the database.
+    let out = env.run(&["feature", "new", "shop", "qr"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("starting from main"),
+        "{out:?}"
+    );
+    assert!(
+        stdout.contains("made feature qr: branch feature/qr from main"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("database shop_main_qr copied from shop_main"),
+        "{stdout}"
+    );
+    assert!(has_db("shop_main_qr"));
+    assert_eq!(branch(), "main", "making a feature does not switch");
+    let err = env.fails(&["feature", "new", "shop", "qr"]);
+    assert!(err.contains("qr"), "{err}");
+
+    // Work on the feature's branch changes `sale_x`.
+    git(&addons, &["switch", "-q", "feature/qr"]);
+    fs::write(addons.join("sale_x/models.py"), "a = 2\n").expect("write");
+    git(&addons, &["commit", "-q", "-am", "qr"]);
+    git(&addons, &["switch", "-q", "main"]);
+
+    // Uncommitted work refuses the switch before anything stops.
+    fs::write(addons.join("stock_y/models.py"), "b = 2\n").expect("write");
+    let err = env.fails(&["feature", "switch", "shop", "qr"]);
+    assert!(err.contains("1 uncommitted file(s) in"), "{err}");
+    assert!(err.contains(" M stock_y/models.py"), "{err}");
+    assert!(err.contains("not switched: uncommitted changes"), "{err}");
+    assert_eq!(branch(), "main");
+
+    // Stashed: the branch, the database and `-u` of what changed.
+    let out = env.ok(&["feature", "switch", "shop", "qr", "--stash"]);
+    assert!(
+        out.contains("shop is on feature qr (branch feature/qr)"),
+        "{out}"
+    );
+    assert!(out.contains("work left on main in"), "{out}");
+    assert!(out.contains("updated: sale_x, stock_y"), "{out}");
+    assert_eq!(branch(), "feature/qr");
+    assert_eq!(
+        fs::read_to_string(addons.join("stock_y/models.py")).expect("read"),
+        "b = 1\n"
+    );
+    let list = env.ok(&["feature", "list", "shop"]);
+    assert!(list.contains("current feature: qr"), "{list}");
+    assert!(list.contains("*  qr"), "{list}");
+    assert!(list.contains("not merged"), "{list}");
+    let json: serde_json::Value =
+        serde_json::from_str(&env.ok(&["feature", "list", "shop", "--json"])).expect("json");
+    assert_eq!(json["current"], "qr", "{json}");
+    assert_eq!(json["features"][0]["database"], "shop_main_qr", "{json}");
+
+    // Back to the base branch: the stashed work is there again.
+    let out = env.ok(&["feature", "switch", "shop", "--base"]);
+    assert!(
+        out.contains("shop is back on the base branch main"),
+        "{out}"
+    );
+    assert!(out.contains("restored"), "{out}");
+    assert_eq!(branch(), "main");
+    assert_eq!(
+        fs::read_to_string(addons.join("stock_y/models.py")).expect("read"),
+        "b = 2\n"
+    );
+
+    // Finished only once merged; the database is dropped only with its
+    // name (no terminal here: `--yes`).
+    let err = env.fails(&["feature", "finish", "shop", "qr"]);
+    assert!(err.contains("merged"), "{err}");
+    assert!(git(&addons, &["branch", "--list"]).contains("feature/qr"));
+    git(&addons, &["merge", "-q", "--ff-only", "feature/qr"]);
+    let err = env.fails(&["feature", "finish", "shop", "qr", "--drop-database"]);
+    assert!(err.contains("--yes"), "{err}");
+    assert!(has_db("shop_main_qr"));
+    let out = env.ok(&[
+        "feature",
+        "finish",
+        "shop",
+        "qr",
+        "--drop-database",
+        "--yes",
+    ]);
+    assert!(out.contains("finished qr: branch deleted in"), "{out}");
+    assert!(out.contains("database shop_main_qr dropped"), "{out}");
+    assert!(!has_db("shop_main_qr"));
+    assert!(has_db("shop_main"), "the instance's database stays");
+    assert!(!git(&addons, &["branch", "--list"]).contains("feature/qr"));
+    assert!(env.ok(&["feature", "list", "shop"]).contains("no features"));
+    env.ok(&["stop", "shop#main"]);
+}

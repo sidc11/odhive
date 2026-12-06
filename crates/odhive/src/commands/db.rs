@@ -69,7 +69,12 @@ fn snapshot_path(a: &SnapshotArg) -> anyhow::Result<String> {
 }
 
 /// Starts a job with a JSON request and follows it to its end.
-async fn job(c: &Client, method: Method, path: &str, body: &Value) -> anyhow::Result<Job> {
+pub(super) async fn job(
+    c: &Client,
+    method: Method,
+    path: &str,
+    body: &Value,
+) -> anyhow::Result<Job> {
     let job: Job = c
         .call(method, path, Some(body), SLOW_TIMEOUT)
         .await?
@@ -95,7 +100,7 @@ pub(super) fn size(bytes: u64) -> String {
 }
 
 /// Notes which instances a job stopped or started, if any.
-fn instances_note(what: &str, list: &[String]) {
+pub(super) fn instances_note(what: &str, list: &[String]) {
     if !list.is_empty() {
         note(format!("{what}: {}", list.join(", ")));
     }
@@ -276,7 +281,7 @@ fn password_line(password: &str) -> String {
 }
 
 /// Prints the report of a job and the development password, if any.
-fn print_safety(report: Option<&SafetyReport>, password: Option<&str>) {
+pub(super) fn print_safety(report: Option<&SafetyReport>, password: Option<&str>) {
     if let Some(report) = report {
         for line in safety_lines(report) {
             say(line);
