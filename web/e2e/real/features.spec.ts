@@ -139,6 +139,9 @@ test('two features on a real Odoo: own databases, switch updates only the change
       const created = await api<Project>('POST', '/projects', { name: PROJECT, community: source.id, python })
       const addons = join(created.path, 'addons')
       for (const m of [MOD_A, MOD_B, MOD_C]) writeModule(addons, m, 'base')
+      // Odoo writes Python's byte code next to the modules; a real addons
+      // repository ignores it, or every switch would find uncommitted files.
+      writeFileSync(join(addons, '.gitignore'), '__pycache__/\n*.pyc\n')
       git(addons, 'init', '--quiet', '--initial-branch=main')
       git(addons, 'add', '--all')
       git(addons, 'commit', '--quiet', '-m', 'three modules')
