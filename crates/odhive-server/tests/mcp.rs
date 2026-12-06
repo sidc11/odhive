@@ -218,9 +218,12 @@ async fn every_reported_call_is_kept_with_secrets_masked() {
 
     let (_, list) = api.get(ACTIVITY).await;
     let text = list.to_string();
-    for secret in ["hunter2", "s3cr3t"] {
-        assert!(!text.contains(secret), "{secret} kept: {text}");
-    }
+    // Failure messages name the check only, never the secret value.
+    let kept = ["hunter2", "s3cr3t"]
+        .iter()
+        .filter(|s| text.contains(*s))
+        .count();
+    assert_eq!(kept, 0, "a secret value was kept");
     assert_eq!(list.as_array().map(Vec::len), Some(2), "{list}");
     assert_eq!(list[0]["name"], "odoo_conf", "newest first");
     assert_eq!(list[1]["name"], "snapshot");

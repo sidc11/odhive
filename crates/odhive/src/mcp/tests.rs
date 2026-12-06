@@ -1536,9 +1536,10 @@ async fn secret_arguments_never_leave_odhive_mcp() {
         "unknown arguments are refused"
     );
     let sent = serde_json::to_string(r).expect("json");
+    // Failure messages name the check only, never the secret value.
     assert!(
         !sent.contains("hunter2") && !sent.contains("k-123"),
-        "{sent}"
+        "a secret argument left odhive mcp"
     );
     assert_eq!(r.arguments.as_ref().expect("args")["password"], "********");
 }

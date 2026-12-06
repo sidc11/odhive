@@ -378,9 +378,12 @@ mod tests {
         assert_eq!(e.at, 7);
         assert_eq!(e.seq, 1);
         let shown = serde_json::to_string(&e).expect("json");
-        for secret in ["hunter2", "s3cr3t", "42"] {
-            assert!(!shown.contains(secret), "{secret} in {shown}");
-        }
+        // Failure messages name the check only, never the secret value.
+        let kept = ["hunter2", "s3cr3t", "42"]
+            .iter()
+            .filter(|s| shown.contains(*s))
+            .count();
+        assert_eq!(kept, 0, "a secret value was kept");
         let by_name = |n: &str| {
             e.arguments
                 .iter()
