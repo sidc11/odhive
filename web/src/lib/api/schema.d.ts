@@ -320,6 +320,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** MCP confirmations waiting for the developer, oldest first. */
+        get: operations["list_mcp_asks"];
+        put?: never;
+        /**
+         * Asks the developer before an MCP tool runs (for AI tools that can't
+         *     show a form). Expires unanswered after 120 s.
+         */
+        post: operations["open_mcp_ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/confirmations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One MCP confirmation; kept 60 s after it stops waiting. */
+        get: operations["get_mcp_ask"];
+        put?: never;
+        post?: never;
+        /** Withdraws a waiting MCP confirmation: the AI tool stopped waiting. */
+        delete: operations["withdraw_mcp_ask"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp/confirmations/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The developer allows or refuses a waiting MCP confirmation. An answer
+         *     can't be changed, and none is taken after it expired.
+         */
+        post: operations["answer_mcp_ask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/odoo-containers": {
         parameters: {
             query?: never;
@@ -2054,6 +2113,47 @@ export interface components {
              */
             id: string;
         };
+        /** @description A confirmation, as the UI and `odhive mcp` see it. */
+        Ask: {
+            /** @description The AI tool that asks (its cleaned `clientInfo.name`). */
+            client: string;
+            /** @description The tool deletes data. */
+            deletes: boolean;
+            /** @description The arguments the AI tool gave. */
+            details: components["schemas"]["AskDetail"][];
+            /**
+             * Format: int64
+             * @description Seconds left to answer; 0 once it is no longer waiting.
+             */
+            expires_in_secs: number;
+            /** @description Random id (32 hex digits). */
+            id: string;
+            /** @description The tool's level: `run`, `change` or `delete`. */
+            level: string;
+            /** @description Where it stands. */
+            state: components["schemas"]["AskState"];
+            /** @description What the tool does, in words. */
+            title: string;
+            /** @description Tool name. */
+            tool: string;
+        };
+        /** @description The developer's answer. */
+        AskAnswer: {
+            /** @description `true` runs the call once; `false` refuses it. */
+            allow: boolean;
+        };
+        /** @description One argument of the call, as the developer is shown it. */
+        AskDetail: {
+            /** @description Argument name. */
+            name: string;
+            /** @description Its value, cleaned and cut to 200 characters. */
+            value: string;
+        };
+        /**
+         * @description Where an ask stands.
+         * @enum {string}
+         */
+        AskState: "waiting" | "allowed" | "denied" | "expired" | "withdrawn";
         /** @description One attachment, without its bytes. */
         AttachmentInfo: {
             /** @description `Content-ID`, for inline images. */
@@ -4673,6 +4773,18 @@ export interface components {
             /** @description The container's venv volume was removed. */
             venv_removed: boolean;
         };
+        /** @description A confirmation `odhive mcp` asks the developer for. */
+        OpenAsk: {
+            /** @description Its arguments, checked like the tool call's own. */
+            arguments?: Record<string, never> | null;
+            /**
+             * @description The AI tool's name (`clientInfo.name`); cleaned and cut to 64
+             *     characters.
+             */
+            client: string;
+            /** @description The MCP tool to be run (one that is not read-only). */
+            tool: string;
+        };
         /** @description A source location to open. */
         OpenFile: {
             /**
@@ -6745,6 +6857,186 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_mcp_asks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"][];
+                };
+            };
+        };
+    };
+    open_mcp_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAsk"];
+            };
+        };
+        responses: {
+            /** @description Waiting for the developer */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"];
+                };
+            };
+            /** @description Unknown tool or arguments the tool doesn't take */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many confirmations are waiting */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_mcp_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Confirmation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    withdraw_mcp_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Confirmation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No longer waiting */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    answer_mcp_ask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Confirmation id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskAnswer"];
+            };
+        };
+        responses: {
+            /** @description Answered */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ask"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No longer waiting */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

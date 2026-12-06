@@ -2511,3 +2511,141 @@ fn mcp_reads_through_the_running_service_and_never_starts_it() {
     kill_process(run.pid(), Signal::INT).expect("SIGINT");
     assert!(run.finish().0);
 }
+
+/// Sends a POST with the API token and a JSON body; returns the status code
+/// and the body.
+fn api_post(env: &Env, port: u16, path: &str, body: &serde_json::Value) -> (u16, String) {
+    use std::io::{Read, Write};
+    let token = fs::read_to_string(data_dir(env).join("token")).expect("token");
+    let body = body.to_string();
+    let mut s = std::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("connect");
+    write!(
+        s,
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\n\
+         X-OdHive: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        token.trim_end(),
+        body.len()
+    )
+    .expect("write");
+    let mut out = String::new();
+    s.read_to_string(&mut out).expect("read");
+    let status = out
+        .split(' ')
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or_default();
+    let body = out
+        .split_once("\r\n\r\n")
+        .map(|(_, b)| b)
+        .unwrap_or_default();
+    (status, body.to_owned())
+}
+
+/// The id of the one MCP question waiting in the service.
+fn waiting_ask(env: &Env, port: u16) -> String {
+    let id = std::cell::RefCell::new(String::new());
+    eventually("a question waits in OdHive", || {
+        let raw = api_get(env, port, "/api/v1/mcp/confirmations");
+        let body = raw
+            .split_once("\r\n\r\n")
+            .map(|(_, b)| b)
+            .unwrap_or_default();
+        // The body may be chunked; the JSON array is on its own line.
+        let list = body
+            .lines()
+            .find_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .unwrap_or_default();
+        match list[0]["id"].as_str() {
+            Some(found) => {
+                *id.borrow_mut() = found.to_owned();
+                assert_eq!(list[0]["client"], "e2e");
+                assert_eq!(list[0]["tool"], "delete_database");
+                true
+            }
+            None => false,
+        }
+    });
+    id.into_inner()
+}
+
+#[test]
+fn mcp_asks_the_developer_in_odhive_when_the_client_has_no_form() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let env = Env::new();
+    env.ok(&[
+        "project",
+        "add",
+        "shop",
+        "--source",
+        "odoo-19.0",
+        "--no-setup",
+    ]);
+    let config = env.home.join(".config/odhive/config.toml");
+    let mut text = fs::read_to_string(&config).expect("config");
+    text.push_str("\n[mcp]\nlevel = \"delete\"\n");
+    fs::write(&config, text).expect("write");
+    let port = 18_991;
+    let mut run = env.start(&["--port", "18991", "serve", "--foreground"]);
+    run.wait_for("Open OdHive");
+
+    let mut child = env
+        .cmd(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn odhive mcp");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let mut next = || -> serde_json::Value {
+        serde_json::from_str(&stdout.next().expect("line").expect("read")).expect("json")
+    };
+    // No elicitation capability: the question goes to OdHive.
+    for line in &mcp_lines(&[])[..2] {
+        writeln!(stdin, "{line}").expect("write");
+    }
+    assert_eq!(next()["id"], 0);
+    let delete = |id: u32| {
+        serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "delete_database",
+                       "arguments": {"project": "shop", "database": "shop_gone"}}})
+        .to_string()
+    };
+
+    // The developer says no in OdHive: nothing runs.
+    writeln!(stdin, "{}", delete(1)).expect("write");
+    let id = waiting_ask(&env, port);
+    let answer = format!("/api/v1/mcp/confirmations/{id}/answer");
+    let (status, body) = api_post(&env, port, &answer, &serde_json::json!({"allow": false}));
+    assert_eq!(status, 200, "{body}");
+    let out = next();
+    assert_eq!(out["id"], 1);
+    assert_eq!(out["result"]["isError"], true, "{out}");
+    let said = out["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(said.contains("did not allow"), "{out}");
+
+    // A yes: the call is made (the API's own answer comes back).
+    writeln!(stdin, "{}", delete(2)).expect("write");
+    let id = waiting_ask(&env, port);
+    let answer = format!("/api/v1/mcp/confirmations/{id}/answer");
+    let (status, body) = api_post(&env, port, &answer, &serde_json::json!({"allow": true}));
+    assert_eq!(status, 200, "{body}");
+    let out = next();
+    assert_eq!(out["id"], 2);
+    let said = out["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        !said.contains("did not allow") && !said.contains("could not ask"),
+        "the call was made: {out}"
+    );
+
+    drop(stdin);
+    assert!(child.wait().expect("wait").success());
+    kill_process(run.pid(), Signal::INT).expect("SIGINT");
+    assert!(run.finish().0);
+}

@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -11,6 +12,8 @@ struct Fake {
     answer: Result<Answer, String>,
     calls: Mutex<Vec<Request>>,
     timeout: Duration,
+    /// Answers given before `answer`, in order.
+    replies: Mutex<VecDeque<Result<Answer, String>>>,
 }
 
 /// A client end with nothing more to say.
@@ -32,7 +35,17 @@ impl Fake {
             }),
             calls: Mutex::new(Vec::new()),
             timeout: Duration::from_secs(5),
+            replies: Mutex::new(VecDeque::new()),
         }
+    }
+
+    /// Gives `status` / `body` to the next request not yet scripted.
+    fn then(&self, status: u16, body: &Value) -> &Self {
+        self.replies.lock().expect("lock").push_back(Ok(Answer {
+            status,
+            body: body.to_string().into_bytes(),
+        }));
+        self
     }
 
     /// The paths of the requests made.
@@ -52,11 +65,16 @@ impl Backend for Fake {
 
     async fn send(&self, request: &Request) -> Result<Answer, String> {
         self.calls.lock().expect("lock").push(request.clone());
-        self.answer.clone()
+        let scripted = self.replies.lock().expect("lock").pop_front();
+        scripted.unwrap_or_else(|| self.answer.clone())
     }
 
     fn confirm_timeout(&self) -> Duration {
         self.timeout
+    }
+
+    fn confirm_poll(&self) -> Duration {
+        Duration::from_millis(10)
     }
 }
 
@@ -742,37 +760,202 @@ async fn delete_tools_always_ask_and_change_tools_follow_the_setting() {
     assert_eq!(fake.calls(), vec!["/projects/s/databases/d/make-safe"]);
 }
 
-#[tokio::test]
-async fn clients_that_cant_ask_get_nothing_done() {
-    let delete = call_line(
-        1,
-        "delete_database",
-        &json!({"project": "s", "database": "d"}),
-    );
-    for init in [
+/// An id the service could have given a question.
+const ASK_ID: &str = "0123456789abcdef0123456789abcdef";
+
+fn ask_state(state: &str) -> Value {
+    json!({"id": ASK_ID, "state": state})
+}
+
+/// Inits of clients that can't show a yes / no form.
+fn formless_inits() -> [String; 3] {
+    [
         // No elicitation capability.
         INIT.replace(r#""elicitation":{}"#, r#""roots":{}"#),
         // URL mode only: no yes / no form.
         INIT.replace(r#""elicitation":{}"#, r#""elicitation":{"url":{}}"#),
         // A protocol version without elicitation.
         INIT.replace("2025-06-18", "2025-03-26"),
-    ] {
+    ]
+}
+
+fn delete_d() -> String {
+    call_line(
+        1,
+        "delete_database",
+        &json!({"project": "s", "database": "d"}),
+    )
+}
+
+#[tokio::test]
+async fn clients_without_forms_are_asked_in_odhive() {
+    for init in formless_inits() {
         let fake = at_level(McpLevel::Delete);
-        let out = session(&fake, &[&init, &delete, &answer_line(1, &allow())]).await;
-        assert_eq!(out.len(), 2, "nothing asked: {out:?}");
-        assert_eq!(out[1]["result"]["isError"], true);
-        assert!(text(&out[1]).contains("can't show"), "{}", out[1]);
-        assert!(fake.calls().is_empty());
+        fake.then(201, &ask_state("waiting"))
+            .then(200, &ask_state("allowed"));
+        let out = session(&fake, &[&init, &delete_d(), &answer_line(1, &allow())]).await;
+        assert_eq!(out.len(), 2, "nothing asked through the client: {out:?}");
+        assert_eq!(out[1]["result"]["isError"], false, "{}", out[1]);
+        let sent = fake.requests();
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        assert_eq!(sent[0].method, Method::Post);
+        assert_eq!(sent[0].path, "/mcp/confirmations");
+        assert_eq!(
+            sent[0].body,
+            Some(json!({"client": "claude-code", "tool": "delete_database",
+                        "arguments": {"project": "s", "database": "d"}}))
+        );
+        assert_eq!(sent[1].method, Method::Get);
+        assert_eq!(sent[1].path, format!("/mcp/confirmations/{ASK_ID}"));
+        assert_eq!(sent[2].method, Method::Delete);
+        assert_eq!(sent[2].path, "/projects/s/databases/d");
     }
-    // Form mode named explicitly can ask.
+    // Form mode named explicitly asks through the client.
     let init = INIT.replace(
         r#""elicitation":{}"#,
         r#""elicitation":{"form":{},"url":{}}"#,
     );
     let fake = at_level(McpLevel::Delete);
-    let out = session(&fake, &[&init, &delete, &answer_line(1, &allow())]).await;
+    let out = session(&fake, &[&init, &delete_d(), &answer_line(1, &allow())]).await;
     assert_eq!(out[1]["method"], "elicitation/create");
+    assert_eq!(fake.calls(), vec!["/projects/s/databases/d"]);
+}
+
+#[tokio::test]
+async fn anything_but_a_yes_in_odhive_runs_nothing() {
+    let init = &formless_inits()[0];
+    let gone: Result<Answer, String> = Err(NOT_RUNNING.to_owned());
+    for (reply, says) in [
+        (Ok((200, ask_state("denied"))), "did not allow"),
+        (Ok((200, ask_state("withdrawn"))), "did not allow"),
+        (Ok((200, ask_state("expired"))), "did not answer"),
+        (Ok((200, ask_state("maybe"))), "did not allow"),
+        (Ok((200, json!({"allow": true}))), "did not allow"),
+        (
+            Ok((404, json!({"error": "ask_not_found"}))),
+            "did not allow",
+        ),
+        (Err(()), "did not allow"),
+    ] {
+        let fake = at_level(McpLevel::Delete);
+        fake.then(201, &ask_state("waiting"));
+        match &reply {
+            Ok((status, body)) => {
+                fake.then(*status, body);
+            }
+            Err(()) => fake.replies.lock().expect("lock").push_back(gone.clone()),
+        }
+        let out = session(&fake, &[init, &delete_d()]).await;
+        assert_eq!(out[1]["result"]["isError"], true, "{reply:?}: {}", out[1]);
+        assert!(text(&out[1]).contains(says), "{reply:?}: {}", out[1]);
+        let sent = fake.requests();
+        assert_eq!(sent.len(), 2, "settled, nothing run or withdrawn: {sent:?}");
+        assert!(sent.iter().all(|r| r.path.starts_with("/mcp/")), "{sent:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_question_odhive_did_not_take_runs_nothing() {
+    let init = &formless_inits()[0];
+    for (status, body) in [
+        (422, json!({"error": "invalid_arguments", "message": "no"})),
+        (429, json!({"error": "too_many_asks", "message": "later"})),
+        (201, json!({"id": "../../projects/s/databases/d"})),
+        (201, json!({"state": "waiting"})),
+        (200, ask_state("waiting")),
+    ] {
+        let fake = at_level(McpLevel::Delete);
+        fake.then(status, &body);
+        let out = session(&fake, &[init, &delete_d()]).await;
+        assert_eq!(out[1]["result"]["isError"], true, "{body}");
+        assert!(text(&out[1]).contains("could not ask"), "{}", out[1]);
+        assert_eq!(fake.calls(), vec!["/mcp/confirmations"], "{body}");
+    }
+    // OdHive not running.
+    let fake = at_level(McpLevel::Delete);
+    fake.replies
+        .lock()
+        .expect("lock")
+        .push_back(Err(NOT_RUNNING.to_owned()));
+    let out = session(&fake, &[init, &delete_d()]).await;
+    assert!(text(&out[1]).contains("could not ask"), "{}", out[1]);
     assert_eq!(fake.calls().len(), 1);
+}
+
+/// Drives a formless session over a pipe that stays open, so the server
+/// waits for the developer's answer in OdHive.
+#[tokio::test]
+async fn a_question_in_odhive_is_withdrawn_when_the_wait_ends() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    let mut fake = Fake::answering(200, ask_state("waiting").to_string().as_bytes());
+    fake.settings.lock().expect("lock").level = McpLevel::Delete;
+    fake.timeout = Duration::from_millis(300);
+    fake.then(201, &ask_state("waiting"));
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let (server_r, server_w) = tokio::io::split(server);
+    let (client_r, mut client_w) = tokio::io::split(client);
+    let serving = serve(&fake, BufReader::new(server_r), server_w);
+    let driving = async {
+        let mut lines = BufReader::new(client_r).lines();
+        let mut next = async || -> Value {
+            serde_json::from_str(&lines.next_line().await.expect("read").expect("line"))
+                .expect("json")
+        };
+        let mut say = async |line: String| {
+            client_w
+                .write_all(format!("{line}\n").as_bytes())
+                .await
+                .expect("write");
+        };
+        say(formless_inits()[0].clone()).await;
+        assert_eq!(next().await["id"], 0);
+
+        // Nobody answers in OdHive: no, and the question is withdrawn.
+        say(delete_d()).await;
+        say(r#"{"jsonrpc":"2.0","id":"p","method":"ping"}"#.to_owned()).await;
+        assert_eq!(
+            next().await,
+            json!({"jsonrpc": "2.0", "id": "p", "result": {}})
+        );
+        say(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#.to_owned()).await;
+        assert_eq!(next().await["error"]["code"], BUSY);
+        let late = next().await;
+        assert_eq!(late["id"], 1);
+        assert!(text(&late).contains("did not answer"), "{late}");
+
+        // The AI tool cancels the call: withdrawn too.
+        fake.then(201, &ask_state("waiting"));
+        say(call_line(
+            2,
+            "delete_database",
+            &json!({"project": "s", "database": "d"}),
+        ))
+        .await;
+        say(
+            r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}"#
+                .to_owned(),
+        )
+        .await;
+        let cancelled = next().await;
+        assert_eq!(cancelled["id"], 2);
+        assert!(text(&cancelled).contains("cancelled"), "{cancelled}");
+        drop(client_w);
+    };
+    let (served, ()) = tokio::join!(serving, driving);
+    served.expect("serve");
+    let sent = fake.requests();
+    let withdrawn: Vec<_> = sent
+        .iter()
+        .filter(|r| r.method == Method::Delete)
+        .map(|r| r.path.as_str())
+        .collect();
+    let id_path = format!("/mcp/confirmations/{ASK_ID}");
+    assert_eq!(withdrawn, vec![id_path.as_str(), id_path.as_str()]);
+    assert!(
+        sent.iter().all(|r| r.path.starts_with("/mcp/")),
+        "nothing run: {sent:?}"
+    );
 }
 
 #[tokio::test]

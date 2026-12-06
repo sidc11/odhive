@@ -5,13 +5,17 @@
 //! the running OdHive service's API, made with the CLI's client; this layer
 //! only checks the level the developer granted, turns arguments into that
 //! request ([`odhive_core::mcp::call`]), asks the developer first when the
-//! tool must ask (MCP elicitation) and hands the API's answer back. Nothing
-//! but protocol messages is written to stdout.
+//! tool must ask and hands the API's answer back. The developer is asked
+//! through the AI tool (MCP elicitation) when it can show a form, else in
+//! OdHive itself: the service keeps the question (`/mcp/confirmations`)
+//! until the developer answers there or it expires. Nothing but protocol
+//! messages is written to stdout.
 
 use std::future::Future;
 use std::time::Duration;
 
 use odhive_core::config::{AppPaths, GlobalConfig};
+use odhive_core::mcp::ask::{AskState, is_ask_id};
 use odhive_core::mcp::call::{self, ArgError, Request};
 use odhive_core::mcp::{
     self as design, Access, CONFIRM_TIMEOUT_SECS, ConfirmRoute, MAX_MESSAGE_BYTES, McpSettings,
@@ -53,7 +57,18 @@ pub(crate) trait Backend {
     fn confirm_timeout(&self) -> Duration {
         Duration::from_secs(CONFIRM_TIMEOUT_SECS)
     }
+
+    /// How often a question asked in OdHive is read for its answer.
+    fn confirm_poll(&self) -> Duration {
+        CONFIRM_POLL
+    }
 }
+
+/// Where the service keeps questions for the developer.
+const ASKS: &str = "/mcp/confirmations";
+
+/// How often `odhive mcp` reads a question asked in OdHive.
+const CONFIRM_POLL: Duration = Duration::from_millis(500);
 
 /// The real backend: `config.toml` and the running service.
 struct Live {
@@ -223,8 +238,8 @@ enum Verdict {
     Yes,
     No,
     NoAnswer,
-    /// The AI tool can't show a confirmation form.
-    CantAsk,
+    /// OdHive could not put the question to the developer.
+    Unavailable,
     /// The AI tool cancelled the call while it waited.
     Cancelled,
 }
@@ -235,7 +250,7 @@ impl Verdict {
             Self::Yes => "yes",
             Self::No => "no",
             Self::NoAnswer => "no answer",
-            Self::CantAsk => "cannot ask",
+            Self::Unavailable => "could not ask",
             Self::Cancelled => "cancelled",
         }
     }
@@ -360,7 +375,9 @@ impl Session {
         };
         if access == Access::Confirm {
             let message = call::confirm_message(&self.client, tool, spec, arguments);
-            let verdict = self.confirm(backend, peer, call_id, &message).await;
+            let verdict = self
+                .confirm(backend, peer, call_id, tool, arguments, &message)
+                .await;
             tracing::info!(
                 client = %self.client,
                 tool = name,
@@ -383,106 +400,250 @@ impl Session {
         })
     }
 
-    /// Asks the developer through the AI tool (`elicitation/create`) and
-    /// waits up to [`Backend::confirm_timeout`] for the answer. Meanwhile a
+    /// Asks the developer and waits up to [`Backend::confirm_timeout`] for
+    /// the answer: through the AI tool (`elicitation/create`) when it can
+    /// show a form, else in OdHive ([`Session::ask_in_odhive`]). Meanwhile a
     /// `ping` is answered, other requests are refused as busy, and a
     /// cancellation of this call ends the wait. Only an accepted form with
-    /// `allow` set is a yes.
+    /// `allow` set, or the developer's yes in OdHive, is a yes.
     async fn confirm<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
         &mut self,
         backend: &impl Backend,
         peer: &mut Peer<R, W>,
         call_id: &Value,
+        tool: &McpTool,
+        arguments: Option<&Value>,
         message: &str,
     ) -> Verdict {
-        let protocol = self.protocol.unwrap_or_default();
-        if design::confirm_route(protocol, self.elicitation) != ConfirmRoute::Elicitation {
-            return Verdict::CantAsk;
-        }
-        self.asked += 1;
-        let ask_id = format!("odhive-confirm-{}", self.asked);
-        let ask = json!({
-            "jsonrpc": "2.0",
-            "id": ask_id,
-            "method": "elicitation/create",
-            "params": {
-                "message": message,
-                "requestedSchema": {
-                    "type": "object",
-                    "properties": {
-                        "allow": {
-                            "type": "boolean",
-                            "title": "Allow",
-                            "description": "Yes runs this once.",
-                            "default": false,
-                        },
-                    },
-                    "required": ["allow"],
-                },
-            },
-        });
-        if peer.write(&ask).await.is_err() {
-            return Verdict::No;
-        }
         let deadline = tokio::time::Instant::now() + backend.confirm_timeout();
-        loop {
-            let line = match tokio::time::timeout_at(deadline, peer.read()).await {
-                Err(_) => return Verdict::NoAnswer,
-                Ok(Err(_) | Ok(Line::End)) => return Verdict::No,
-                Ok(Ok(Line::TooLong)) => {
-                    let _ = peer
-                        .write(&error(Value::Null, INVALID_REQUEST, "message too long"))
-                        .await;
-                    continue;
+        let protocol = self.protocol.unwrap_or_default();
+        let wait = match design::confirm_route(protocol, self.elicitation) {
+            ConfirmRoute::Elicitation => {
+                self.asked += 1;
+                let ask_id = format!("odhive-confirm-{}", self.asked);
+                if peer.write(&elicitation(&ask_id, message)).await.is_err() {
+                    return Verdict::No;
                 }
-                Ok(Ok(Line::Message(m))) => m,
-            };
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
+                Wait::Form(ask_id)
             }
-            let Ok(Value::Object(msg)) = serde_json::from_slice::<Value>(&line) else {
-                let _ = peer
-                    .write(&error(Value::Null, PARSE_ERROR, "not a JSON object"))
-                    .await;
-                continue;
+            ConfirmRoute::Desktop => match self.ask_in_odhive(backend, tool, arguments).await {
+                Some(id) => Wait::OdHive(id),
+                None => return Verdict::Unavailable,
+            },
+        };
+        let (verdict, settled) = wait_for_answer(backend, peer, call_id, &wait, deadline).await;
+        if let (Wait::OdHive(id), false) = (&wait, settled) {
+            // The AI tool stopped waiting: the question goes away, so a
+            // later yes in OdHive can't be given to nothing.
+            let withdraw = Request {
+                method: Method::Delete,
+                path: format!("{ASKS}/{id}"),
+                body: None,
             };
-            let id = msg.get("id");
-            match (msg.get("method").and_then(Value::as_str), id) {
-                // This call's cancellation.
-                (Some("notifications/cancelled"), None) => {
-                    if msg
-                        .get("params")
-                        .and_then(|p| p.get("requestId"))
-                        .is_some_and(|r| r == call_id)
-                    {
-                        return Verdict::Cancelled;
-                    }
-                }
-                (Some(_), None) => {}
-                (Some("ping"), Some(id)) => {
-                    let pong = json!({"jsonrpc": "2.0", "id": id, "result": {}});
-                    let _ = peer.write(&pong).await;
-                }
-                (Some(_), Some(id)) if id.is_string() || id.is_number() => {
-                    let busy = error(
-                        id.clone(),
-                        BUSY,
-                        "OdHive is waiting for the developer's confirmation; try again after it",
-                    );
-                    let _ = peer.write(&busy).await;
-                }
-                (Some(_), Some(_)) => {}
-                (None, Some(id)) if id == &json!(ask_id) => {
-                    let result = msg.get("result");
-                    let yes = result.is_some_and(|r| {
-                        r["action"] == "accept" && r["content"]["allow"] == Value::Bool(true)
-                    });
-                    return if yes { Verdict::Yes } else { Verdict::No };
-                }
-                // A response to something else (an earlier, timed-out ask).
-                (None, _) => {}
+            if let Err(e) = backend.send(&withdraw).await {
+                tracing::warn!("could not withdraw the question in OdHive: {e}");
             }
         }
+        verdict
+    }
+
+    /// Puts the question to the developer in OdHive; its id, or `None` when
+    /// the service didn't take it.
+    async fn ask_in_odhive(
+        &self,
+        backend: &impl Backend,
+        tool: &McpTool,
+        arguments: Option<&Value>,
+    ) -> Option<String> {
+        let open = Request {
+            method: Method::Post,
+            path: ASKS.to_owned(),
+            body: Some(json!({
+                "client": self.client,
+                "tool": tool.name,
+                "arguments": arguments,
+            })),
+        };
+        let answer = match backend.send(&open).await {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!("could not ask the developer in OdHive: {e}");
+                return None;
+            }
+        };
+        let body: Value = serde_json::from_slice(&answer.body).unwrap_or_default();
+        let id = body["id"].as_str().filter(|id| is_ask_id(id));
+        if answer.status != 201 || id.is_none() {
+            tracing::warn!(
+                status = answer.status,
+                "OdHive did not take the question: {}",
+                body["message"].as_str().unwrap_or_default()
+            );
+        }
+        id.filter(|_| answer.status == 201).map(str::to_owned)
+    }
+}
+
+/// What a confirmation waits for.
+enum Wait {
+    /// The response to this `elicitation/create` request id.
+    Form(String),
+    /// The developer's answer in OdHive to the question with this id.
+    OdHive(String),
+}
+
+/// The `elicitation/create` request asking `message` with a yes / no form.
+fn elicitation(ask_id: &str, message: &str) -> Value {
+    json!({
+        "jsonrpc": "2.0",
+        "id": ask_id,
+        "method": "elicitation/create",
+        "params": {
+            "message": message,
+            "requestedSchema": {
+                "type": "object",
+                "properties": {
+                    "allow": {
+                        "type": "boolean",
+                        "title": "Allow",
+                        "description": "Yes runs this once.",
+                        "default": false,
+                    },
+                },
+                "required": ["allow"],
+            },
+        },
+    })
+}
+
+/// Waits for the answer until `deadline`, serving the client meanwhile.
+/// Also says whether OdHive's question is settled there (answered, expired
+/// or gone), so it needs no withdrawing.
+async fn wait_for_answer<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    backend: &impl Backend,
+    peer: &mut Peer<R, W>,
+    call_id: &Value,
+    wait: &Wait,
+    deadline: tokio::time::Instant,
+) -> (Verdict, bool) {
+    if let Wait::OdHive(id) = wait
+        && let Some(verdict) = read_answer(backend, id).await
+    {
+        return (verdict, true);
+    }
+    let every = backend.confirm_poll();
+    let mut poll = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(deadline) => return (Verdict::NoAnswer, false),
+            _ = poll.tick(), if matches!(wait, Wait::OdHive(_)) => {
+                let Wait::OdHive(id) = wait else { continue };
+                if let Some(verdict) = read_answer(backend, id).await {
+                    return (verdict, true);
+                }
+            }
+            line = peer.read() => {
+                let line = match line {
+                    Err(_) | Ok(Line::End) => return (Verdict::No, false),
+                    Ok(Line::TooLong) => {
+                        let _ = peer
+                            .write(&error(Value::Null, INVALID_REQUEST, "message too long"))
+                            .await;
+                        continue;
+                    }
+                    Ok(Line::Message(m)) => m,
+                };
+                if let Some(verdict) = while_waiting(peer, call_id, wait, &line).await {
+                    return (verdict, false);
+                }
+            }
+        }
+    }
+}
+
+/// The developer's answer in OdHive, once there is one; `None` while the
+/// question waits. A question the service lost or can't show is a no.
+async fn read_answer(backend: &impl Backend, id: &str) -> Option<Verdict> {
+    let read = Request {
+        method: Method::Get,
+        path: format!("{ASKS}/{id}"),
+        body: None,
+    };
+    let answer = match backend.send(&read).await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!("could not read the answer in OdHive: {e}");
+            return Some(Verdict::No);
+        }
+    };
+    if answer.status != 200 {
+        return Some(Verdict::No);
+    }
+    let body: Value = serde_json::from_slice(&answer.body).unwrap_or_default();
+    let state = serde_json::from_value::<AskState>(body["state"].clone());
+    match state {
+        Ok(AskState::Waiting) => None,
+        Ok(AskState::Allowed) => Some(Verdict::Yes),
+        Ok(AskState::Expired) => Some(Verdict::NoAnswer),
+        Ok(AskState::Denied | AskState::Withdrawn) | Err(_) => Some(Verdict::No),
+    }
+}
+
+/// Handles one message from the client while a confirmation waits; the
+/// verdict when it ends the wait.
+async fn while_waiting<R: AsyncBufRead + Unpin, W: AsyncWrite + Unpin>(
+    peer: &mut Peer<R, W>,
+    call_id: &Value,
+    wait: &Wait,
+    line: &[u8],
+) -> Option<Verdict> {
+    if line.iter().all(u8::is_ascii_whitespace) {
+        return None;
+    }
+    let Ok(Value::Object(msg)) = serde_json::from_slice::<Value>(line) else {
+        let _ = peer
+            .write(&error(Value::Null, PARSE_ERROR, "not a JSON object"))
+            .await;
+        return None;
+    };
+    let id = msg.get("id");
+    match (msg.get("method").and_then(Value::as_str), id) {
+        // This call's cancellation.
+        (Some("notifications/cancelled"), None) => msg
+            .get("params")
+            .and_then(|p| p.get("requestId"))
+            .is_some_and(|r| r == call_id)
+            .then_some(Verdict::Cancelled),
+        (Some(_), None) => None,
+        (Some("ping"), Some(id)) => {
+            let pong = json!({"jsonrpc": "2.0", "id": id, "result": {}});
+            let _ = peer.write(&pong).await;
+            None
+        }
+        (Some(_), Some(id)) if id.is_string() || id.is_number() => {
+            let busy = error(
+                id.clone(),
+                BUSY,
+                "OdHive is waiting for the developer's confirmation; try again after it",
+            );
+            let _ = peer.write(&busy).await;
+            None
+        }
+        (Some(_), Some(_)) => None,
+        (None, Some(id)) => match wait {
+            Wait::Form(ask_id) if id == &json!(ask_id) => {
+                let result = msg.get("result");
+                let yes = result.is_some_and(|r| {
+                    r["action"] == "accept" && r["content"]["allow"] == Value::Bool(true)
+                });
+                Some(if yes { Verdict::Yes } else { Verdict::No })
+            }
+            // A response to something else (an earlier, timed-out ask).
+            _ => None,
+        },
+        (None, None) => None,
     }
 }
 
@@ -495,10 +656,9 @@ fn refused(verdict: Verdict, tool: &McpTool) -> Option<String> {
         Verdict::NoAnswer => {
             format!("The developer did not answer within {CONFIRM_TIMEOUT_SECS} s. {nothing}")
         }
-        Verdict::CantAsk => format!(
-            "{} needs the developer's confirmation, and this AI tool can't show OdHive's \
-             confirmation form (MCP elicitation). {nothing} Ask the developer to do it in \
-             OdHive.",
+        Verdict::Unavailable => format!(
+            "{} needs the developer's confirmation, and OdHive could not ask for it. \
+             {nothing}",
             tool.name
         ),
         Verdict::Cancelled => format!("The call was cancelled. {nothing}"),
