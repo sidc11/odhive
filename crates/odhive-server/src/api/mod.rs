@@ -136,6 +136,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(features::list))
         .routes(routes!(features::preview))
         .routes(routes!(features::switch))
+        .routes(routes!(features::create))
+        .routes(routes!(features::finish))
         .routes(routes!(test_runs::list, test_runs::start))
         .routes(routes!(test_runs::get))
         .routes(routes!(test_runs::log))

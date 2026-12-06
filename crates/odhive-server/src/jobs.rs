@@ -32,6 +32,7 @@ use tokio::sync::{oneshot, watch};
 use utoipa::ToSchema;
 
 use crate::api::error::{ApiError, ErrorBody};
+use crate::api::features::{CreatedFeature, FeatureEvent, FinishedFeature};
 
 /// Tool output lines kept per job.
 pub const MAX_OUTPUT_LINES: usize = 200;
@@ -137,9 +138,44 @@ pub enum JobKind {
         /// Project name.
         project: String,
     },
+    /// Makes a feature of a project: its branches, its database (a copy of
+    /// the instance's database, when asked) and its `[[features]]` entry.
+    CreateFeature {
+        /// Project name.
+        project: String,
+        /// Feature name.
+        feature: String,
+        /// The feature's database.
+        database: String,
+        /// The database copied into it; `null` when it starts empty.
+        source: Option<String>,
+    },
+    /// Finishes a feature of a project: deletes its merged branches and its
+    /// `[[features]]` entry, and drops its database when asked.
+    FinishFeature {
+        /// Project name.
+        project: String,
+        /// Feature name.
+        feature: String,
+        /// The database dropped; `null` when it is kept.
+        database: Option<String>,
+    },
 }
 
 impl JobKind {
+    /// The project whose features (branches, `[[features]]` entries,
+    /// current feature) this job changes: a feature switch, creation or
+    /// finish. One of them runs per project at a time.
+    #[must_use]
+    pub fn feature_project(&self) -> Option<&str> {
+        match self {
+            Self::SwitchFeature { project }
+            | Self::CreateFeature { project, .. }
+            | Self::FinishFeature { project, .. } => Some(project),
+            _ => None,
+        }
+    }
+
     /// The project whose database this job creates, restores, deletes,
     /// copies or backs up.
     #[must_use]
@@ -176,8 +212,23 @@ impl JobKind {
         if self.database() == Some((project, database)) {
             return true;
         }
-        matches!(self, Self::DuplicateDatabase { project: p, source, .. }
-            if p == project && source == database)
+        match self {
+            Self::DuplicateDatabase {
+                project: p, source, ..
+            } => p == project && source == database,
+            Self::CreateFeature {
+                project: p,
+                database: d,
+                source,
+                ..
+            } => p == project && (d == database || source.as_deref() == Some(database)),
+            Self::FinishFeature {
+                project: p,
+                database: Some(d),
+                ..
+            } => p == project && d == database,
+            _ => false,
+        }
     }
 }
 
@@ -223,6 +274,10 @@ pub enum JobStep {
     TestRun(TestEvent),
     /// Progress of a feature switch.
     SwitchFeature(SwitchEvent),
+    /// Progress of making a feature.
+    CreateFeature(FeatureEvent),
+    /// Progress of finishing a feature.
+    FinishFeature(FeatureEvent),
 }
 
 /// What a successful job produced.
@@ -322,6 +377,16 @@ pub enum JobResult {
     SwitchFeature {
         /// What changed: branch, stashes, updated modules, instances.
         outcome: SwitchOutcome,
+    },
+    /// The new feature.
+    CreateFeature {
+        /// What was made.
+        created: CreatedFeature,
+    },
+    /// The finished feature.
+    FinishFeature {
+        /// What was removed.
+        finished: FinishedFeature,
     },
 }
 
@@ -714,7 +779,9 @@ fn output_line(step: &JobStep) -> Option<&str> {
         | JobStep::RestoreSnapshot(SnapshotEvent::Output { line })
         | JobStep::MakeDatabaseSafe(MakeSafeEvent::Output { line })
         | JobStep::TestRun(TestEvent::Output { line })
-        | JobStep::SwitchFeature(SwitchEvent::Output { line }) => Some(line),
+        | JobStep::SwitchFeature(SwitchEvent::Output { line })
+        | JobStep::CreateFeature(FeatureEvent::Output { line })
+        | JobStep::FinishFeature(FeatureEvent::Output { line }) => Some(line),
         _ => None,
     }
 }
@@ -799,6 +866,58 @@ mod tests {
             version: "19.0".into(),
         };
         assert!(!clone.touches("shop", "shop_main"));
+    }
+
+    #[test]
+    fn feature_jobs_touch_their_databases_and_belong_to_their_project() {
+        let copy = JobKind::CreateFeature {
+            project: "shop".into(),
+            feature: "qr".into(),
+            database: "shop_main_qr".into(),
+            source: Some("shop_main".into()),
+        };
+        assert!(copy.touches("shop", "shop_main_qr"));
+        assert!(copy.touches("shop", "shop_main"));
+        assert!(!copy.touches("shop", "other"));
+        assert!(!copy.touches("other", "shop_main"));
+        let empty = JobKind::CreateFeature {
+            project: "shop".into(),
+            feature: "qr".into(),
+            database: "shop_main_qr".into(),
+            source: None,
+        };
+        assert!(!empty.touches("shop", "shop_main"));
+        let drop = JobKind::FinishFeature {
+            project: "shop".into(),
+            feature: "qr".into(),
+            database: Some("shop_main_qr".into()),
+        };
+        assert!(drop.touches("shop", "shop_main_qr"));
+        let keep = JobKind::FinishFeature {
+            project: "shop".into(),
+            feature: "qr".into(),
+            database: None,
+        };
+        assert!(!keep.touches("shop", "shop_main_qr"));
+        for kind in [&copy, &drop, &keep] {
+            assert_eq!(kind.feature_project(), Some("shop"));
+            assert_eq!(kind.database(), None);
+        }
+        assert_eq!(
+            JobKind::SwitchFeature {
+                project: "shop".into()
+            }
+            .feature_project(),
+            Some("shop")
+        );
+        assert_eq!(
+            JobKind::TestRun {
+                project: "shop".into()
+            }
+            .feature_project(),
+            None
+        );
+        assert_eq!(setup_kind("shop").feature_project(), None);
     }
 
     fn setup_kind(p: &str) -> JobKind {

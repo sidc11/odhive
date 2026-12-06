@@ -40,7 +40,7 @@ use crate::security::UploadLimits;
 use crate::service::{OnDatabase, Service};
 
 /// Folder of the Odoo filestores inside the data folder.
-const FILESTORE_DIR: &str = "filestore";
+pub(super) const FILESTORE_DIR: &str = "filestore";
 
 /// Connects with the project's `db_host`, `db_port`, `db_user`,
 /// `db_password` and `db_sslmode` (unset ones come from the project's
@@ -759,7 +759,7 @@ pub(super) async fn duplicate(
 
 /// Stops `users` (instances of `project`), reporting each on `line`.
 /// Returns the ids stopped and those OdHive runs, to start again.
-async fn stop_users(
+pub(super) async fn stop_users(
     svc: &Service,
     project: &str,
     users: &[OnDatabase],
@@ -781,7 +781,7 @@ async fn stop_users(
 
 /// Starts `ids` of `project` again from inside job `job`; a failure is a
 /// `line`, not an error.
-async fn restart_users(
+pub(super) async fn restart_users(
     svc: &Service,
     job: u64,
     project: &str,

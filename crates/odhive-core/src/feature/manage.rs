@@ -477,23 +477,32 @@ pub async fn create_branches(
     };
     for (i, root) in roots.iter().enumerate() {
         if let Err(e) = git.run(root, &op).await {
-            let mut left = Vec::new();
-            let delete = GitOp::DeleteMerged {
-                branch: feature.branch.clone(),
-            };
-            for done in roots[..i].iter().rev() {
-                if let Err(e) = git.run(done, &delete).await {
-                    left.push(format!("branch {} in {}: {e}", feature.branch, shown(done)));
-                }
-            }
             return Err(ManageError::Failed {
                 repo: shown(root),
                 error: e.to_string(),
-                left,
+                left: remove_new_branches(git, &roots[..i], feature).await,
             });
         }
     }
     Ok(())
+}
+
+/// Deletes `feature.branch` again in `roots` (last first), after
+/// [`create_branches`] made it there and a later step of making the
+/// feature failed. Only `branch --delete` is used, so a branch that got
+/// commits not in its base meanwhile stays. Returns what could not be
+/// deleted, one line per repository.
+pub async fn remove_new_branches(git: &Git, roots: &[PathBuf], feature: &Feature) -> Vec<String> {
+    let delete = GitOp::DeleteMerged {
+        branch: feature.branch.clone(),
+    };
+    let mut left = Vec::new();
+    for root in roots.iter().rev() {
+        if let Err(e) = git.run(root, &delete).await {
+            left.push(format!("branch {} in {}: {e}", feature.branch, shown(root)));
+        }
+    }
+    left
 }
 
 /// What a switch did in one repository.

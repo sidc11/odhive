@@ -1,6 +1,8 @@
 //! `POST /projects/{name}/features/switch`: the feature switch job on a
 //! real temporary git repository, PostgreSQL server and fake `odoo-bin`;
-//! the feature list and switch preview on a real repository.
+//! the feature list and switch preview on a real repository; making
+//! (`POST /projects/{name}/features`) and finishing
+//! (`POST /projects/{name}/features/{feature}/finish`) features.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,6 +10,7 @@ use std::process::Command;
 
 use axum::http::StatusCode;
 use odhive_core::feature::Feature;
+use odhive_core::feature::manage::FeatureStore;
 use odhive_core::project::ProjectConfig;
 use serde_json::{Value, json};
 
@@ -408,4 +411,311 @@ async fn the_list_and_the_preview_read_the_repository_and_change_nothing() {
     assert!(out.stdout.is_empty(), "no stash");
     let (_, jobs) = api.get("/api/v1/jobs").await;
     assert_eq!(jobs, json!([]), "no job was started");
+}
+
+const FEATURES: &str = "/api/v1/projects/shop/features";
+
+fn branches(repo: &Path) -> Vec<String> {
+    let out = Command::new("git")
+        .args(["branch", "--format=%(refname:short)"])
+        .current_dir(repo)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("git");
+    let mut list: Vec<String> = String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    list.sort();
+    list
+}
+
+fn feature_names(env: &Env) -> Vec<String> {
+    ProjectConfig::load(&env.project_dir("shop"))
+        .expect("load")
+        .features
+        .into_iter()
+        .map(|f| f.name)
+        .collect()
+}
+
+fn has_db(pg: &TempPg, name: &str) -> bool {
+    !pg.psql(
+        "postgres",
+        &format!("SELECT 1 FROM pg_database WHERE datname = '{name}'"),
+    )
+    .is_empty()
+}
+
+fn set_env(env: &Env, key: &str, value: Option<&str>) {
+    let dir = env.project_dir("shop");
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    match value {
+        Some(v) => p.env.0.insert(key.into(), v.into()),
+        None => p.env.0.remove(key),
+    };
+    p.save(&dir).expect("save");
+}
+
+async fn run_job(api: &common::Api, path: &str, body: Value) -> Value {
+    let (status, job) = api.post(path, Some(body.clone())).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{body}: {job}");
+    api.wait_job(job["id"].as_u64().expect("id")).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bad_feature_requests_are_refused_before_a_job_starts() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_621).await;
+    let addons = addons_repo(&env);
+    odoo_like_db(&pg, "shop_main");
+    odoo_like_db(&pg, "shop_main_taken");
+
+    for (body, status, code) in [
+        (
+            json!({ "name": "--force", "base": "main" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            json!({ "name": "../x", "base": "main" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            json!({ "name": "inv", "base": "--orphan" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            json!({ "name": "inv", "base": "main", "branch": "-D" }),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            json!({ "name": "inv", "base": "main", "repos": ["../../etc"] }),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            json!({ "name": "qr", "base": "main" }),
+            StatusCode::CONFLICT,
+            "feature_exists",
+        ),
+        (
+            json!({ "name": "inv", "base": "main", "instance": "nope" }),
+            StatusCode::NOT_FOUND,
+            "unknown_instance",
+        ),
+        (
+            json!({ "name": "taken", "base": "main" }),
+            StatusCode::CONFLICT,
+            "database_exists",
+        ),
+        (
+            json!({ "name": "inv", "base": "main", "force": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_body",
+        ),
+    ] {
+        let (got, reply) = api.post(FEATURES, Some(body.clone())).await;
+        assert_eq!(got, status, "{body}: {reply}");
+        assert_eq!(reply["error"], code, "{body}: {reply}");
+    }
+    let finish = |f: &str| format!("{FEATURES}/{f}/finish");
+    for (path, body, status, code) in [
+        (
+            finish("--force"),
+            json!({}),
+            StatusCode::BAD_REQUEST,
+            "invalid_name",
+        ),
+        (
+            finish("nope"),
+            json!({}),
+            StatusCode::NOT_FOUND,
+            "feature_not_found",
+        ),
+        (
+            finish("qr"),
+            json!({ "drop_database": true, "confirm": "shop_main" }),
+            StatusCode::BAD_REQUEST,
+            "not_confirmed",
+        ),
+        (
+            finish("qr"),
+            json!({ "drop_database": true }),
+            StatusCode::BAD_REQUEST,
+            "not_confirmed",
+        ),
+        (
+            finish("nodb"),
+            json!({ "drop_database": true, "confirm": "shop_main_nodb" }),
+            StatusCode::NOT_FOUND,
+            "database_not_found",
+        ),
+        (
+            finish("qr"),
+            json!({ "force": true }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "bad_body",
+        ),
+    ] {
+        let (got, reply) = api.post(&path, Some(body.clone())).await;
+        assert_eq!(got, status, "{path} {body}: {reply}");
+        assert_eq!(reply["error"], code, "{path} {body}: {reply}");
+    }
+
+    // The current feature is never finished.
+    let store = FeatureStore::new(&env.project_dir("shop"));
+    let mut runtime = store.load().expect("load");
+    runtime.current = Some("nodb".into());
+    store.save(&runtime).expect("save");
+    let (got, reply) = api.post(&finish("nodb"), Some(json!({}))).await;
+    assert_eq!(got, StatusCode::CONFLICT, "{reply}");
+    assert_eq!(reply["error"], "feature_current", "{reply}");
+
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
+    assert_eq!(feature_names(&env), ["qr", "nodb"]);
+    assert_eq!(branches(&addons), ["feature/nodb", "feature/qr", "main"]);
+    assert!(!has_db(&pg, "shop_main_inv"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_feature_is_made_with_its_copy_and_finished_only_when_merged() {
+    let Some(pg) = TempPg::start() else {
+        eprintln!("skipped: no PostgreSQL server binaries");
+        return;
+    };
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    point_at(&env, &api, &pg, 18_627).await;
+    let addons = addons_repo(&env);
+    odoo_like_db(&pg, "shop_main");
+
+    // A copy that fails: the branch made is removed again.
+    set_env(&env, "FAKE_DUPLICATE_BROKEN", Some("1"));
+    let done = run_job(&api, FEATURES, json!({ "name": "inv", "base": "main" })).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert!(
+        done["error"]["message"]
+            .as_str()
+            .expect("message")
+            .ends_with("what was made was removed again"),
+        "{done}"
+    );
+    assert_eq!(
+        steps(&done),
+        ["branches", "copy_database", "undo"],
+        "{done}"
+    );
+    assert_eq!(branches(&addons), ["feature/nodb", "feature/qr", "main"]);
+    assert_eq!(feature_names(&env), ["qr", "nodb"]);
+    assert!(!has_db(&pg, "shop_main_inv"));
+    set_env(&env, "FAKE_DUPLICATE_BROKEN", None);
+
+    // A base that does not exist: nothing is made.
+    let done = run_job(&api, FEATURES, json!({ "name": "inv", "base": "19.0" })).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert_eq!(done["error"]["error"], "no_branch", "{done}");
+    assert_eq!(branches(&addons), ["feature/nodb", "feature/qr", "main"]);
+
+    // The copy.
+    let (status, job) = api
+        .post(FEATURES, Some(json!({ "name": "inv", "base": "main" })))
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "create_feature");
+    assert_eq!(job["feature"], "inv");
+    assert_eq!(job["database"], "shop_main_inv");
+    assert_eq!(job["source"], "shop_main");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(
+        steps(&done),
+        ["branches", "copy_database", "save_settings"],
+        "{done}"
+    );
+    let created = &done["result"]["created"];
+    assert_eq!(created["feature"]["branch"], "feature/inv", "{done}");
+    assert_eq!(created["feature"]["database"], "shop_main_inv", "{done}");
+    assert_eq!(created["database"]["name"], "shop_main_inv", "{done}");
+    assert_eq!(created["database"]["neutralized"], true, "{done}");
+    assert_eq!(
+        branches(&addons),
+        ["feature/inv", "feature/nodb", "feature/qr", "main"]
+    );
+    assert_eq!(branch(&addons), "main", "making a feature does not switch");
+    assert_eq!(feature_names(&env), ["qr", "nodb", "inv"]);
+    assert!(has_db(&pg, "shop_main_inv"));
+    assert_eq!(
+        pg.psql(
+            "shop_main_inv",
+            "SELECT value FROM ir_config_parameter WHERE key = 'odhive.safety_level'"
+        ),
+        ["neutralize"]
+    );
+
+    // An empty database: only the branch and the entry.
+    let done = run_job(
+        &api,
+        FEATURES,
+        json!({ "name": "blank", "base": "main", "database": { "kind": "empty" } }),
+    )
+    .await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(steps(&done), ["branches", "save_settings"], "{done}");
+    assert_eq!(done["result"]["created"]["database"], Value::Null);
+    assert!(!has_db(&pg, "shop_main_blank"));
+
+    // An unmerged branch is not finished: branch and entry stay.
+    let done = run_job(&api, &format!("{FEATURES}/qr/finish"), json!({})).await;
+    assert_eq!(done["state"], "failed", "{done}");
+    assert_eq!(done["error"]["error"], "not_merged", "{done}");
+    assert!(branches(&addons).contains(&"feature/qr".to_owned()));
+    assert!(feature_names(&env).contains(&"qr".to_owned()));
+
+    // A merged one, keeping its database.
+    let done = run_job(&api, &format!("{FEATURES}/blank/finish"), json!({})).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(steps(&done), ["branches", "save_settings"], "{done}");
+    assert_eq!(done["result"]["finished"]["database"], Value::Null);
+
+    // A merged one, dropping its database after the typed name.
+    let (status, job) = api
+        .post(
+            &format!("{FEATURES}/inv/finish"),
+            Some(json!({ "drop_database": true, "confirm": "shop_main_inv" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    assert_eq!(job["kind"], "finish_feature");
+    assert_eq!(job["database"], "shop_main_inv");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(
+        steps(&done),
+        ["branches", "save_settings", "drop_database"],
+        "{done}"
+    );
+    let finished = &done["result"]["finished"];
+    assert_eq!(finished["feature"], "inv");
+    assert_eq!(finished["deleted_in"].as_array().map(Vec::len), Some(1));
+    assert_eq!(finished["database"]["name"], "shop_main_inv", "{done}");
+    assert!(!has_db(&pg, "shop_main_inv"));
+    assert!(has_db(&pg, "shop_main"), "the instance's database stays");
+    assert_eq!(branches(&addons), ["feature/nodb", "feature/qr", "main"]);
+    assert_eq!(feature_names(&env), ["qr", "nodb"]);
+    assert_eq!(branch(&addons), "main");
 }

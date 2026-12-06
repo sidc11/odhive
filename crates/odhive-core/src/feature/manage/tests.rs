@@ -422,6 +422,42 @@ async fn real_git_create_checks_every_repository_first() {
 }
 
 #[tokio::test]
+async fn real_git_new_branches_are_removed_again_unless_they_got_work() {
+    let (_dir, project_dir, config, feature) = workspace();
+    let git = git();
+    let roots = feature_roots(&project_dir, &config, &feature).unwrap();
+    create_branches(&git, &roots, &feature).await.unwrap();
+    assert!(remove_new_branches(&git, &roots, &feature).await.is_empty());
+    for root in &roots {
+        assert!(!git.branches(root).await.unwrap().contains(&feature.branch));
+    }
+
+    // A commit on the new branch in the second repository: only
+    // `branch --delete` runs, so that branch and its work stay.
+    create_branches(&git, &roots, &feature).await.unwrap();
+    setup(&roots[1], &["switch", "-q", "feature/qr"]);
+    fs::write(roots[1].join("mod_extra/models.py"), "x = 1\n").unwrap();
+    setup(&roots[1], &["add", "."]);
+    setup(&roots[1], &["commit", "-q", "-m", "work"]);
+    setup(&roots[1], &["switch", "-q", "main"]);
+    let left = remove_new_branches(&git, &roots, &feature).await;
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert!(left[0].contains("feature/qr"), "{left:?}");
+    assert!(
+        !git.branches(&roots[0])
+            .await
+            .unwrap()
+            .contains(&feature.branch)
+    );
+    assert!(
+        git.branches(&roots[1])
+            .await
+            .unwrap()
+            .contains(&feature.branch)
+    );
+}
+
+#[tokio::test]
 async fn real_git_switch_stashes_and_brings_work_back() {
     let (_dir, project_dir, config, feature) = workspace();
     let git = git();

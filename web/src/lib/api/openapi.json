@@ -2235,6 +2235,86 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "features"
+        ],
+        "summary": "Starts making feature `name` of the project: its branch at `base` in\neach repository of `repos` (not checked out), its database\n(`<instance database>_<name>`) as a copy of the instance's database\n(neutralized; the copy is never less safe than its source) unless\n`database.kind` is `empty`, and last its `[[features]]` entry in\n`odhive.toml`. Every repository is checked before a branch is made; if\na step fails, the branches made and the copy are removed again. The\ncopy is refused with `database_in_use` while instances run on the\nsource, unless `stop_instances` is set. Switch to the feature\nafterwards with `/features/switch`. The job cannot be cancelled.",
+        "operationId": "create_project_feature",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFeature"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid name, branch or repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or instance, or the project does not list the database to copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature, its database or filestore exists, an addons path is not in a repository, instances run on the database to copy, a feature job runs, a job works on either database, or the project has no venv or is being set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/projects/{name}/features/preview": {
@@ -2369,6 +2449,97 @@
           },
           "409": {
             "description": "The feature is already checked out, a switch or test run of the project goes, it is being set up, or the feature state cannot be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "PostgreSQL cannot be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{name}/features/{feature}/finish": {
+      "post": {
+        "tags": [
+          "features"
+        ],
+        "summary": "Starts finishing feature `feature` of the project: in each of its\nrepositories its branch is deleted (`git branch --delete`) only when it\nis merged into the base (`not_merged` otherwise; nothing is deleted\nuntil every repository is checked), then its `[[features]]` entry is\nremoved, and, with `drop_database` and `confirm` = the database name,\nits database is dropped with its filestore. The current feature, a\nchecked-out branch, and a branch OdHive keeps stashed work of are\nrefused. Refused while an instance runs on a database to drop. The job\ncannot be cancelled.",
+        "operationId": "finish_project_feature",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "feature",
+            "in": "path",
+            "description": "Feature name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinishFeature"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid feature name, or the confirmation is not the database name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project or feature, or the database to drop is not listed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The feature is checked out, an instance runs on its database, a feature job runs, a job works on the database, the feature state cannot be read, or the project has no venv or is being set up",
             "content": {
               "application/json": {
                 "schema": {
@@ -7062,6 +7233,55 @@
         ],
         "description": "Progress of [`create`]."
       },
+      "CreateFeature": {
+        "type": "object",
+        "description": "Makes a feature of the project.",
+        "required": [
+          "name",
+          "base"
+        ],
+        "properties": {
+          "base": {
+            "type": "string",
+            "description": "The branch it starts from and is merged into, e.g. `19.0` or `main`."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch; default `feature/<name>`."
+          },
+          "database": {
+            "$ref": "#/components/schemas/FeatureDatabase",
+            "description": "How its database starts: `{\"kind\": \"copy\", \"safety\": …}` (default)\ncopies the instance's database, neutralized and made safe at least\nas far as that database is; `{\"kind\": \"empty\"}` makes none (create\nit with the usual database job, under the feature's database name)."
+          },
+          "instance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The instance that runs it; default the project's first."
+          },
+          "name": {
+            "type": "string",
+            "description": "Feature name: lower-case letters, digits, `-` and `_`, starting with\na letter or digit.",
+            "example": "invoice-qr"
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addons path entries (as `odhive.toml` writes them) whose\nrepositories get the branch; default the first addons path."
+          },
+          "stop_instances": {
+            "type": "boolean",
+            "description": "Stop the project's instances running on the database copied first\n(and start those run by OdHive again afterwards). Without it,\nrunning instances refuse the copy with `database_in_use`."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateProject": {
         "type": "object",
         "description": "A project to create.",
@@ -7181,6 +7401,54 @@
           "name": {
             "type": "string",
             "description": "Database name."
+          }
+        }
+      },
+      "CreatedFeature": {
+        "type": "object",
+        "description": "What making a feature did.",
+        "required": [
+          "feature",
+          "repos",
+          "stopped",
+          "restarted"
+        ],
+        "properties": {
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DuplicatedDatabase",
+                "description": "The copy made for it; `null` when its database starts empty."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feature": {
+            "$ref": "#/components/schemas/Feature",
+            "description": "The `[[features]]` entry added."
+          },
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repositories where its branch was made."
+          },
+          "restarted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those started again afterwards."
+          },
+          "stopped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Instances stopped because they ran on the database copied."
           }
         }
       },
@@ -8247,6 +8515,90 @@
         },
         "additionalProperties": false
       },
+      "FeatureDatabase": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A copy of the instance's database, neutralized and made safe.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "copy"
+                ]
+              },
+              "safety": {
+                "$ref": "#/components/schemas/SafetyLevel",
+                "description": "The M17 safety level asked for."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An empty database (created by the usual database job).",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "empty"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "How a new feature's database starts."
+      },
+      "FeatureEvent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A step started.",
+            "required": [
+              "step",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "step"
+                ]
+              },
+              "step": {
+                "$ref": "#/components/schemas/FeatureStep",
+                "description": "The step."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A line of output.",
+            "required": [
+              "line",
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "output"
+                ]
+              },
+              "line": {
+                "type": "string",
+                "description": "The line."
+              }
+            }
+          }
+        ],
+        "description": "Progress of making or finishing a feature."
+      },
       "FeatureInfo": {
         "allOf": [
           {
@@ -8352,6 +8704,69 @@
           "stashed": {
             "type": "boolean",
             "description": "OdHive keeps a stash of work left on the feature's branch."
+          }
+        }
+      },
+      "FeatureStep": {
+        "type": "string",
+        "description": "A step of making or finishing a feature.",
+        "enum": [
+          "branches",
+          "stop_instances",
+          "copy_database",
+          "restart_instances",
+          "save_settings",
+          "drop_database",
+          "undo"
+        ]
+      },
+      "FinishFeature": {
+        "type": "object",
+        "description": "Finishes a feature.",
+        "properties": {
+          "confirm": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `drop_database`: the feature's database name, typed exactly."
+          },
+          "drop_database": {
+            "type": "boolean",
+            "description": "Drop the feature's database too (with its filestore). Default\n`false`: the database is kept."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FinishedFeature": {
+        "type": "object",
+        "description": "What finishing a feature did.",
+        "required": [
+          "feature",
+          "deleted_in"
+        ],
+        "properties": {
+          "database": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeletedDatabase",
+                "description": "The database dropped; `null` when it was kept."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deleted_in": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Repositories where its branch was deleted (those where it was\nalready gone are left out)."
+          },
+          "feature": {
+            "type": "string",
+            "description": "The feature removed from `odhive.toml`."
           }
         }
       },
@@ -9720,6 +10135,75 @@
                 "description": "Project name."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Makes a feature of a project: its branches, its database (a copy of\nthe instance's database, when asked) and its `[[features]]` entry.",
+            "required": [
+              "project",
+              "feature",
+              "database",
+              "kind"
+            ],
+            "properties": {
+              "database": {
+                "type": "string",
+                "description": "The feature's database."
+              },
+              "feature": {
+                "type": "string",
+                "description": "Feature name."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "create_feature"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name."
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The database copied into it; `null` when it starts empty."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Finishes a feature of a project: deletes its merged branches and its\n`[[features]]` entry, and drops its database when asked.",
+            "required": [
+              "project",
+              "feature",
+              "kind"
+            ],
+            "properties": {
+              "database": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The database dropped; `null` when it is kept."
+              },
+              "feature": {
+                "type": "string",
+                "description": "Feature name."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "finish_feature"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name."
+              }
+            }
           }
         ],
         "description": "What a job does."
@@ -10090,6 +10574,46 @@
                 "description": "What changed: branch, stashes, updated modules, instances."
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "The new feature.",
+            "required": [
+              "created",
+              "kind"
+            ],
+            "properties": {
+              "created": {
+                "$ref": "#/components/schemas/CreatedFeature",
+                "description": "What was made."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "create_feature"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The finished feature.",
+            "required": [
+              "finished",
+              "kind"
+            ],
+            "properties": {
+              "finished": {
+                "$ref": "#/components/schemas/FinishedFeature",
+                "description": "What was removed."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "finish_feature"
+                ]
+              }
+            }
           }
         ],
         "description": "What a successful job produced."
@@ -10381,6 +10905,52 @@
               }
             ],
             "description": "Progress of a feature switch."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeatureEvent",
+                "description": "Progress of making a feature."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "job"
+                ],
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "enum": [
+                      "create_feature"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Progress of making a feature."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FeatureEvent",
+                "description": "Progress of finishing a feature."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "job"
+                ],
+                "properties": {
+                  "job": {
+                    "type": "string",
+                    "enum": [
+                      "finish_feature"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Progress of finishing a feature."
           }
         ],
         "description": "One step of a job's progress."

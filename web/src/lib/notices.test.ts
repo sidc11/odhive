@@ -269,6 +269,8 @@ describe('Notifier', () => {
     expect(jobName(job('create_container', { name: 'pg17' }))).toBe('Creation of PostgreSQL container pg17')
     expect(jobName(job('test_run'))).toBe('Test run of shop')
     expect(jobName(job('switch_feature'))).toBe('Feature switch of shop')
+    expect(jobName(job('create_feature', { feature: 'invoice-qr', source: null }))).toBe('Creation of feature invoice-qr')
+    expect(jobName(job('finish_feature', { feature: 'invoice-qr', database: null }))).toBe('Finish of feature invoice-qr')
     expect(jobToast(job('backup_database'))?.title).toBe('Backup of shop_main finished')
   })
 })
