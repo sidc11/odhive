@@ -4,15 +4,51 @@
   // The preset comes from someone else: it is only ever shown as text.
   import { tick } from 'svelte'
   import type { Job } from '../lib/api'
+  import type { ApiClient } from '../lib/api/client'
+  import { failureOf } from '../lib/errors/friendly'
   import { filled } from '../lib/buttons'
   import FriendlyError from '../lib/errors/FriendlyError.svelte'
   import PresetReview from '../lib/preset/PresetReview.svelte'
   import { PresetImport } from '../lib/preset/presetImport.svelte'
-  import { routeHref, router } from '../lib/router.svelte'
+  import { routeHref, router, type RepoPresetRef } from '../lib/router.svelte'
   import { api, jobs, projects } from '../lib/stores'
   import SetupProgress from '../lib/wizard/SetupProgress.svelte'
 
-  let { flow = new PresetImport(api, jobs, projects) }: { flow?: PresetImport } = $props()
+  let {
+    flow = new PresetImport(api, jobs, projects),
+    from,
+    source = api,
+  }: {
+    flow?: PresetImport
+    /** Start from a preset committed in one of a project's repositories. */
+    from?: RepoPresetRef
+    source?: Pick<ApiClient, 'repoPresets'>
+  } = $props()
+
+  // The repository's preset only fills the text: it is reviewed like any
+  // other before anything runs.
+  $effect(() => {
+    if (!from) return
+    const { project, repo } = from
+    let current = true
+    source.repoPresets(project).then(
+      (list) => {
+        if (!current) return
+        const found = list[repo]
+        if (found?.content != null) {
+          flow.useText(found.content, `${found.repo_name}/${found.file} (project ${project})`)
+        } else {
+          flow.problem = found?.problem ?? `That repository preset of ${project} is no longer there.`
+        }
+      },
+      (error: unknown) => {
+        if (current) flow.problem = failureOf(error)
+      },
+    )
+    return () => {
+      current = false
+    }
+  })
 
   const phase = $derived(flow.phase)
   const job = $derived(flow.job)

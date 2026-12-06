@@ -638,6 +638,14 @@ export class ApiClient {
     return this.get(`${this.projectPath(project)}/preset`)
   }
 
+  /**
+   * Presets committed in the project's addons repositories (`.odhive/preset.toml`).
+   * Reads only; the text is untrusted and goes through `reviewPreset` like any other.
+   */
+  repoPresets(project: string): Promise<Ok<'list_repo_presets', 200>> {
+    return this.get(`${this.projectPath(project)}/repo-presets`)
+  }
+
   /** What importing a preset (untrusted text) would do on this machine. Runs nothing. */
   reviewPreset(body: Body<'review_preset'>): Promise<Ok<'review_preset', 200>> {
     return this.post('/presets/review', body)

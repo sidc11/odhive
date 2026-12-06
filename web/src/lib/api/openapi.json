@@ -5181,6 +5181,51 @@
         }
       }
     },
+    "/api/v1/projects/{name}/repo-presets": {
+      "get": {
+        "tags": [
+          "presets"
+        ],
+        "summary": "Presets committed in the project's addons repositories\n(`.odhive/preset.toml`), offered as a start for a new project. Each\nrepository is listed once, only when it holds a preset; one that cannot\nbe offered (a link, too large, refused by the preset rules) carries\n`problem` instead of its text. Reads those files only: nothing is run,\nreviewed or imported. The text is untrusted and goes through the normal\nreview (`POST /presets/review`) before anything happens.",
+        "operationId": "list_repo_presets",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Project name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RepoPreset"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{name}/schema": {
       "get": {
         "tags": [
@@ -14661,6 +14706,57 @@
           "venv_removed": {
             "type": "boolean",
             "description": "Whether the venv volume was removed."
+          }
+        }
+      },
+      "RepoPreset": {
+        "type": "object",
+        "description": "A preset found in one of a project's addons repositories.",
+        "required": [
+          "repo",
+          "repo_name",
+          "file"
+        ],
+        "properties": {
+          "content": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset's text when it reads and parses; untrusted, review it\nbefore importing. `None` when [`Self::problem`] is set."
+          },
+          "file": {
+            "type": "string",
+            "description": "The preset file, relative to the repository (`.odhive/preset.toml`)."
+          },
+          "odoo_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Odoo series the preset sets up (`19.0`)."
+          },
+          "preset_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The preset's suggested project name, when it has one."
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the file cannot be offered (a link, too large, not UTF-8, a\nrefused preset). `None` when it can."
+          },
+          "repo": {
+            "type": "string",
+            "description": "Working tree folder of the repository."
+          },
+          "repo_name": {
+            "type": "string",
+            "description": "Last part of [`Self::repo`], for display."
           }
         }
       },

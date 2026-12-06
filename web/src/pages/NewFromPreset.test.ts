@@ -63,7 +63,7 @@ const CLONED: Job['steps'] = [
   { job: 'import_preset', step: 'project_created', name: 'teamshop', folder: '/home/bob/OdHive/projects/teamshop' },
 ] as Job['steps']
 
-function setup(routes: Record<string, [number, unknown?]> = {}) {
+function setup(routes: Record<string, [number, unknown?]> = {}, from?: { project: string; repo: number }) {
   const { fetcher, calls } = routedFetch({
     'POST /presets/review': [200, review()],
     'POST /presets/import': [202, importJob('running')],
@@ -79,7 +79,7 @@ function setup(routes: Record<string, [number, unknown?]> = {}) {
       loads += 1
     },
   })
-  render(NewFromPreset, { flow })
+  render(NewFromPreset, from ? { flow, from, source: api } : { flow })
   return { calls, jobs, flow, loads: () => loads }
 }
 
@@ -263,5 +263,49 @@ describe('PresetImport', () => {
     expect(f.reviewProblem).toBe('This file is larger than a preset can be (64 KiB).')
     await f.review()
     expect(calls).toEqual([])
+  })
+
+  it('starts from a repository preset and still reviews before importing', async () => {
+    const found = [
+      {
+        repo: '/home/bob/OdHive/projects/shop/shop-addons',
+        repo_name: 'shop-addons',
+        file: '.odhive/preset.toml',
+        content: PRESET,
+        preset_name: 'teamshop',
+        odoo_version: '19.0',
+        problem: null,
+      },
+    ]
+    const { calls } = setup({ 'GET /projects/shop/repo-presets': [200, found] }, { project: 'shop', repo: 0 })
+    await screen.findByText('Read from shop-addons/.odhive/preset.toml (project shop)')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Or paste it').value).toBe(PRESET)
+    // Filling the text runs nothing.
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([])
+    await reviewIt()
+    expect(posts(calls, '/presets/review').map((call) => call.body)).toEqual([{ content: PRESET, name: null }])
+    expect(posts(calls, '/presets/import')).toEqual([])
+  })
+
+  it('says when the repository preset is refused', async () => {
+    const refused = [
+      {
+        repo: '/r',
+        repo_name: 'r',
+        file: '.odhive/preset.toml',
+        content: null,
+        preset_name: null,
+        odoo_version: null,
+        problem: '`.odhive/preset.toml` is a symbolic link',
+      },
+    ]
+    setup({ 'GET /projects/shop/repo-presets': [200, refused] }, { project: 'shop', repo: 0 })
+    await screen.findByText(/is a symbolic link/)
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Or paste it').value).toBe('')
+  })
+
+  it('says when the repository preset is no longer there', async () => {
+    setup({ 'GET /projects/shop/repo-presets': [200, []] }, { project: 'shop', repo: 3 })
+    await screen.findByText(/no longer there/)
   })
 })
