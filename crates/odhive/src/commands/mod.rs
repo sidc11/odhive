@@ -77,6 +77,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::TestWatch(args) => test::watch(&client, &args).await,
             Command::Feature(cmd) => feature::run(&client, cmd).await,
             Command::Preset(cmd) => preset::run(&client, cmd).await,
+            Command::Project(ProjectCommand::Add(args)) => preset::create(&client, &args).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
             Command::Project(ProjectCommand::RunOdoo(args)) => {
                 odoo_container::run_odoo(&client, &args).await
@@ -144,6 +145,10 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
 /// database reads, its container checks (in use by a running instance),
 /// or its feature jobs (instances stopped and started around a switch).
 fn needs_service(command: &Command) -> bool {
+    if let Command::Project(ProjectCommand::Add(args)) = command {
+        // A preset is reviewed and imported by the service only.
+        return args.preset.is_some();
+    }
     matches!(
         command,
         Command::Db(_)

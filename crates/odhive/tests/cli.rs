@@ -2300,3 +2300,109 @@ fn feature_commands_make_switch_and_finish_features_through_the_service() {
     assert!(env.ok(&["feature", "list", "shop"]).contains("no features"));
     env.ok(&["stop", "shop#main"]);
 }
+
+const TEAM_PRESET: &str = r#"format = 1
+name = "teamshop"
+description = "Team shop setup"
+
+[odoo]
+version = "19.0"
+edition = "community"
+
+[dev]
+reload = "restart"
+mail_catcher = true
+
+[options]
+limit_time_cpu = "120"
+"#;
+
+#[test]
+fn project_create_from_a_preset_reviews_first_and_imports_once_confirmed() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let file = env.home.join("team.toml");
+    fs::write(&file, TEAM_PRESET).expect("write");
+    let file = file.to_str().expect("utf8");
+
+    // A blocker stops it after the review; nothing is made.
+    let blocked = env.home.join("blocked.toml");
+    fs::write(
+        &blocked,
+        TEAM_PRESET.replace("edition = \"community\"", "edition = \"enterprise\""),
+    )
+    .expect("write");
+    let out = env.run(&[
+        "--port",
+        "18995",
+        "project",
+        "create",
+        "--preset",
+        blocked.to_str().expect("utf8"),
+        "--yes",
+    ]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{stdout}");
+    assert!(stdout.contains("fix first:"), "{stdout}");
+    assert!(stdout.contains("Enterprise source first"), "{stdout}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("nothing was done"),
+        "{out:?}"
+    );
+    assert!(!env.project_dir("teamshop").exists());
+
+    // Without a terminal to confirm on and without --yes: the review is
+    // printed and nothing runs.
+    let out = env.run(&["project", "create", "--preset", file]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(!out.status.success(), "{stdout}");
+    assert!(stdout.contains("preset: teamshop"), "{stdout}");
+    assert!(stdout.contains("description: Team shop setup"), "{stdout}");
+    assert!(stdout.contains("1. create project teamshop in"), "{stdout}");
+    assert!(stdout.contains("write 1 odoo.conf option(s)"), "{stdout}");
+    assert!(
+        stdout.contains("Smart Reload restart, mail catcher on"),
+        "{stdout}"
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("add --yes"),
+        "{out:?}"
+    );
+    assert!(!env.project_dir("teamshop").exists());
+    assert!(!env.ok(&["project", "list"]).contains("teamshop"));
+
+    // Confirmed with --yes, under another name, without setup.
+    let out = env.ok(&[
+        "project",
+        "create",
+        "shop2",
+        "--preset",
+        file,
+        "--yes",
+        "--no-setup",
+    ]);
+    assert!(out.contains("preset: shop2"), "{out}");
+    assert!(out.contains("(skipped: --no-setup)"), "{out}");
+    assert!(out.contains("created project shop2 in"), "{out}");
+    assert!(out.contains("next: `odhive project setup shop2`"), "{out}");
+    let dir = env.project_dir("shop2");
+    let p = ProjectConfig::load(&dir).expect("load");
+    assert_eq!(
+        p.odoo_options.0.get("limit_time_cpu").map(String::as_str),
+        Some("120")
+    );
+    assert!(p.mail.catch);
+    assert!(env.ok(&["project", "list"]).contains("shop2"));
+
+    // The same import again is blocked: the project exists.
+    let err = env.fails(&[
+        "project",
+        "create",
+        "shop2",
+        "--preset",
+        file,
+        "--yes",
+        "--no-setup",
+    ]);
+    assert!(err.contains("nothing was done"), "{err}");
+}

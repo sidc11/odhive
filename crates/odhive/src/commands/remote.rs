@@ -226,8 +226,9 @@ async fn source_id(
 }
 
 async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCode> {
+    let (name, source) = args.name_and_source()?;
     let known = sources(c).await?;
-    let community = source_id(c, &known, &args.source, None).await?;
+    let community = source_id(c, &known, source, None).await?;
     let enterprise = match &args.enterprise {
         Some(e) => Some(source_id(c, &known, e, Some(community.odoo_version)).await?),
         None => None,
@@ -244,7 +245,7 @@ async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCo
         .map(|p| utf8_absolute(p, "--python"))
         .transpose()?;
     let body = json!({
-        "name": args.name,
+        "name": name,
         "community": community.id,
         "enterprise": enterprise.map(|e| e.id),
         "addons_paths": addons,
@@ -261,7 +262,7 @@ async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCo
     if args.no_setup {
         say(format!(
             "next: `odhive project setup {}`, then `odhive start {}`",
-            args.name, args.name
+            name, name
         ));
         return Ok(ExitCode::SUCCESS);
     }
@@ -270,8 +271,8 @@ async fn project_add(c: &Client, args: &ProjectAddArgs) -> anyhow::Result<ExitCo
         python: None,
         no_requirements: args.env.no_requirements,
     };
-    setup(c, &args.name, &env, false).await?;
-    say(format!("ready: `odhive start {}`", args.name));
+    setup(c, name, &env, false).await?;
+    say(format!("ready: `odhive start {}`", name));
     Ok(ExitCode::SUCCESS)
 }
 

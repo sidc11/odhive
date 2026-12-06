@@ -317,7 +317,7 @@ async fn clear(c: &Client, a: &MailClearArgs) -> anyhow::Result<ExitCode> {
 
 /// Characters a terminal could act on: controls (C0, DEL, C1) and the
 /// bidirectional embeddings, overrides and isolates.
-fn unsafe_char(c: char) -> bool {
+pub(super) fn unsafe_char(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

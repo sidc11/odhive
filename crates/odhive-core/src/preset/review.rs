@@ -31,7 +31,7 @@
 
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{OdooRun, PostgresRun, Preset, PresetError, invalid, to_toml};
@@ -89,7 +89,7 @@ fn check_option(schema: &OptionSchema, key: &str, value: &str) -> Result<(), Str
 }
 
 /// One thing the import would do, in order.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ImportStep {
     /// Create the project folder and register the project.
@@ -155,7 +155,7 @@ pub enum ImportStep {
 
 /// What importing a preset would do on this machine. Built by [`review`];
 /// nothing has run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct ImportReview {
     /// Project name used (the one asked for, else the preset's); `None`
     /// when neither gives one.
