@@ -25,6 +25,22 @@ fn committed_document_is_up_to_date() {
     );
 }
 
+/// Each MCP tool is one existing, documented service operation (no new
+/// logic in the MCP layer).
+#[test]
+fn every_mcp_tool_calls_a_documented_operation() {
+    let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");
+    for tool in odhive_core::mcp::TOOLS {
+        let path = format!("/api/v1{}", tool.path);
+        assert!(
+            doc["paths"][&path][tool.method.as_str()].is_object(),
+            "{}: {} {path} is not an API operation",
+            tool.name,
+            tool.method.as_str()
+        );
+    }
+}
+
 #[test]
 fn every_operation_is_documented() {
     let doc = serde_json::to_value(odhive_server::api::openapi()).expect("json");

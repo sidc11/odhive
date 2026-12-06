@@ -16,6 +16,7 @@ use thiserror::Error;
 
 use crate::container::ContainerSettings;
 use crate::fsutil;
+use crate::mcp::McpSettings;
 use crate::version::OdooVersion;
 
 /// Schema version written by this build. Newer files are refused, never rewritten.
@@ -208,6 +209,10 @@ pub struct GlobalConfig {
     /// written while it is the default. See [`crate::container`].
     #[serde(default, skip_serializing_if = "ContainerSettings::is_default")]
     pub containers: ContainerSettings,
+    /// What AI tools may do through `odhive mcp` (`[mcp]`); read-only by
+    /// default and not written while it is the default. See [`crate::mcp`].
+    #[serde(default, skip_serializing_if = "McpSettings::is_default")]
+    pub mcp: McpSettings,
 }
 
 impl GlobalConfig {
@@ -221,6 +226,7 @@ impl GlobalConfig {
             projects: Vec::new(),
             editor: None,
             containers: ContainerSettings::default(),
+            mcp: McpSettings::default(),
         }
     }
 
