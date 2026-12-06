@@ -133,6 +133,8 @@ fn api_router() -> OpenApiRouter<Service> {
         .routes(routes!(mail::get_settings, mail::put_settings))
         .routes(routes!(mail::attachment))
         .routes(routes!(bundle::download))
+        .routes(routes!(features::list))
+        .routes(routes!(features::preview))
         .routes(routes!(features::switch))
         .routes(routes!(test_runs::list, test_runs::start))
         .routes(routes!(test_runs::get))

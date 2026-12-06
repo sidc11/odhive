@@ -445,6 +445,89 @@ async fn bad_switches_are_refused_before_anything_stops() {
     ));
 }
 
+#[tokio::test]
+async fn a_preview_lists_dirty_files_and_modules_and_changes_nothing() {
+    let ws = workspace().await;
+    fs::write(ws.repo.join("same_x/models.py"), "x = 1\n").unwrap();
+    let rt = FeatureRuntime::default();
+    let p = preview_switch(&git(), &ws.project_dir, &ws.config, &rt, Some("qr"))
+        .await
+        .unwrap();
+    assert_eq!((p.from.as_deref(), p.to.as_deref()), (None, Some("qr")));
+    assert_eq!(p.branch, "feature/qr");
+    assert_eq!(p.left_database, "acme_main");
+    assert_eq!(
+        (p.instance.as_str(), p.database.as_str()),
+        ("main", "acme_main_qr")
+    );
+    // Uncommitted same_x counts; stock_x (removed on the branch) is listed
+    // but the switch leaves it out of -u.
+    assert_eq!(p.modules, ["new_x", "sale_x", "same_x", "stock_x"]);
+    assert_eq!(p.update, p.modules);
+    assert_eq!(p.repos.len(), 1);
+    let r = &p.repos[0];
+    assert_eq!(r.from, "main");
+    assert_eq!(r.dirty_total, 1);
+    assert_eq!(r.dirty[0].path, PathBuf::from("same_x/models.py"));
+    assert!(!r.stash_pending && !r.stash_waiting);
+    // Nothing changed: same branch, work in place, no stash, no state file.
+    assert_eq!(current(&ws.repo), "main");
+    assert!(ws.repo.join("same_x/models.py").exists());
+    assert_eq!(stash_count(&ws.repo), 0);
+    assert!(!ws.project_dir.join("features.json").exists());
+
+    // Back to the base from the feature, with OdHive's stash waiting there.
+    fs::remove_file(ws.repo.join("same_x/models.py")).unwrap();
+    setup(&ws.repo, &["switch", "-q", "feature/qr"]);
+    let mut rt = FeatureRuntime::default();
+    rt.set_current(Some("qr"), 1);
+    rt.stashes.push(crate::feature::manage::OdhiveStash {
+        repo: ws.repo.display().to_string(),
+        branch: "main".into(),
+        oid: "a".repeat(40),
+        created_at: 1,
+    });
+    let p = preview_switch(&git(), &ws.project_dir, &ws.config, &rt, None)
+        .await
+        .unwrap();
+    assert_eq!((p.from.as_deref(), p.to.as_deref()), (Some("qr"), None));
+    assert_eq!(p.branch, "main");
+    assert_eq!(p.left_database, "acme_main_qr");
+    assert_eq!(
+        (p.instance.as_str(), p.database.as_str()),
+        ("main", "acme_main")
+    );
+    assert_eq!(p.modules, ["new_x", "sale_x", "stock_x"]);
+    assert!(p.repos[0].stash_waiting && !p.repos[0].stash_pending);
+    assert!(p.repos[0].dirty.is_empty());
+}
+
+#[tokio::test]
+async fn a_preview_refuses_what_the_switch_refuses_except_dirty_work() {
+    let ws = workspace().await;
+    let rt = FeatureRuntime::default();
+    let preview = |to: Option<&'static str>| {
+        let rt = rt.clone();
+        let ws = &ws;
+        async move { preview_switch(&git(), &ws.project_dir, &ws.config, &rt, to).await }
+    };
+    assert!(matches!(
+        preview(None).await,
+        Err(SwitchError::Same { name: None })
+    ));
+    for name in ["nope", "--force", "../x"] {
+        assert!(matches!(
+            preview(Some(name)).await,
+            Err(SwitchError::Manage(ManageError::Unknown(_)))
+        ));
+    }
+    setup(&ws.repo, &["branch", "-D", "feature/qr"]);
+    assert!(matches!(
+        preview(Some("qr")).await,
+        Err(SwitchError::Manage(ManageError::NoBranch { .. }))
+    ));
+}
+
 #[test]
 fn more_modules_than_an_update_takes_update_all() {
     let few: BTreeSet<String> = ["a", "b"].iter().map(|&s| s.to_owned()).collect();

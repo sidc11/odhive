@@ -1,5 +1,6 @@
 //! `POST /projects/{name}/features/switch`: the feature switch job on a
-//! real temporary git repository, PostgreSQL server and fake `odoo-bin`.
+//! real temporary git repository, PostgreSQL server and fake `odoo-bin`;
+//! the feature list and switch preview on a real repository.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -326,4 +327,85 @@ async fn a_failed_snapshot_switches_nothing_and_starts_the_instance_again() {
         .post("/api/v1/projects/shop/instances/main/stop", None)
         .await;
     assert!(status.is_success(), "{body}");
+}
+
+#[tokio::test]
+async fn the_list_and_the_preview_read_the_repository_and_change_nothing() {
+    let env = Env::new();
+    let api = env.app();
+    let source = api.add_source(&env.source_dir()).await;
+    api.create_project("shop", &source).await;
+    let addons = addons_repo(&env);
+    fs::write(addons.join("stock_y/models.py"), "b = 2\n").expect("write");
+
+    let (status, list) = api.get("/api/v1/projects/shop/features").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["current"], Value::Null, "{list}");
+    let repo = &list["repos"]["repos"][0];
+    assert_eq!(repo["branch"], "main", "{list}");
+    assert_eq!(repo["dirty_total"], 1, "{list}");
+    assert_eq!(repo["dirty"][0]["path"], "stock_y/models.py", "{list}");
+    let names: Vec<&str> = list["features"]
+        .as_array()
+        .expect("features")
+        .iter()
+        .filter_map(|f| f["name"].as_str())
+        .collect();
+    assert_eq!(names, ["qr", "nodb"], "{list}");
+    let qr = &list["features"][0];
+    assert_eq!(qr["database"], "shop_main_qr", "{list}");
+    assert_eq!(qr["current"], false, "{list}");
+    assert_eq!(qr["repos"][0]["branch_exists"], true, "{list}");
+    assert_eq!(qr["repos"][0]["merged"], false, "{list}");
+    assert_eq!(list["features"][1]["repos"][0]["merged"], true, "{list}");
+
+    let (status, p) = api
+        .get("/api/v1/projects/shop/features/preview?to=qr")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{p}");
+    assert_eq!(p["branch"], "feature/qr", "{p}");
+    assert_eq!(p["left_database"], "shop_main", "{p}");
+    assert_eq!(p["database"], "shop_main_qr", "{p}");
+    assert_eq!(p["modules"], json!(["sale_x", "stock_y"]), "{p}");
+    assert_eq!(p["update"], json!(["sale_x", "stock_y"]), "{p}");
+    assert_eq!(p["repos"][0]["from"], "main", "{p}");
+    assert_eq!(
+        p["repos"][0]["dirty"][0]["path"], "stock_y/models.py",
+        "{p}"
+    );
+
+    for (query, status, code) in [
+        ("?to=--force", StatusCode::BAD_REQUEST, "invalid_name"),
+        ("?to=..%2Fx", StatusCode::BAD_REQUEST, "invalid_name"),
+        ("?to=nope", StatusCode::NOT_FOUND, "feature_not_found"),
+        ("", StatusCode::CONFLICT, "feature_current"),
+    ] {
+        let (got, reply) = api
+            .get(&format!("/api/v1/projects/shop/features/preview{query}"))
+            .await;
+        assert_eq!(got, status, "{query}: {reply}");
+        assert_eq!(reply["error"], code, "{query}: {reply}");
+    }
+    let (status, reply) = api
+        .get("/api/v1/projects/shop/features/preview?to=qr&force=1")
+        .await;
+    assert!(status.is_client_error(), "{reply}");
+    let (status, reply) = api.get("/api/v1/projects/nope/features").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
+
+    // Nothing changed: same branch, the work in place, no stash.
+    assert_eq!(branch(&addons), "main");
+    assert_eq!(
+        fs::read_to_string(addons.join("stock_y/models.py")).expect("read"),
+        "b = 2\n"
+    );
+    let out = Command::new("git")
+        .args(["stash", "list"])
+        .current_dir(&addons)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("git");
+    assert!(out.stdout.is_empty(), "no stash");
+    let (_, jobs) = api.get("/api/v1/jobs").await;
+    assert_eq!(jobs, json!([]), "no job was started");
 }
