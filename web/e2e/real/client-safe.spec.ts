@@ -29,6 +29,27 @@ const liveProvider = (fields: Record<string, unknown>) =>
     ? { live: { state: 'enabled' }, domain: [['state', '=', 'enabled']], field: 'state', off: 'disabled' }
     : { live: { is_live: true }, domain: [['is_live', '=', true]], field: 'is_live', off: false }
 
+type Rpc = ReturnType<typeof odooRpc>
+
+/**
+ * A system parameter's value (`false` when missing or empty), read as a
+ * record: Odoo 20 replaced `get_param` / `set_param` by typed methods and
+ * keeps the old names out of RPC.
+ */
+async function getParam(call: Rpc, key: string): Promise<string | false> {
+  const [row] = (await call('ir.config_parameter', 'search_read', [[['key', '=', key]]], { fields: ['value'] })) as {
+    value: string | false
+  }[]
+  return row?.value || false
+}
+
+/** Sets a system parameter, creating it when missing (see `getParam`). */
+async function setParam(call: Rpc, key: string, value: string): Promise<void> {
+  const ids = (await call('ir.config_parameter', 'search', [[['key', '=', key]]])) as number[]
+  if (ids.length) await call('ir.config_parameter', 'write', [ids, { value }])
+  else await call('ir.config_parameter', 'create', [{ key, value }])
+}
+
 requireRealOdoo()
 
 test('a client database restored at anonymize sends no mail, runs no cron, calls no payment provider', async () => {
@@ -87,12 +108,12 @@ test('a client database restored at anonymize sends no mail, runs no cron, calls
         ['web.base.url.freeze', 'True'],
         ['database.enterprise_code', SUBSCRIPTION],
       ]) {
-        await call('ir.config_parameter', 'set_param', [key, value])
+        await setParam(call, key, value)
       }
       const customer = (await call('res.partner', 'create', [
         { name: 'Jane Client', email: CUSTOMER_EMAIL, phone: '+1 555 0100', street: '1 Client Road', street2: 'Suite 2' },
       ])) as number
-      const uuid = (await call('ir.config_parameter', 'get_param', ['database.uuid'])) as string
+      const uuid = await getParam(call, 'database.uuid')
       expect(uuid).toMatch(/^[0-9a-f-]{36}$/)
       return { run, customer, uuid, stripe, payment }
     })
@@ -145,7 +166,7 @@ test('a client database restored at anonymize sends no mail, runs no cron, calls
     const call = odooRpc(safe.port, DB, restored.password)
 
     await test.step('no subscription link, a new UUID, no production URL', async () => {
-      const param = (key: string) => call('ir.config_parameter', 'get_param', [key])
+      const param = (key: string) => getParam(call, key)
       expect(await param('database.enterprise_code')).toBeFalsy()
       const uuid = await param('database.uuid')
       expect(uuid).toMatch(/^[0-9a-f-]{36}$/)
