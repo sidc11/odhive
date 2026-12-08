@@ -17,7 +17,7 @@ use odhive_server::api::mail::{MailCleared, MailList, MailMessage};
 use tokio::io::AsyncWriteExt;
 
 use super::db::{confirm, size};
-use super::{say, table};
+use super::{print_json, say, table};
 use crate::cli::{MailClearArgs, MailCommand, MailListArgs, MailShowArgs};
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
@@ -67,6 +67,10 @@ pub(super) fn encode(s: &str) -> String {
 
 async fn list(c: &Client, a: &MailListArgs) -> anyhow::Result<ExitCode> {
     let page: MailList = c.get(&list_path(a)?).await?.json()?;
+    if a.json.json {
+        print_json(&page)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if page.total == 0 {
         say(format!("no mail caught for {}", a.project));
     } else if page.mails.is_empty() {
@@ -177,6 +181,10 @@ async fn show(c: &Client, a: &MailShowArgs) -> anyhow::Result<ExitCode> {
         return raw(c, &format!("{path}/raw")).await;
     }
     let mail: MailMessage = c.get(&path).await?.json()?;
+    if a.json {
+        print_json(&mail)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     for line in render(&mail, a.html, a.headers)? {
         say(line);
     }

@@ -8,7 +8,6 @@
 //! error, 2 when the run could not run or did not finish (refused, Odoo
 //! crashed, timed out, cancelled with Ctrl+C, service unreachable).
 
-use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -26,7 +25,7 @@ use odhive_server::jobs::{Job, JobResult};
 use serde_json::json;
 
 use super::remote::{follow_job, project};
-use super::{note, say};
+use super::{note, print_json, say};
 use crate::cli::{OnOff, TestArgs, TestWatchArgs};
 use crate::client::{API, Client, SLOW_TIMEOUT};
 
@@ -81,9 +80,7 @@ async fn test(paths: &AppPaths, port: u16, args: &TestArgs) -> anyhow::Result<Ex
         note(format!("JUnit XML written to {}", file.display()));
     }
     if args.json {
-        let text = serde_json::to_string_pretty(&report).context("could not encode the report")?;
-        let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{text}");
+        print_json(&report)?;
     } else {
         for line in outcome_lines(&report, Path::new(&p.path)) {
             say(line);
@@ -109,6 +106,10 @@ pub async fn watch(c: &Client, args: &TestWatchArgs) -> anyhow::Result<ExitCode>
             .await?
             .json()?,
     };
+    if args.json.json {
+        print_json(&info)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let on = info["enabled"].as_bool().unwrap_or(false);
     let kept = info["databases"].as_array().map_or(0, Vec::len);
     say(format!(

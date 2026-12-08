@@ -17,7 +17,7 @@ use odhive_server::jobs::{Job, JobResult};
 use serde_json::{Value, json};
 
 use super::remote::{follow_job, project};
-use super::{note, say, table};
+use super::{note, print_json, say, table};
 use crate::cli::{
     DbArg, DbBackupArgs, DbCommand, DbCreateArgs, DbDeleteArgs, DbDuplicateArgs, DbMakeSafeArgs,
     DbRestoreArgs, SnapshotArg, SnapshotCommand, SnapshotCreateArgs, SnapshotDeleteArgs,
@@ -27,7 +27,7 @@ use crate::client::{API, Client, SLOW_TIMEOUT};
 
 pub async fn run(c: &Client, cmd: DbCommand) -> anyhow::Result<ExitCode> {
     match cmd {
-        DbCommand::List(a) => list(c, &a.project).await,
+        DbCommand::List(a) => list(c, &a.project, a.json.json).await,
         DbCommand::Create(a) => create(c, &a).await,
         DbCommand::Backup(a) => backup(c, &a).await,
         DbCommand::Restore(a) => restore(c, &a).await,
@@ -35,7 +35,9 @@ pub async fn run(c: &Client, cmd: DbCommand) -> anyhow::Result<ExitCode> {
         DbCommand::Delete(a) => delete(c, &a).await,
         DbCommand::MakeSafe(a) => make_safe(c, &a).await,
         DbCommand::Snapshot(SnapshotCommand::Create(a)) => snapshot_create(c, &a).await,
-        DbCommand::Snapshot(SnapshotCommand::List(a)) => snapshot_list(c, &a.project).await,
+        DbCommand::Snapshot(SnapshotCommand::List(a)) => {
+            snapshot_list(c, &a.project, a.json.json).await
+        }
         DbCommand::Snapshot(SnapshotCommand::Restore(a)) => snapshot_restore(c, &a).await,
         DbCommand::Snapshot(SnapshotCommand::Delete(a)) => snapshot_delete(c, &a).await,
     }
@@ -108,7 +110,7 @@ pub(super) fn instances_note(what: &str, list: &[String]) {
 
 // ------------------------------------------------------------------ list
 
-async fn list(c: &Client, project: &str) -> anyhow::Result<ExitCode> {
+async fn list(c: &Client, project: &str, json: bool) -> anyhow::Result<ExitCode> {
     check_project(project)?;
     let list: Value = c
         .get(&format!("{API}/projects/{project}/databases"))
@@ -116,6 +118,10 @@ async fn list(c: &Client, project: &str) -> anyhow::Result<ExitCode> {
         .json()?;
     if let Some(summary) = list["error"]["summary"].as_str() {
         bail!("{summary}");
+    }
+    if json {
+        print_json(&list)?;
+        return Ok(ExitCode::SUCCESS);
     }
     let rows = database_rows(&list);
     if rows.is_empty() {
@@ -557,12 +563,16 @@ async fn snapshot_create(c: &Client, a: &SnapshotCreateArgs) -> anyhow::Result<E
     Ok(ExitCode::SUCCESS)
 }
 
-async fn snapshot_list(c: &Client, project: &str) -> anyhow::Result<ExitCode> {
+async fn snapshot_list(c: &Client, project: &str, json: bool) -> anyhow::Result<ExitCode> {
     check_project(project)?;
     let list: Vec<Snapshot> = c
         .get(&format!("{API}/projects/{project}/snapshots"))
         .await?
         .json()?;
+    if json {
+        print_json(&list)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if list.is_empty() {
         say(format!(
             "no snapshots; `odhive db snapshot create {project} <database>` takes one"

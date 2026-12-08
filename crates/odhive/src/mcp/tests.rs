@@ -590,6 +590,44 @@ async fn malformed_messages_get_json_rpc_errors() {
     assert!(fake.calls().is_empty());
 }
 
+/// RUSTSEC-2026-0650's payload: `layers` nested
+/// `$serde_json::private::RawValue` objects, which got past serde_json's
+/// depth limit and overflowed the stack before 1.0.157.
+fn raw_value_nesting(layers: usize) -> String {
+    let mut nested = "1".to_owned();
+    for _ in 0..layers {
+        let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+            .replace('\\', "\\u005c")
+            .replace('"', "\\u0022");
+        nested = format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#);
+    }
+    nested
+}
+
+/// An AI tool's line is untrusted: the deepest such line that fits the size
+/// limit is only an error, the session goes on, and the parser itself
+/// survives the advisory's full payload.
+#[tokio::test]
+async fn a_raw_value_nesting_line_is_refused_without_overflowing_the_stack() {
+    assert!(serde_json::from_str::<Value>(&raw_value_nesting(400)).is_err());
+    let mut layers = 1;
+    while raw_value_nesting(layers + 1).len() < MAX_MESSAGE_BYTES - 100 {
+        layers += 1;
+    }
+    let nested = raw_value_nesting(layers);
+    let line = format!(r#"{{"jsonrpc":"2.0","id":1,"method":"ping","params":{nested}}}"#);
+    let fake = Fake::new();
+    let out = session(
+        &fake,
+        &[&line, r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#],
+    )
+    .await;
+    assert_eq!(out.len(), 2, "{out:?}");
+    assert_eq!(out[0]["error"]["code"], json!(PARSE_ERROR), "{out:?}");
+    assert_eq!(out[1]["id"], 2);
+    assert!(fake.calls().is_empty());
+}
+
 #[tokio::test]
 async fn lines_are_read_up_to_the_limit_only() {
     let exact = "x".repeat(MAX_MESSAGE_BYTES);
