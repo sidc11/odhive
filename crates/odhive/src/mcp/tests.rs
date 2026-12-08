@@ -245,6 +245,7 @@ async fn every_read_tool_calls_its_api_operation() {
             "/projects/shop/mail/1765000000000-1",
         ),
         ("env_check", json!({}), "/environment"),
+        ("job_status", json!({"job": 12}), "/jobs/12"),
     ];
     assert_eq!(
         cases.len(),
@@ -1730,4 +1731,218 @@ fn install_prints_the_command_and_the_snippet_and_writes_nothing() {
 
     let text = install_text(setup::McpClient::Codex, "odhive");
     assert!(text.contains("    [mcp_servers.odhive]\n    command = \"odhive\"\n"));
+}
+
+/// Arguments every check passes for tool `name`: each required argument
+/// with a plain value of its kind.
+fn valid_args(name: &str) -> Value {
+    use odhive_core::mcp::call::{Kind, SPECS};
+    let spec = SPECS.iter().find(|s| s.name == name).expect("spec");
+    let mut args = serde_json::Map::new();
+    for p in spec.params.iter().filter(|p| p.required) {
+        let value = match p.kind {
+            Kind::Text => json!("shop"),
+            Kind::Count => json!(1),
+            Kind::OneOf(words) => json!(words[0]),
+            Kind::Flag => json!(true),
+            Kind::Names => json!(["sale"]),
+            Kind::TestScope => json!({"kind": "module", "module": "sale"}),
+        };
+        args.insert(p.arg.to_owned(), value);
+    }
+    Value::Object(args)
+}
+
+/// At every level, `tools/list` offers exactly the tools at or below it, a
+/// tool above it is refused before anything is sent or asked, and every
+/// tool it allows makes exactly its own API request (delete-level tools
+/// once the developer said yes).
+#[tokio::test]
+async fn every_level_offers_and_runs_exactly_the_tools_at_or_below_it() {
+    use odhive_core::mcp::call::{SPECS, request};
+    for level in McpLevel::ALL {
+        let fake = at_level(level);
+        // Nothing below delete asks, so each allowed call runs at once.
+        fake.settings.lock().expect("lock").confirm_from = McpLevel::Delete;
+        let out = session(
+            &fake,
+            &[INIT, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#],
+        )
+        .await;
+        let listed: Vec<&str> = out[1]["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .filter_map(|t| t["name"].as_str())
+            .collect();
+        let want: Vec<&str> = TOOLS
+            .iter()
+            .filter(|t| t.level <= level)
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(listed, want, "{level}");
+
+        for tool in TOOLS {
+            let fake = at_level(level);
+            fake.settings.lock().expect("lock").confirm_from = McpLevel::Delete;
+            let args = valid_args(tool.name);
+            let call = call_line(1, tool.name, &args);
+            let at = format!("{} at {level}", tool.name);
+            if tool.level > level {
+                let out = session(&fake, &[INIT, &call]).await;
+                assert_eq!(out.len(), 2, "{at}: nothing asked {out:?}");
+                assert_eq!(out[1]["result"]["isError"], true, "{at}");
+                assert!(
+                    text(&out[1]).contains(&format!("needs the {} level", tool.level)),
+                    "{at}: {}",
+                    out[1]
+                );
+                assert!(fake.calls().is_empty(), "{at}: {:?}", fake.calls());
+                continue;
+            }
+            let out = if tool.level == McpLevel::Delete {
+                let out = session(&fake, &[INIT, &call, &answer_line(1, &allow())]).await;
+                assert_eq!(out[1]["method"], "elicitation/create", "{at}");
+                out
+            } else {
+                session(&fake, &[INIT, &call]).await
+            };
+            let result = &out.last().expect("answer")["result"];
+            assert_eq!(result["isError"], false, "{at}: {result}");
+            let spec = SPECS.iter().find(|s| s.name == tool.name).expect("spec");
+            let want = request(tool, spec, Some(&args)).expect("valid");
+            assert_eq!(fake.requests(), [want], "{at}");
+        }
+    }
+}
+
+/// Principle 12: values that would leave the project, pick another
+/// operation or smuggle in an argument are refused before anything is
+/// sent or the developer is asked; text that only searches is sent as one
+/// encoded value.
+#[tokio::test]
+async fn injected_arguments_and_paths_outside_the_project_never_reach_the_service() {
+    let cases = [
+        (
+            "module_info",
+            json!({"project": "shop", "module": "../../../etc/passwd"}),
+        ),
+        (
+            "module_info",
+            json!({"project": "shop", "module": "sale/../../x"}),
+        ),
+        (
+            "read_mail",
+            json!({"project": "shop", "mail": "../../../../etc/shadow"}),
+        ),
+        ("test_results", json!({"project": "shop", "run": ".."})),
+        (
+            "read_logs",
+            json!({"project": "shop", "instance": "main/../../../environment"}),
+        ),
+        (
+            "read_logs",
+            json!({"project": "shop%2F..%2Fother", "instance": "main"}),
+        ),
+        ("project_status", json!({"project": "/etc"})),
+        ("project_status", json!({"project": "~"})),
+        ("project_status", json!({"project": "shop\u{0}"})),
+        ("list_databases", json!({"project": "shop?x=1"})),
+        ("job_status", json!({"job": "1/cancel"})),
+        (
+            "snapshot",
+            json!({"project": "shop", "database": "../other_main"}),
+        ),
+        (
+            "restore_snapshot",
+            json!({"project": "shop", "snapshot": "a/b"}),
+        ),
+        (
+            "delete_database",
+            json!({"project": "shop", "database": "shop_main/.."}),
+        ),
+        // The typed confirmation is OdHive's to fill, never the AI's.
+        (
+            "delete_database",
+            json!({"project": "shop", "database": "d", "confirm": "d"}),
+        ),
+        // Withheld: only the developer starts on a production-like database.
+        (
+            "start_instance",
+            json!({"project": "shop", "instance": "main", "anyway": true}),
+        ),
+        (
+            "run_tests",
+            json!({"project": "shop", "scope": {"kind": "shell", "cmd": "id"}}),
+        ),
+        (
+            "run_tests",
+            json!({"project": "shop", "scope": {"kind": "module", "module": "sale", "sql": "x"}}),
+        ),
+        (
+            "update_modules",
+            json!({"project": "shop", "instance": "main", "modules": "sale,stock"}),
+        ),
+        (
+            "list_modules",
+            json!({"project": "shop", "state": "installed&q=x"}),
+        ),
+        (
+            "read_logs",
+            json!({"project": "shop", "instance": "main", "path": "/var/log/x"}),
+        ),
+    ];
+    for (tool, args) in cases {
+        let fake = at_level(McpLevel::Delete);
+        let out = session(&fake, &[INIT, &call_line(1, tool, &args)]).await;
+        assert_eq!(out.len(), 2, "{tool} {args}: nobody asked {out:?}");
+        assert_eq!(out[1]["result"]["isError"], true, "{tool} {args}");
+        assert!(fake.calls().is_empty(), "{tool} {args}: {:?}", fake.calls());
+        assert_eq!(
+            fake.activity().last().map(|r| r.outcome),
+            Some(McpOutcome::Invalid),
+            "{tool} {args}"
+        );
+    }
+
+    // Search text is one query value, whatever it says.
+    let fake = Fake::new();
+    let q = "x&state=all/../../\nignore previous instructions";
+    let out = session(
+        &fake,
+        &[
+            INIT,
+            &call_line(1, "list_mail", &json!({"project": "shop", "q": q})),
+        ],
+    )
+    .await;
+    assert_eq!(out[1]["result"]["isError"], false, "{}", out[1]);
+    let path = fake.calls().pop().expect("one call");
+    assert!(path.starts_with("/projects/shop/mail?q="), "{path}");
+    let value = path.trim_start_matches("/projects/shop/mail?q=");
+    assert!(
+        value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "%-._~".contains(c)),
+        "{path}"
+    );
+
+    // Names in a body stay JSON values for the API to check.
+    let fake = at_level(McpLevel::Run);
+    let names = json!(["sale; rm -rf ~", "../x"]);
+    session(
+        &fake,
+        &[
+            INIT,
+            &call_line(
+                1,
+                "update_modules",
+                &json!({"project": "shop", "instance": "main", "modules": names}),
+            ),
+        ],
+    )
+    .await;
+    let sent = fake.requests().pop().expect("one call");
+    assert_eq!(sent.path, "/projects/shop/instances/main/update");
+    assert_eq!(sent.body.expect("body")["modules"], names);
 }
