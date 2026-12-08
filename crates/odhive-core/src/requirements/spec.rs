@@ -138,6 +138,11 @@ pub fn parse_requirement(text: &str) -> Result<Requirement, String> {
         out.push_str(" ; ");
         out.push_str(&marker.split_whitespace().collect::<Vec<_>>().join(" "));
     }
+    // The normal form adds spaces around `;`: it must still be within the
+    // limit, or the saved requirement would not read back.
+    if out.len() > MAX_SPEC_LEN {
+        return Err(format!("longer than {MAX_SPEC_LEN} characters"));
+    }
     Ok(Requirement(out))
 }
 

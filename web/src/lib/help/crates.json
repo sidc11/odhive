@@ -699,19 +699,19 @@
     "license": "MIT OR Apache-2.0",
     "name": "serde",
     "repository": "https://github.com/serde-rs/serde",
-    "version": "1.0.229"
+    "version": "1.0.230"
   },
   {
     "license": "MIT OR Apache-2.0",
     "name": "serde_core",
     "repository": "https://github.com/serde-rs/serde",
-    "version": "1.0.229"
+    "version": "1.0.230"
   },
   {
     "license": "MIT OR Apache-2.0",
     "name": "serde_derive",
     "repository": "https://github.com/serde-rs/serde",
-    "version": "1.0.229"
+    "version": "1.0.230"
   },
   {
     "license": "MIT OR Apache-2.0",

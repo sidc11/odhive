@@ -1,0 +1,12 @@
+# Odoo module requirements
+requests>=2.31,<3
+phonenumbers==8.13.*  # comment
+python-stdnum[iso] ; python_version >= "3.10" and sys_platform == 'linux'
+zeep (>=4.2)
+pyjwt \
+    ~=2.8
+-r other.txt
+--index-url https://example.com/simple
+git+https://github.com/x/y.git
+./local/pkg
+name @ https://example.com/x.whl
