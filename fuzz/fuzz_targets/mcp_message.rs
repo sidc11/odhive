@@ -136,7 +136,14 @@ fn record(report: &McpActivityReport) {
     }
     for s in secrets {
         if s.chars().all(|c| c.is_ascii_alphanumeric()) && !s.is_empty() && raw.contains(&s) {
-            assert!(!detail.contains(&s), "secret {s:?} kept in the detail");
+            // The message names the secret's length only: a failing run's
+            // output must not show it either.
+            let kept = detail.contains(&s);
+            assert!(
+                !kept,
+                "a secret of {} characters kept in the detail",
+                s.len()
+            );
         }
     }
 }
