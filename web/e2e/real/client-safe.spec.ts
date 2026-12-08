@@ -20,6 +20,15 @@ const PROD_URL = 'https://erp.client.example'
 const SUBSCRIPTION = 'M2612ODHIVE'
 const CUSTOMER_EMAIL = 'jane@client.example'
 
+/**
+ * How a payment provider is live: Odoo 19 has `state` (`enabled` / `test` /
+ * `disabled`), Odoo 20 dropped it for the boolean `is_live`.
+ */
+const liveProvider = (fields: Record<string, unknown>) =>
+  'state' in fields
+    ? { live: { state: 'enabled' }, domain: [['state', '=', 'enabled']], field: 'state', off: 'disabled' }
+    : { live: { is_live: true }, domain: [['is_live', '=', true]], field: 'is_live', off: false }
+
 requireRealOdoo()
 
 test('a client database restored at anonymize sends no mail, runs no cron, calls no payment provider', async () => {
@@ -68,9 +77,10 @@ test('a client database restored at anonymize sends no mail, runs no cron, calls
       ])
       const [stripe] = (await call('payment.provider', 'search', [[['code', '=', 'stripe']]])) as number[]
       expect(stripe, 'the Stripe provider').toBeDefined()
+      const payment = liveProvider((await call('payment.provider', 'fields_get', [['state', 'is_live']])) as Record<string, unknown>)
       await call('payment.provider', 'write', [
         [stripe],
-        { state: 'enabled', stripe_publishable_key: 'pk_live_odhive_e2e', stripe_secret_key: 'sk_live_odhive_e2e' },
+        { ...payment.live, stripe_publishable_key: 'pk_live_odhive_e2e', stripe_secret_key: 'sk_live_odhive_e2e' },
       ])
       for (const [key, value] of [
         ['web.base.url', PROD_URL],
@@ -84,7 +94,7 @@ test('a client database restored at anonymize sends no mail, runs no cron, calls
       ])) as number
       const uuid = (await call('ir.config_parameter', 'get_param', ['database.uuid'])) as string
       expect(uuid).toMatch(/^[0-9a-f-]{36}$/)
-      return { run, customer, uuid, stripe }
+      return { run, customer, uuid, stripe, payment }
     })
 
     await test.step('stop; the production check now warns and start is refused', async () => {
@@ -182,9 +192,10 @@ test('a client database restored at anonymize sends no mail, runs no cron, calls
     })
 
     await test.step('calls no payment provider: Stripe is disabled', async () => {
-      const [stripe] = (await call('payment.provider', 'read', [[prod.stripe], ['state']])) as { state: string }[]
-      expect(stripe?.state).toBe('disabled')
-      const live = (await call('payment.provider', 'search', [[['state', '=', 'enabled']]])) as number[]
+      const { field, off, domain } = prod.payment
+      const [stripe] = (await call('payment.provider', 'read', [[prod.stripe], [field]])) as Record<string, unknown>[]
+      expect(stripe?.[field]).toBe(off)
+      const live = (await call('payment.provider', 'search', [domain])) as number[]
       expect(live).toEqual([])
     })
 
