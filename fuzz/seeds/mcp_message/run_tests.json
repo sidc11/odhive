@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"run_tests","arguments":{"project":"shop","instance":"main","scope":"module","modules":["sale"],"password":"hunter22","token":{"x":"abc"}}}}

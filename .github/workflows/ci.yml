@@ -358,6 +358,43 @@ jobs:
             crates/odhive-core/src/preset/fixtures \
             -- -max_total_time=60 -max_len=65536
 
+      # M23 · 23.2: committed seeds live in fuzz/seeds/<target> (fuzz/corpus
+      # is the grown, uncommitted corpus).
+      - name: fuzz the odoo.conf reader (seeded with saved configs)
+        run: |
+          mkdir -p fuzz/corpus/conf_ini
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu conf_ini fuzz/corpus/conf_ini \
+            fuzz/seeds/conf_ini crates/odhive-core/src/conf/fixtures \
+            -- -max_total_time=60 -max_len=65536
+
+      - name: fuzz the __manifest__.py reader
+        run: |
+          mkdir -p fuzz/corpus/manifest_parse
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu manifest_parse fuzz/corpus/manifest_parse \
+            fuzz/seeds/manifest_parse \
+            -- -max_total_time=60 -max_len=65536
+
+      - name: fuzz the requirements reader
+        run: |
+          mkdir -p fuzz/corpus/requirements_parse
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu requirements_parse fuzz/corpus/requirements_parse \
+            fuzz/seeds/requirements_parse \
+            -- -max_total_time=60 -max_len=65536
+
+      - name: fuzz the backup zip check and unpacking
+        run: |
+          mkdir -p fuzz/corpus/zip_restore
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu zip_restore fuzz/corpus/zip_restore \
+            fuzz/seeds/zip_restore \
+            -- -max_total_time=60 -max_len=65536
+
+      - name: fuzz MCP JSON-RPC messages
+        run: |
+          mkdir -p fuzz/corpus/mcp_message
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu mcp_message fuzz/corpus/mcp_message \
+            fuzz/seeds/mcp_message \
+            -- -max_total_time=60 -max_len=65536
+
   cargo-deny:
     name: cargo-deny
     runs-on: ubuntu-latest

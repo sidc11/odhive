@@ -134,6 +134,30 @@ fn rejects_options_urls_and_paths() {
     assert!(parse_requirement(&"a".repeat(spec::MAX_SPEC_LEN + 1)).is_err());
 }
 
+/// Found while writing the `requirements_parse` fuzz target (M23 · 23.2):
+/// `a;x…` of exactly the limit normalised to `a ; x…`, two characters over
+/// it, so the saved requirement could not be read back.
+#[test]
+fn a_normalised_requirement_reads_back_as_itself() {
+    let at_limit = format!("a;{}", "x".repeat(spec::MAX_SPEC_LEN - 2));
+    assert_eq!(at_limit.len(), spec::MAX_SPEC_LEN);
+    match parse_requirement(&at_limit) {
+        Ok(r) => {
+            assert!(r.as_str().len() <= spec::MAX_SPEC_LEN);
+            assert_eq!(parse_requirement(r.as_str()), Ok(r.clone()));
+            let json = serde_json::to_string(&r).expect("serialize");
+            assert_eq!(
+                serde_json::from_str::<spec::Requirement>(&json).ok(),
+                Some(r)
+            );
+        }
+        Err(reason) => assert!(reason.contains("longer than"), "{reason}"),
+    }
+    let r = parse_requirement("a;x").expect("short marker");
+    assert_eq!(r.as_str(), "a ; x");
+    assert_eq!(parse_requirement(r.as_str()), Ok(r));
+}
+
 #[test]
 fn logical_lines_strip_comments_and_join_continuations() {
     let text = "# header\n\
