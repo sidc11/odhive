@@ -64,6 +64,8 @@ describe('buildCommands', () => {
     expect(search(commands, 'stash')[0]?.command.id).toBe('help:features')
     expect(search(commands, 'odhive-preset.toml')[0]?.command.id).toBe('help:presets')
     expect(search(commands, 'mcp')[0]?.command.id).toBe('help:ai-tools')
+    expect(search(commands, 'disconnect')[0]?.command.id).toBe('help:ai-tools')
+    expect(commands.find((command) => command.id === 'help:ai-tools')?.title).toBe('Help: Use OdHive from AI tools')
     const reload = commands.find((command) => command.id === 'help:reload')
     expect(reload).toMatchObject({ group: 'Help', title: 'Help: Reload when you save files' })
     reload?.run()
