@@ -191,7 +191,7 @@ impl Backend for Live {
             Ok(None) => return Err(NOT_RUNNING.to_owned()),
             Err(e) => {
                 tracing::warn!("could not reach the OdHive service: {e:#}");
-                return Err(NOT_RUNNING.to_owned());
+                return Err(unreachable(&e));
             }
         };
         let (method, timeout) = match request.method {
@@ -215,6 +215,17 @@ impl Backend for Live {
             body: reply.body.to_vec(),
         })
     }
+}
+
+/// Said to a tool call when the service runs but can't be reached, most
+/// often because its API token file is missing or unreadable. The error
+/// names files and permissions, never the token itself.
+fn unreachable(e: &anyhow::Error) -> String {
+    format!(
+        "OdHive could not be reached: {e:#}. Ask the developer to check that OdHive runs and \
+         that its API token file is readable by them only (`odhive token rotate` makes a new \
+         one)."
+    )
 }
 
 fn off() -> McpSettings {

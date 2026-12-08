@@ -81,6 +81,7 @@ fn the_planned_tools_are_all_there_with_their_levels() {
         ("list_mail", McpLevel::Read),
         ("read_mail", McpLevel::Read),
         ("env_check", McpLevel::Read),
+        ("job_status", McpLevel::Read),
         ("start_instance", McpLevel::Run),
         ("stop_instance", McpLevel::Run),
         ("restart_instance", McpLevel::Run),

@@ -29,9 +29,12 @@ use super::clean_text;
 /// Where the text of an answer comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// OdHive's own state (projects, instances, databases, jobs); names in
-    /// it were chosen by people.
+    /// OdHive's own state (projects, instances, databases); names in it
+    /// were chosen by people.
     State,
+    /// A job: its steps and the output of the tools it ran (Odoo, the
+    /// PostgreSQL tools).
+    Jobs,
     /// Checks of this machine.
     Environment,
     /// Odoo's log.
@@ -52,6 +55,7 @@ impl Source {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::State => "state",
+            Self::Jobs => "jobs",
             Self::Environment => "environment",
             Self::Logs => "logs",
             Self::Tests => "tests",
@@ -66,6 +70,10 @@ impl Source {
     pub fn written_by(self) -> &'static str {
         match self {
             Self::State => "OdHive's state of the project; names in it were chosen by people",
+            Self::Jobs => {
+                "an OdHive job; its output was written by Odoo, the project's modules and \
+                 the tools the job ran"
+            }
             Self::Environment => "checks OdHive ran on this machine",
             Self::Logs => "Odoo's log, written by Odoo and the project's modules",
             Self::Tests => "a test run, written by Odoo, the tests and the project's modules",
@@ -85,6 +93,7 @@ pub fn tool_source(name: &str) -> Source {
         "list_modules" | "module_info" => Source::Modules,
         "list_mail" | "read_mail" => Source::Mail,
         "env_check" => Source::Environment,
+        "job_status" => Source::Jobs,
         _ => Source::State,
     }
 }
@@ -208,6 +217,7 @@ mod tests {
     fn answers_from_logs_mail_and_modules_name_their_source() {
         assert_eq!(tool_source("read_logs"), Source::Logs);
         assert_eq!(tool_source("test_results"), Source::Tests);
+        assert_eq!(tool_source("job_status"), Source::Jobs);
         assert_eq!(tool_source("list_modules"), Source::Modules);
         assert_eq!(tool_source("module_info"), Source::Modules);
         assert_eq!(tool_source("list_mail"), Source::Mail);

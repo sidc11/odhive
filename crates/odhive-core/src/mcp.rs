@@ -268,6 +268,7 @@ pub const TOOLS: &[McpTool] = &[
         "/projects/{name}/mail/{id}",
     ),
     tool("env_check", McpLevel::Read, Method::Get, "/environment"),
+    tool("job_status", McpLevel::Read, Method::Get, "/jobs/{id}"),
     // run
     tool(
         "start_instance",

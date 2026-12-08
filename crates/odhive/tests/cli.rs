@@ -2473,7 +2473,7 @@ fn mcp_reads_through_the_running_service_and_never_starts_it() {
     let (out, _) = mcp_session(&env, &mcp_lines(&calls));
     assert_eq!(out.len(), 5, "{out:?}");
     assert_eq!(out[0]["result"]["serverInfo"]["name"], "odhive");
-    assert_eq!(out[1]["result"]["tools"].as_array().map(Vec::len), Some(10));
+    assert_eq!(out[1]["result"]["tools"].as_array().map(Vec::len), Some(11));
     assert_eq!(out[2]["result"]["isError"], true, "{}", out[2]);
     assert!(
         out[2]["result"]["content"][0]["text"]
@@ -2804,5 +2804,259 @@ fn json_output_prints_the_service_api_answer_with_nothing_raw_for_the_terminal()
     );
     assert_eq!(json(&["test-watch", "shop", "--json"])["enabled"], false);
 
+    assert!(env.run(&["quit"]).status.success());
+}
+
+/// The text of tool answer `out`.
+fn tool_text(out: &serde_json::Value) -> String {
+    out["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not a tool answer: {out}"))
+        .to_owned()
+}
+
+#[test]
+fn mcp_says_what_is_wrong_when_the_service_token_is_missing_or_unreadable() {
+    let env = Env::new();
+    let mut run = env.start(&["--port", "18996", "serve", "--foreground"]);
+    run.wait_for("Open OdHive");
+    let token_file = data_dir(&env).join("token");
+    let token = fs::read_to_string(&token_file).expect("token");
+    let token = token.trim();
+    assert!(!token.is_empty());
+    let calls = [("list_projects", serde_json::json!({}))];
+    let refused = |what: &str, needle: &str| {
+        let (out, err) = mcp_session(&env, &mcp_lines(&calls));
+        assert_eq!(out[2]["result"]["isError"], true, "{what}: {}", out[2]);
+        let text = tool_text(&out[2]);
+        assert!(text.contains("could not be reached"), "{what}: {text}");
+        assert!(text.contains(needle), "{what}: {text}");
+        assert!(
+            !text.contains(token) && !err.contains(token),
+            "{what}: the token was shown"
+        );
+    };
+
+    let (out, _) = mcp_session(&env, &mcp_lines(&calls));
+    assert_eq!(out[2]["result"]["isError"], false, "{}", out[2]);
+
+    // Missing.
+    let kept = token_file.with_file_name("token.kept");
+    fs::rename(&token_file, &kept).expect("move");
+    refused("missing", "no API token");
+    fs::rename(&kept, &token_file).expect("move back");
+
+    // Readable by others: never used.
+    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o644)).expect("chmod");
+    refused("too wide", "0644");
+
+    // Unreadable (root reads it anyway, so only checked as a user).
+    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o000)).expect("chmod");
+    if fs::read(&token_file).is_err() {
+        refused("unreadable", "token");
+    }
+
+    fs::set_permissions(&token_file, fs::Permissions::from_mode(0o600)).expect("chmod");
+    let (out, _) = mcp_session(&env, &mcp_lines(&calls));
+    assert_eq!(out[2]["result"]["isError"], false, "{}", out[2]);
+
+    kill_process(run.pid(), Signal::INT).expect("SIGINT");
+    assert!(run.finish().0);
+}
+
+/// The inodes of the sockets process `pid` has open.
+fn socket_inodes(pid: u32) -> Vec<String> {
+    fs::read_dir(format!("/proc/{pid}/fd"))
+        .expect("fd dir")
+        .filter_map(|e| fs::read_link(e.ok()?.path()).ok())
+        .filter_map(|l| {
+            let l = l.to_string_lossy().into_owned();
+            Some(l.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned())
+        })
+        .collect()
+}
+
+/// The inodes of every listening TCP and Unix socket on this machine.
+fn listening_inodes() -> Vec<String> {
+    let mut found = Vec::new();
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let text = fs::read_to_string(table).unwrap_or_default();
+        for line in text.lines().skip(1) {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            // State 0A is LISTEN; the inode is the tenth field.
+            if f.get(3) == Some(&"0A")
+                && let Some(inode) = f.get(9)
+            {
+                found.push((*inode).to_owned());
+            }
+        }
+    }
+    let text = fs::read_to_string("/proc/net/unix").unwrap_or_default();
+    for line in text.lines().skip(1) {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        // Flag __SO_ACCEPTCON (0x10000) marks a listening socket.
+        let listening = f
+            .get(3)
+            .and_then(|flags| u32::from_str_radix(flags, 16).ok())
+            .is_some_and(|flags| flags & 0x1_0000 != 0);
+        if listening && let Some(inode) = f.get(6) {
+            found.push((*inode).to_owned());
+        }
+    }
+    found
+}
+
+/// An AI tool's whole session through `odhive mcp`: start an instance,
+/// read its last traceback, run a module's tests, read their results and
+/// stop it. `odhive mcp` itself never listens on any socket.
+#[test]
+fn mcp_session_starts_reads_the_traceback_runs_tests_and_stops() {
+    use odhive_core::mcp::data::unmark;
+    use std::io::Write;
+
+    let Some(pg) = pg::TempPg::start() else {
+        eprintln!("no PostgreSQL server binaries: skipped");
+        return;
+    };
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project(
+        "shop",
+        &[("main", 18_987, 18_988, &["--simulate", "traceback"])],
+    );
+    let src = env.home.join("odoo-src");
+    manifest(&src.join("odoo/addons/base"), "{}");
+    manifest(&src.join("addons/sale"), "{}");
+    manifest(&dir.join("addons/shop_custom"), "{'depends': ['sale']}");
+    let socket = pg.socket_dir.to_str().expect("utf-8").to_owned();
+    let bin = pg.bin.to_str().expect("utf-8").to_owned();
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    for (k, v) in [
+        ("PGHOST", &socket),
+        ("PGPORT", &"5432".to_owned()),
+        ("FAKE_PG_BIN", &bin),
+        ("FAKE_TEST_MODE", &"pass".to_owned()),
+    ] {
+        p.env.0.insert(k.into(), v.clone());
+    }
+    for (k, v) in [
+        ("db_host", &socket),
+        ("db_port", &"5432".to_owned()),
+        ("pg_path", &bin),
+    ] {
+        p.odoo_options.0.insert(k.into(), v.clone());
+    }
+    p.save(&dir).expect("save");
+    let config = env.home.join(".config/odhive/config.toml");
+    let mut text = fs::read_to_string(&config).expect("config");
+    text.push_str("\n[mcp]\nlevel = \"run\"\n");
+    fs::write(&config, text).expect("write");
+    assert!(env.run(&["--port", "18997", "serve"]).status.success());
+
+    let mut child = env
+        .cmd(&["mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn odhive mcp");
+    let mcp_pid = child.id();
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    for line in &mcp_lines(&[])[..2] {
+        writeln!(stdin, "{line}").expect("write");
+    }
+    let init: serde_json::Value =
+        serde_json::from_str(&stdout.next().expect("line").expect("read")).expect("json");
+    assert_eq!(init["id"], 0);
+    let mut id = 0;
+    let mut call = |tool: &str, args: serde_json::Value| -> serde_json::Value {
+        id += 1;
+        let line = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+                                      "params": {"name": tool, "arguments": args}});
+        writeln!(stdin, "{line}").expect("write");
+        let out: serde_json::Value =
+            serde_json::from_str(&stdout.next().expect("line").expect("read")).expect("json");
+        assert_eq!(out["id"], id, "{out}");
+        assert_eq!(out["result"]["isError"], false, "{tool}: {out}");
+        let text = tool_text(&out);
+        let data = unmark(&text).unwrap_or_else(|| panic!("{tool}: not marked as data: {text}"));
+        serde_json::from_str(data).unwrap_or_else(|e| panic!("{tool}: {e}: {data}"))
+    };
+    let instance = serde_json::json!({"project": "shop", "instance": "main"});
+
+    // Start.
+    call("start_instance", instance.clone());
+
+    // Its last traceback, as the log tool gives it.
+    let deadline = Instant::now() + WAIT;
+    let traceback = loop {
+        let logs = call("read_logs", instance.clone());
+        let found = logs.to_string();
+        if found.contains("Traceback (most recent call last)") {
+            break found;
+        }
+        assert!(Instant::now() < deadline, "no traceback in the log: {logs}");
+        thread::sleep(Duration::from_millis(200));
+    };
+    assert!(
+        traceback.contains("Expected singleton: res.partner(1, 2)"),
+        "{traceback}"
+    );
+
+    // No listening socket of its own, mid-session.
+    let listening = listening_inodes();
+    let own = socket_inodes(mcp_pid);
+    assert!(
+        own.iter().all(|i| !listening.contains(i)),
+        "odhive mcp listens: {own:?}"
+    );
+
+    // A module's tests, followed through the job to their results.
+    let job = call(
+        "run_tests",
+        serde_json::json!({"project": "shop",
+                           "scope": {"kind": "module", "module": "shop_custom"}}),
+    );
+    let job_id = job["id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("no job id: {job}"));
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let done = loop {
+        let now = call("job_status", serde_json::json!({ "job": job_id }));
+        if now["state"] != "running" {
+            break now;
+        }
+        assert!(Instant::now() < deadline, "the test run never ended: {now}");
+        thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(done["result"]["kind"], "test_run", "{done}");
+    let run_id = done["result"]["run"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no run id: {done}"))
+        .to_owned();
+    let results = call(
+        "test_results",
+        serde_json::json!({"project": "shop", "run": run_id}),
+    );
+    assert_eq!(results["counts"]["failed"], 0, "{results}");
+    assert!(
+        results["counts"]["passed"].as_u64().is_some_and(|n| n > 0),
+        "{results}"
+    );
+
+    // Stop.
+    call("stop_instance", instance);
+    eventually("the instance stops", || port_free(18_987));
+    let status = call("project_status", serde_json::json!({"project": "shop"}));
+    assert_eq!(status["instances"][0]["id"], "main", "{status}");
+    assert!(
+        status["instances"][0]["live"].is_null(),
+        "still running: {status}"
+    );
+
+    drop(stdin);
+    assert!(child.wait().expect("wait").success());
     assert!(env.run(&["quit"]).status.success());
 }

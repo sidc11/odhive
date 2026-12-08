@@ -9,6 +9,12 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **`job_status` for AI tools.** The `odhive mcp` read tool that follows a
+  job a run, change or delete tool started, so an AI tool can tell when a
+  test run is done and read its results. When `odhive mcp` can't sign in to
+  the running service (its API token file missing or readable by others) it
+  now says so instead of "OdHive is not running".
+
 - **`--json` for scripts and AI tools.** Every `odhive` command that prints
   data (`project list`, `source list`, `status`, `db list`, `db snapshot
   list`, `modules list` / `show`, `mail list` / `show`, `test`, `test-watch`,
