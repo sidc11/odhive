@@ -717,7 +717,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "serde_json",
     "repository": "https://github.com/serde-rs/json",
-    "version": "1.0.154"
+    "version": "1.0.157"
   },
   {
     "license": "MIT OR Apache-2.0",
