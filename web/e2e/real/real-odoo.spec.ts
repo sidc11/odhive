@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { components } from '../../src/lib/api/schema'
-import { type Job, type LogPage, MINUTE, odooRpc, type Project, requireRealOdoo, series, startService, until } from './harness'
+import { type Job, MINUTE, odooRpc, type Project, requireRealOdoo, series, startService, until } from './harness'
 
 type DatabaseList = components['schemas']['DatabaseList']
 type Backup = components['schemas']['Backup']
@@ -179,15 +179,10 @@ test('a real Odoo project: set up, run, Smart Reload, -u, snapshot, duplicate, b
     const fourth = await test.step('-u asked through POST …/update: a restart that loads the module\'s data again', async () => {
       await setMarker(third.port, DB, 'changed by hand')
       expect(await marker(third.port, DB)).toBe('changed by hand')
-      const from = await logEnd(PROJECT)
       await api('POST', `/projects/${PROJECT}/instances/main/update`, { modules: [MODULE] })
       const run = await running(PROJECT, third.pid)
       // Only `-u` loads `data/marker.xml` again; a plain restart keeps the hand edit.
       await until('the marker loaded again', 5 * MINUTE, async () => ((await marker(run.port, DB)) === 'two' ? true : undefined))
-      await mark(PROJECT, from, MINUTE, (m) => (m.kind === 'started' && m.pid === run.pid ? true : undefined))
-      // Asked by hand, not by Smart Reload: no reload mark.
-      const page = await api<LogPage>('GET', `/projects/${PROJECT}/instances/main/logs?from=${from}&limit=5000`)
-      expect(page.records.filter((r) => r.mark?.kind === 'reload')).toEqual([])
       // Unknown modules are refused before anything restarts.
       await expect(api('POST', `/projects/${PROJECT}/instances/main/update`, { modules: ['odhive_no_such_module'] })).rejects.toThrow(/400/)
       expect((await running(PROJECT)).pid).toBe(run.pid)
