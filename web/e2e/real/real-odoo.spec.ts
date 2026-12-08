@@ -87,12 +87,31 @@ test('a real Odoo project: set up, run, Smart Reload, -u, snapshot, duplicate, b
     await rpc('ir.config_parameter', 'write', [ids, { value }])
   }
 
+  /**
+   * The attachment's content field: `datas` (base64) on Odoo 19; Odoo 20
+   * dropped it for `raw` (base64 over RPC, read back as `{ content }`).
+   */
+  async function contentField(port: number, db: string): Promise<'datas' | 'raw'> {
+    const fields = (await odooRpc(port, db)('ir.attachment', 'fields_get', [['datas']], { attributes: ['type'] })) as Record<string, unknown>
+    return 'datas' in fields ? 'datas' : 'raw'
+  }
+
+  async function createAttachment(port: number, db: string): Promise<void> {
+    const field = await contentField(port, db)
+    await odooRpc(port, db)('ir.attachment', 'create', [{ name: 'odhive-e2e.txt', [field]: ATTACHMENT }])
+  }
+
   /** The test attachment's content (base64) and filestore path, if it is there. */
-  async function attachment(port: number, db: string): Promise<{ datas: string; store_fname: string } | undefined> {
+  async function attachment(port: number, db: string): Promise<{ content: string; store_fname: string } | undefined> {
+    const field = await contentField(port, db)
     const rows = (await odooRpc(port, db)('ir.attachment', 'search_read', [[['name', '=', 'odhive-e2e.txt']]], {
-      fields: ['datas', 'store_fname'],
-    })) as { datas: string; store_fname: string }[]
-    return rows[0]
+      fields: [field, 'store_fname'],
+    })) as Record<string, unknown>[]
+    const row = rows[0]
+    if (!row) return undefined
+    const value = row[field] as string | { content: string } | false
+    const content = typeof value === 'string' ? value : value ? value.content : ''
+    return { content, store_fname: row.store_fname as string }
   }
 
   try {
@@ -190,9 +209,9 @@ test('a real Odoo project: set up, run, Smart Reload, -u, snapshot, duplicate, b
     })
 
     const fifth = await test.step('snapshot: taken while running, then put back over later changes', async () => {
-      await odooRpc(fourth.port, DB)('ir.attachment', 'create', [{ name: 'odhive-e2e.txt', datas: ATTACHMENT }])
+      await createAttachment(fourth.port, DB)
       const before = await attachment(fourth.port, DB)
-      expect(before?.datas).toBe(ATTACHMENT)
+      expect(before?.content).toBe(ATTACHMENT)
       expect(before?.store_fname, 'kept in the filestore').toBeTruthy()
 
       // The instance runs on the database: refused unless asked to stop it.
@@ -222,7 +241,7 @@ test('a real Odoo project: set up, run, Smart Reload, -u, snapshot, duplicate, b
       expect(back.result.restarted).toEqual(['main'])
       const run = await running(PROJECT, after.pid)
       await until('the database as the snapshot has it', 5 * MINUTE, async () => ((await marker(run.port, DB)) === 'two' ? true : undefined))
-      expect((await attachment(run.port, DB))?.datas).toBe(ATTACHMENT)
+      expect((await attachment(run.port, DB))?.content).toBe(ATTACHMENT)
       // The snapshot is kept until deleted.
       expect((await api<Snapshot[]>('GET', `/projects/${PROJECT}/snapshots`)).map((s) => s.name)).toEqual([snap.name])
       await api('DELETE', `/projects/${PROJECT}/snapshots/${snap.name}`)
