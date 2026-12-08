@@ -143,6 +143,27 @@ impl NewDatabase {
     /// # Errors
     /// [`CreateError::Name`] or [`CreateError::Invalid`].
     pub fn validated(&self) -> Result<Self, CreateError> {
+        let new = self.validated_but_password()?;
+        if self.password.is_empty()
+            || self.password.len() > MAX_PASSWORD_LEN
+            || self.password.contains('\0')
+        {
+            return Err(invalid(
+                "password",
+                format!("use 1-{MAX_PASSWORD_LEN} bytes without NUL"),
+            ));
+        }
+        Ok(new)
+    }
+
+    /// [`Self::validated`] without the password check, so a caller can
+    /// refuse a bad request before it asks for the password. The password
+    /// is copied as is; check the whole request with [`Self::validated`]
+    /// once it is set.
+    ///
+    /// # Errors
+    /// [`CreateError::Name`] or [`CreateError::Invalid`].
+    pub fn validated_but_password(&self) -> Result<Self, CreateError> {
         validate_new_db_name(&self.name)?;
         if !is_language(&self.language) {
             return Err(invalid(
@@ -175,15 +196,6 @@ impl NewDatabase {
                 format!(
                     "use 1-{MAX_LOGIN_LEN} characters without control characters or leading/trailing spaces"
                 ),
-            ));
-        }
-        if self.password.is_empty()
-            || self.password.len() > MAX_PASSWORD_LEN
-            || self.password.contains('\0')
-        {
-            return Err(invalid(
-                "password",
-                format!("use 1-{MAX_PASSWORD_LEN} bytes without NUL"),
             ));
         }
         let mut modules: Vec<String> = Vec::new();
@@ -788,6 +800,37 @@ mod unit_tests {
         let mut n = NewDatabase::new("shop");
         n.modules = (0..=MAX_MODULES).map(|i| format!("m{i}")).collect();
         assert!(n.validated().is_err());
+    }
+
+    #[test]
+    fn everything_but_the_password_can_be_checked_first() {
+        let mut n = NewDatabase::new("shop");
+        n.password = String::new();
+        n.country = Some("be".into());
+        let checked = n.validated_but_password().expect("fields are fine");
+        assert_eq!(checked.country.as_deref(), Some("BE"));
+        assert!(checked.password.is_empty());
+        assert!(matches!(
+            n.validated(),
+            Err(CreateError::Invalid {
+                field: "password",
+                ..
+            })
+        ));
+        n.password = "\0".into();
+        assert!(n.validated().is_err());
+        n.password = "x".repeat(MAX_PASSWORD_LEN + 1);
+        assert!(n.validated().is_err());
+
+        let mut n = NewDatabase::new("bad name");
+        n.password = String::new();
+        assert!(matches!(
+            n.validated_but_password(),
+            Err(CreateError::Name(_))
+        ));
+        let mut n = NewDatabase::new("shop");
+        n.modules = vec!["Sale".into()];
+        assert!(n.validated_but_password().is_err());
     }
 
     #[test]

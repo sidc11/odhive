@@ -8,7 +8,15 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+# Unsound advisories anywhere in the graph, not only in direct dependencies.
+unsound = "all"
+ignore = [
+  # glib 0.18 `VariantStrIter` unsound (GHSA-wrw7-89jp-8q8g). Tauri 2 pins
+  # GTK3 / gtk-rs 0.18, so glib 0.20 can't be taken; no crate in this lock
+  # file calls `VariantStrIter` (only glib's own sources name it). Drop this
+  # when Tauri leaves GTK3.
+  { id = "RUSTSEC-2024-0429", reason = "glib 0.18 pinned by Tauri's GTK3 stack; VariantStrIter not used" },
+]
 
 [licenses]
 version = 2

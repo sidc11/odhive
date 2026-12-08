@@ -229,6 +229,11 @@ notes of its GitHub release and of the desktop app's update dialog.
   and on `odhive token rotate`; an old cookie is refused after either. The
   token stays in its `0600` file and in bearer headers only.
 
+- **`odhive db create` no longer builds the request with a placeholder
+  password.** Everything but the admin password is checked before it is
+  asked for, then the whole request once it is set. The web tooling's
+  `minimatch` moved to 11.0.11 (GHSA-3924-r96c-gp9w).
+
 ## [0.1.0] - 2026-12-01
 
 The first release: a local manager for Odoo 19 and 20 development on Linux
