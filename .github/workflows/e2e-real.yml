@@ -7,7 +7,10 @@ name: E2E on real Odoo
 # a test addon's Odoo tests through OdHive's test runner (M19:
 # web/e2e/real/test-runner.spec.ts, its results against Odoo's summary), and
 # switches between two feature branches (M20: web/e2e/real/features.spec.ts,
-# each on its own database, `-u` of only the changed modules). The
+# each on its own database, `-u` of only the changed modules), and restores
+# a production-like database at the `anonymize` safety level, then checks it
+# sends no mail, runs no cron and calls no payment provider (M17:
+# web/e2e/real/client-safe.spec.ts). The
 # `container` job runs a project of each series on an OdHive PostgreSQL
 # container instead (rootless Podman for 19.0, Docker for 20.0), with no
 # PostgreSQL server on the runner started (web/e2e/real/container.spec.ts).
