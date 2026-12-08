@@ -74,22 +74,29 @@ export function processesOf(needle: string, groups: Set<number>): string[] {
   return found
 }
 
-/** Odoo's JSON-RPC on `port`, as the admin (password `admin`) of `db`. */
-export function odooRpc(port: number, db: string) {
-  const call = async (service: string, method: string, args: unknown[]): Promise<unknown> => {
-    const res = await fetch(`http://127.0.0.1:${port}/jsonrpc`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', id: 1, params: { service, method, args } }),
-    })
-    const reply = (await res.json()) as { result?: unknown; error?: { data?: { message?: string } } }
-    if (reply.error) throw new Error(reply.error.data?.message ?? JSON.stringify(reply.error))
-    return reply.result
-  }
+/** One call to Odoo's JSON-RPC service on `port`. */
+async function jsonRpc(port: number, service: string, method: string, args: unknown[]): Promise<unknown> {
+  const res = await fetch(`http://127.0.0.1:${port}/jsonrpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'call', id: 1, params: { service, method, args } }),
+  })
+  const reply = (await res.json()) as { result?: unknown; error?: { data?: { message?: string } } }
+  if (reply.error) throw new Error(reply.error.data?.message ?? JSON.stringify(reply.error))
+  return reply.result
+}
+
+/** Odoo's answer to a login on `db`: the user id, or `false` when refused. */
+export async function odooLogin(port: number, db: string, login: string, password: string): Promise<number | false> {
+  return (await jsonRpc(port, 'common', 'login', [db, login, password])) as number | false
+}
+
+/** Odoo's JSON-RPC on `port`, as the admin of `db` (password `admin` unless given). */
+export function odooRpc(port: number, db: string, password = 'admin') {
   return async (model: string, method: string, args: unknown[], kwargs: Record<string, unknown> = {}): Promise<unknown> => {
-    const uid = await call('common', 'login', [db, 'admin', 'admin'])
+    const uid = await odooLogin(port, db, 'admin', password)
     if (typeof uid !== 'number') throw new Error(`login to ${db} refused`)
-    return call('object', 'execute_kw', [db, uid, 'admin', model, method, args, kwargs])
+    return jsonRpc(port, 'object', 'execute_kw', [db, uid, password, model, method, args, kwargs])
   }
 }
 
