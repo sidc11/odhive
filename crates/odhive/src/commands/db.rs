@@ -334,9 +334,10 @@ fn make_safe_body(a: &DbMakeSafeArgs) -> Value {
 
 // ---------------------------------------------------------------- create
 
-/// The request for `a` with `password`, checked and normalized as the API
-/// does (country upper-cased, `base` and duplicate modules dropped).
-fn new_database(a: &DbCreateArgs, password: String) -> anyhow::Result<db::NewDatabase> {
+/// The request for `a` without its admin password, checked and normalized as
+/// the API does (country upper-cased, `base` and duplicate modules dropped),
+/// so a bad request is refused before the password is asked for.
+fn new_database(a: &DbCreateArgs) -> anyhow::Result<db::NewDatabase> {
     let mut new = db::NewDatabase::new(&a.name);
     if let Some(language) = &a.language {
         new.language.clone_from(language);
@@ -346,22 +347,21 @@ fn new_database(a: &DbCreateArgs, password: String) -> anyhow::Result<db::NewDat
     if let Some(login) = &a.login {
         new.login.clone_from(login);
     }
-    new.password = password;
     new.modules = a
         .modules
         .iter()
         .map(|m| m.trim().to_owned())
         .filter(|m| !m.is_empty())
         .collect();
-    Ok(new.validated()?)
+    Ok(new.validated_but_password()?)
 }
 
 async fn create(c: &Client, a: &DbCreateArgs) -> anyhow::Result<ExitCode> {
     check_project(&a.project)?;
     // Everything but the password is checked before it is asked for.
-    new_database(a, "checked later".into())?;
-    let password = admin_password(a.password_stdin).await?;
-    let new = new_database(a, password)?;
+    let mut new = new_database(a)?;
+    new.password = admin_password(a.password_stdin).await?;
+    let new = new.validated()?;
     let job = job(
         c,
         Method::POST,
@@ -750,31 +750,27 @@ mod tests {
         ];
         a.country = Some("be".into());
         a.language = Some("fr_BE".into());
-        let new = new_database(&a, "pw".into()).expect("valid");
+        let new = new_database(&a).expect("valid");
         assert_eq!(new.modules, ["sale", "stock"]);
         assert_eq!(new.country.as_deref(), Some("BE"));
         assert_eq!(new.language, "fr_BE");
         assert_eq!(new.login, "admin");
-        assert_eq!(new.password, "pw");
 
         for bad in ["bad name", "", "x", "../etc"] {
-            assert!(
-                new_database(&create_args(bad), "pw".into()).is_err(),
-                "{bad:?}"
-            );
+            assert!(new_database(&create_args(bad)).is_err(), "{bad:?}");
         }
         let mut a = create_args("shop_main");
         a.country = Some("Belgium".into());
-        assert!(new_database(&a, "pw".into()).is_err());
+        assert!(new_database(&a).is_err());
         let mut a = create_args("shop_main");
         a.language = Some("french".into());
-        assert!(new_database(&a, "pw".into()).is_err());
+        assert!(new_database(&a).is_err());
         let mut a = create_args("shop_main");
         a.login = Some(" admin".into());
-        assert!(new_database(&a, "pw".into()).is_err());
+        assert!(new_database(&a).is_err());
         let mut a = create_args("shop_main");
         a.modules = vec!["Not-A-Module".into()];
-        assert!(new_database(&a, "pw".into()).is_err());
+        assert!(new_database(&a).is_err());
     }
 
     #[test]
