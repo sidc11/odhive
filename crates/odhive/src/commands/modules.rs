@@ -17,7 +17,7 @@ use odhive_core::names::validate_project_name;
 use odhive_server::api::modules::{ModuleDatabase, ModuleDetail, ModuleIndexList};
 
 use super::mail::{clean_line, cut, encode};
-use super::{say, table_lines};
+use super::{print_json, say, table_lines};
 use crate::cli::{
     ModuleSourceArg, ModuleStateArg, ModulesCommand, ModulesListArgs, ModulesShowArgs,
 };
@@ -89,6 +89,10 @@ fn list_path(a: &ModulesListArgs) -> anyhow::Result<String> {
 
 async fn list(c: &Client, a: &ModulesListArgs) -> anyhow::Result<ExitCode> {
     let page: ModuleIndexList = c.get(&list_path(a)?).await?.json()?;
+    if a.json.json {
+        print_json(&page)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     for line in render_list(&page, a) {
         say(line);
     }
@@ -251,6 +255,10 @@ fn names(list: &[String]) -> String {
 async fn show(c: &Client, a: &ModulesShowArgs) -> anyhow::Result<ExitCode> {
     let path = module_path(&a.project, &a.module)?;
     let detail: ModuleDetail = c.get(&path).await?.json()?;
+    if a.json.json {
+        print_json(&detail)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     for line in render_show(&detail, &a.project) {
         say(line);
     }

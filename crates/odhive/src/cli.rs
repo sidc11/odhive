@@ -189,7 +189,7 @@ pub enum ProjectCommand {
     /// Create or update a project's venv and install its requirements.
     Setup(ProjectSetupArgs),
     /// List projects.
-    List,
+    List(JsonArg),
     /// Unregister a project. Its folder is kept.
     Remove {
         /// Project name.
@@ -327,7 +327,7 @@ pub enum SourceCommand {
         version: OdooVersion,
     },
     /// List sources.
-    List,
+    List(JsonArg),
     /// Unregister a source. Its files are kept.
     Remove {
         /// Source id.
@@ -360,6 +360,8 @@ pub struct StatusArgs {
     /// `<project>` or `<project>#<instance>`; all projects when omitted.
     #[arg(value_name = "PROJECT[#INSTANCE]")]
     pub target: Option<Target>,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Args)]
@@ -394,6 +396,8 @@ pub struct TestWatchArgs {
     /// `on` or `off`; without it, shows the current state.
     #[arg(value_enum)]
     pub state: Option<OnOff>,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Subcommand)]
@@ -577,7 +581,7 @@ pub struct InstallArgs {
 #[derive(Debug, Subcommand)]
 pub enum DbCommand {
     /// List the databases the project's Odoo offers.
-    List(ProjectArg),
+    List(ListArgs),
     /// Create an Odoo database. The admin password is asked for on the
     /// terminal (or read from stdin with `--password-stdin`), never taken
     /// as an argument.
@@ -598,6 +602,23 @@ pub enum DbCommand {
     /// Take, list, restore and delete instant restore points.
     #[command(subcommand)]
     Snapshot(SnapshotCommand),
+}
+
+/// `--json` on a command that prints data.
+#[derive(Debug, Args)]
+pub struct JsonArg {
+    /// Print the answer as JSON (the schema of the service API's answer)
+    /// instead of text, for scripts and AI tools.
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct ListArgs {
+    /// Project name.
+    pub project: String,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Args)]
@@ -775,7 +796,7 @@ pub enum SnapshotCommand {
     /// Take a snapshot of a database.
     Create(SnapshotCreateArgs),
     /// List a project's snapshots.
-    List(ProjectArg),
+    List(ListArgs),
     /// Put a database back as it was when the snapshot was taken.
     Restore(SnapshotRestoreArgs),
     /// Delete a snapshot.
@@ -861,6 +882,8 @@ pub struct MailListArgs {
     /// Number of mails to show (1–500).
     #[arg(short = 'n', long, default_value_t = 20, value_parser = clap::value_parser!(u16).range(1..=500))]
     pub limit: u16,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Args)]
@@ -871,7 +894,7 @@ pub struct MailShowArgs {
     pub id: Option<String>,
     /// Print the whole message as received (`.eml`), e.g. to save it with
     /// `> mail.eml`.
-    #[arg(long, conflicts_with_all = ["html", "headers"])]
+    #[arg(long, conflicts_with_all = ["html", "headers", "json"])]
     pub raw: bool,
     /// Print the HTML body's source instead of the text.
     #[arg(long)]
@@ -879,6 +902,11 @@ pub struct MailShowArgs {
     /// Also print every header.
     #[arg(long)]
     pub headers: bool,
+    /// Print the parsed message as JSON (the schema of the service API's
+    /// answer: headline, every header, text and HTML body, attachments)
+    /// instead of text, for scripts and AI tools.
+    #[arg(long, conflicts_with_all = ["html", "headers"])]
+    pub json: bool,
 }
 
 #[derive(Debug, Args)]
@@ -950,6 +978,8 @@ pub struct ModulesListArgs {
     /// Read only this database (one the project's instances use).
     #[arg(short, long, value_name = "NAME")]
     pub database: Option<String>,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Args)]
@@ -958,13 +988,15 @@ pub struct ModulesShowArgs {
     pub project: String,
     /// Technical name of the module (its folder name).
     pub module: String,
+    #[command(flatten)]
+    pub json: JsonArg,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum PgCommand {
     /// List OdHive's PostgreSQL containers with their state, version, port,
     /// data size and the projects using them.
-    List,
+    List(JsonArg),
     /// Create a PostgreSQL container from the pinned official image (pulled
     /// when needed), published on 127.0.0.1 only. It is not started.
     Create(PgCreateArgs),
@@ -1011,7 +1043,7 @@ pub enum OdooContainerCommand {
     /// List each project's Odoo containers (instances and the tool
     /// container) and venv volume, with the projects set to run Odoo in a
     /// container.
-    List,
+    List(JsonArg),
     /// Remove a project's Odoo containers and venv volume (refused while one
     /// of its instances runs). The image stays; `odhive project setup` makes
     /// the venv again.

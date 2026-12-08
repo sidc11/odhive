@@ -35,7 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 use super::project::print_setup_event;
 use super::run::{Output, Prompt, Signals};
 use super::source::{edition, print_clone_event};
-use super::{note, say, table};
+use super::{note, print_json, say, table};
 use crate::cli::{Command, EnvArgs, ProjectAddArgs, ProjectCommand, SourceCommand};
 use crate::client::{API, Client, REQUEST_TIMEOUT, SLOW_TIMEOUT};
 
@@ -51,7 +51,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
             say(format!("ready: `odhive start {}`", args.name));
             ExitCode::SUCCESS
         }
-        Command::Project(ProjectCommand::List) => project_list(c).await?,
+        Command::Project(ProjectCommand::List(a)) => project_list(c, a.json).await?,
         Command::Project(ProjectCommand::Remove { name }) => project_remove(c, name).await?,
         Command::Source(SourceCommand::Add {
             path,
@@ -63,7 +63,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
             ExitCode::SUCCESS
         }
         Command::Source(SourceCommand::Clone { version }) => source_clone(c, *version).await?,
-        Command::Source(SourceCommand::List) => source_list(c).await?,
+        Command::Source(SourceCommand::List(a)) => source_list(c, a.json).await?,
         Command::Source(SourceCommand::Remove { id }) => source_remove(c, id).await?,
         Command::Start(args) => {
             run(
@@ -84,7 +84,7 @@ pub async fn dispatch(c: &Client, command: &Command) -> anyhow::Result<Option<Ex
             .await?
         }
         Command::Stop(args) => stop(c, &args.target).await?,
-        Command::Status(args) => status(c, args.target.as_ref()).await?,
+        Command::Status(args) => status(c, args.target.as_ref(), args.json.json).await?,
         Command::Logs(args) => {
             return logs(c, &args.target.target, args.follow, args.lines).await;
         }
@@ -173,8 +173,12 @@ async fn source_clone(c: &Client, version: OdooVersion) -> anyhow::Result<ExitCo
     Ok(ExitCode::SUCCESS)
 }
 
-async fn source_list(c: &Client) -> anyhow::Result<ExitCode> {
+async fn source_list(c: &Client, json: bool) -> anyhow::Result<ExitCode> {
     let list = sources(c).await?;
+    if json {
+        print_json(&list)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if list.is_empty() {
         say("no sources; add one with `odhive source add <path>` or `odhive source clone 19.0`");
         return Ok(ExitCode::SUCCESS);
@@ -522,8 +526,12 @@ fn is_running(i: &InstanceView) -> bool {
     i.external.is_some() || i.live.as_ref().is_some_and(|l| l.status.pid().is_some())
 }
 
-async fn project_list(c: &Client) -> anyhow::Result<ExitCode> {
+async fn project_list(c: &Client, json: bool) -> anyhow::Result<ExitCode> {
     let list = projects(c).await?;
+    if json {
+        print_json(&list)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if list.is_empty() {
         say("no projects; create one with `odhive project add <name> --source <id|path>`");
         return Ok(ExitCode::SUCCESS);
@@ -604,11 +612,15 @@ fn instance_path(owner: &PortOwner, action: &str) -> String {
     )
 }
 
-async fn status(c: &Client, target: Option<&Target>) -> anyhow::Result<ExitCode> {
+async fn status(c: &Client, target: Option<&Target>, json: bool) -> anyhow::Result<ExitCode> {
     let list = match target {
         Some(t) => vec![project(c, &t.project).await?],
         None => projects(c).await?,
     };
+    if json {
+        print_json(&status_json(list, target)?)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if list.is_empty() {
         say("no projects; create one with `odhive project add <name> --source <id|path>`");
         return Ok(ExitCode::SUCCESS);
@@ -662,6 +674,20 @@ async fn status(c: &Client, target: Option<&Target>) -> anyhow::Result<ExitCode>
         );
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// `odhive status --json`: always a list of projects (the API's `Project`),
+/// with only the asked instance kept for `<project>#<instance>`.
+fn status_json(mut list: Vec<Project>, target: Option<&Target>) -> anyhow::Result<Vec<Project>> {
+    if let Some(t) = target
+        && let Some(id) = &t.instance
+    {
+        for p in &mut list {
+            select(p, t)?;
+            p.instances.retain(|i| i.id == *id);
+        }
+    }
+    Ok(list)
 }
 
 fn state_text(s: &Status) -> &'static str {

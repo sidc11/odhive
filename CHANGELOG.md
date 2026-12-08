@@ -9,6 +9,13 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **`--json` for scripts and AI tools.** Every `odhive` command that prints
+  data (`project list`, `source list`, `status`, `db list`, `db snapshot
+  list`, `modules list` / `show`, `mail list` / `show`, `test`, `test-watch`,
+  `feature list`, `pg list`, `odoo-container list`) takes `--json` and prints
+  the service API's answer, with characters a terminal could act on
+  escaped. `docs/llms.txt` tells AI tools how to use OdHive safely.
+
 - **Project presets.** **Share this setup** on a project page exports its
   setup as `odhive-preset.toml`: Odoo version and edition, addons
   repositories and branches, Python, where Odoo and PostgreSQL run,

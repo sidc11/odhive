@@ -8,7 +8,6 @@
 //! `--stash`, refused before anything stops. Feature jobs cannot be
 //! cancelled (a switch half done always ends switched or put back).
 
-use std::io::Write as _;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,7 +22,7 @@ use odhive_server::jobs::JobResult;
 use serde_json::{Value, json};
 
 use super::db::{ask, instances_note, job, print_safety};
-use super::{note, say, table_lines};
+use super::{note, print_json, say, table_lines};
 use crate::cli::{
     FeatureCommand, FeatureFinishArgs, FeatureListArgs, FeatureNewArgs, FeatureSwitchArgs,
 };
@@ -74,9 +73,7 @@ async fn list(c: &Client, a: &FeatureListArgs) -> anyhow::Result<ExitCode> {
     check_project(&a.project)?;
     let list = feature_list(c, &a.project).await?;
     if a.json {
-        let text = serde_json::to_string_pretty(&list).context("could not encode the list")?;
-        let mut out = std::io::stdout().lock();
-        let _ = writeln!(out, "{text}");
+        print_json(&list)?;
         return Ok(ExitCode::SUCCESS);
     }
     for problem in list["repos"]["problems"].as_array().into_iter().flatten() {

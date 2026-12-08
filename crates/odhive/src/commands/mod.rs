@@ -79,6 +79,11 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             Command::Preset(cmd) => preset::run(&client, cmd).await,
             Command::Project(ProjectCommand::Add(args)) => preset::create(&client, &args).await,
             Command::OdooContainer(cmd) => odoo_container::run(&client, cmd).await,
+            Command::Project(ProjectCommand::List(_))
+            | Command::Source(SourceCommand::List(_))
+            | Command::Status(_) => remote::dispatch(&client, &command)
+                .await?
+                .context("the service answers lists and states"),
             Command::Project(ProjectCommand::RunOdoo(args)) => {
                 odoo_container::run_odoo(&client, &args).await
             }
@@ -96,7 +101,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
     match command {
         Command::Project(ProjectCommand::Add(args)) => project::add(&mut ctx, args).await,
         Command::Project(ProjectCommand::Setup(args)) => project::setup(&mut ctx, args).await,
-        Command::Project(ProjectCommand::List) => project::list(&ctx),
+        Command::Project(ProjectCommand::List(_)) => project::list(&ctx),
         Command::Project(ProjectCommand::Remove { name }) => project::remove(&mut ctx, &name),
         Command::Source(SourceCommand::Add {
             path,
@@ -108,7 +113,7 @@ pub async fn dispatch(command: Command, port: u16) -> anyhow::Result<ExitCode> {
             enterprise.then_some(odoo_version).flatten(),
         ),
         Command::Source(SourceCommand::Clone { version }) => source::clone(&mut ctx, version).await,
-        Command::Source(SourceCommand::List) => source::list(&ctx),
+        Command::Source(SourceCommand::List(_)) => source::list(&ctx),
         Command::Source(SourceCommand::Remove { id }) => source::remove(&mut ctx, &id),
         Command::Start(args) => {
             run::start(&ctx, &args.target.target, args.quiet, args.anyway).await
@@ -150,6 +155,16 @@ fn needs_service(command: &Command) -> bool {
         // A preset is reviewed and imported by the service only.
         return args.preset.is_some();
     }
+    // `--json` prints the service API's answer, so the schema is the same
+    // whichever way it is asked (API, MCP, CLI).
+    if let Command::Project(ProjectCommand::List(a)) | Command::Source(SourceCommand::List(a)) =
+        command
+    {
+        return a.json;
+    }
+    if let Command::Status(a) = command {
+        return a.json.json;
+    }
     matches!(
         command,
         Command::Db(_)
@@ -178,6 +193,55 @@ pub fn note(line: impl std::fmt::Display) {
 pub fn say(line: impl std::fmt::Display) {
     let mut out = std::io::stdout().lock();
     let _ = writeln!(out, "{line}");
+}
+
+/// Prints `value` to stdout as pretty JSON (`--json`). The schema is the
+/// one the service API answers with (its OpenAPI document), so a script or
+/// an AI tool reads the same fields whichever way it asks.
+pub fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
+    say(json_text(value)?);
+    Ok(())
+}
+
+/// `value` as pretty JSON, with every character a terminal could act on
+/// (controls, bidirectional and invisible format characters) written as a
+/// `\uXXXX` escape: the text reads back the same, but nothing of it (mail,
+/// logs, module manifests are written by others) reaches the terminal raw.
+pub fn json_text(value: &impl serde::Serialize) -> anyhow::Result<String> {
+    let text =
+        serde_json::to_string_pretty(value).context("could not encode the answer as JSON")?;
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        // Outside strings the pretty JSON is ASCII and line breaks only, and
+        // inside them serde already escapes C0 controls: any other unsafe
+        // character is inside a string, where an escape is valid.
+        if (c.is_control() && c != '\n') || is_format(c) {
+            let mut units = [0u16; 2];
+            for u in c.encode_utf16(&mut units) {
+                out.push_str(&format!("\\u{u:04x}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Bidirectional embeddings, overrides and isolates and the invisible
+/// format characters (zero-width marks, soft hyphen, BOM).
+fn is_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+    )
 }
 
 /// Prints a table with left-aligned columns.
@@ -211,4 +275,33 @@ pub fn table_lines(header: &[&str], rows: &[Vec<String>]) -> Vec<String> {
         out.push(line(row.iter().map(String::as_str).collect()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::json_text;
+
+    #[test]
+    fn json_output_escapes_what_a_terminal_could_act_on_and_reads_back_the_same() {
+        let value = json!({
+            "subject": "pay \u{202E}fdp.exe\u{1b}[2J\u{7f}\u{9b}31m zero\u{200B}width\u{FEFF}",
+            "lines": ["a\nb\tc", "caf\u{e9} \u{1F41D}"],
+        });
+        let text = json_text(&value).expect("encodes");
+        for c in text.chars() {
+            assert!(
+                c == '\n' || !(c.is_control() || super::is_format(c)),
+                "{c:?} left raw in {text}"
+            );
+        }
+        assert!(text.contains("\\u202e") && text.contains("\\u007f") && text.contains("\\u009b"));
+        assert!(
+            text.contains("caf\u{e9} \u{1F41D}"),
+            "other text stays as it is"
+        );
+        let back: Value = serde_json::from_str(&text).expect("still JSON");
+        assert_eq!(back, value);
+    }
 }

@@ -19,7 +19,7 @@ use serde_json::json;
 
 use super::db::{ask, is_yes, size};
 use super::remote::follow_job;
-use super::{note, say, table};
+use super::{note, print_json, say, table};
 use crate::cli::{
     EnvArgs, OdooContainerCommand, OdooContainerRebuildArgs, OdooContainerRemoveArgs, OdooPlace,
     ProjectRunOdooArgs,
@@ -32,7 +32,7 @@ const OFF: &str = "Containers are off: OdHive does not talk to Docker / Podman. 
 
 pub async fn run(c: &Client, cmd: OdooContainerCommand) -> anyhow::Result<ExitCode> {
     match cmd {
-        OdooContainerCommand::List => list(c).await,
+        OdooContainerCommand::List(a) => list(c, a.json).await,
         OdooContainerCommand::Remove(a) => remove(c, &a).await,
         OdooContainerCommand::Rebuild(a) => rebuild(c, &a).await,
     }
@@ -44,8 +44,12 @@ async fn fetch(c: &Client) -> anyhow::Result<OdooContainers> {
 
 // ------------------------------------------------------------------ list
 
-async fn list(c: &Client) -> anyhow::Result<ExitCode> {
+async fn list(c: &Client, json: bool) -> anyhow::Result<ExitCode> {
     let all = fetch(c).await?;
+    if json {
+        print_json(&all)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     if !all.enabled {
         say(OFF);
         return Ok(ExitCode::SUCCESS);

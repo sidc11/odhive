@@ -119,6 +119,37 @@ mod tests {
     }
 
     #[test]
+    fn every_command_that_prints_data_takes_json() {
+        for args in [
+            &["project", "list"][..],
+            &["source", "list"],
+            &["status"],
+            &["status", "shop#main"],
+            &["db", "list", "shop"],
+            &["db", "snapshot", "list", "shop"],
+            &["mail", "list", "shop"],
+            &["mail", "show", "shop"],
+            &["modules", "list", "shop"],
+            &["modules", "show", "shop", "sale"],
+            &["test", "shop", "-m", "sale"],
+            &["test-watch", "shop"],
+            &["feature", "list", "shop"],
+            &["pg", "list"],
+            &["odoo-container", "list"],
+        ] {
+            let mut all = vec!["odhive"];
+            all.extend_from_slice(args);
+            all.push("--json");
+            assert!(Cli::try_parse_from(&all).is_ok(), "{all:?}");
+        }
+        // Commands that change something print progress, not data.
+        assert!(Cli::try_parse_from(["odhive", "stop", "shop", "--json"]).is_err());
+        assert!(
+            Cli::try_parse_from(["odhive", "mail", "show", "shop", "--json", "--html"]).is_err()
+        );
+    }
+
+    #[test]
     fn mcp_install_prints_for_a_known_client_and_never_writes() {
         use crate::cli::{McpArgs, McpClientArg, McpCommand};
         use odhive_core::mcp::setup::McpClient;
@@ -385,7 +416,10 @@ mod tests {
                 other => Err(format!("{other:?}")),
             }
         };
-        assert!(matches!(parse(&["list"]), Ok(OdooContainerCommand::List)));
+        assert!(matches!(
+            parse(&["list"]),
+            Ok(OdooContainerCommand::List(_))
+        ));
         let Ok(OdooContainerCommand::Remove(r)) = parse(&["remove", "shop"]) else {
             panic!("remove");
         };
@@ -490,7 +524,7 @@ mod tests {
                 other => Err(format!("{other:?}")),
             }
         };
-        assert!(matches!(parse(&["list"]), Ok(PgCommand::List)));
+        assert!(matches!(parse(&["list"]), Ok(PgCommand::List(_))));
         let Ok(PgCommand::Create(c)) =
             parse(&["create", "pg16", "--version", "16", "--port", "15500"])
         else {
@@ -521,6 +555,53 @@ mod tests {
 
     /// Every `odhive …` line in the README's shell blocks is a command this
     /// CLI accepts, so the README can't drift from the flags.
+    /// `docs/llms.txt` tells AI tools which commands print JSON: each one
+    /// parses, and every `--json` the parser has is on the page.
+    #[test]
+    fn llms_txt_commands_parse_and_list_every_json_command() {
+        let page = include_str!("../../../docs/llms.txt");
+        let mut in_sh = false;
+        let mut listed = Vec::new();
+        for line in page.lines() {
+            if line.starts_with("```") {
+                in_sh = line == "```sh";
+                continue;
+            }
+            if !in_sh || !line.starts_with("odhive") {
+                continue;
+            }
+            let args: Vec<&str> = line.split_whitespace().collect();
+            if let Err(e) = Cli::try_parse_from(&args) {
+                panic!("llms.txt command `{line}` doesn't parse: {e}");
+            }
+            assert!(args.contains(&"--json"), "{line}");
+            listed.push(args[1..args.len() - 1].join(" "));
+        }
+        let mut with_json = Vec::new();
+        json_commands(&Cli::command(), &mut Vec::new(), &mut with_json);
+        assert!(with_json.len() >= 14, "{with_json:?}");
+        for path in with_json {
+            assert!(
+                listed
+                    .iter()
+                    .any(|l| l == &path || l.starts_with(&format!("{path} "))),
+                "`odhive {path} --json` missing from docs/llms.txt"
+            );
+        }
+        assert!(page.contains("odhive mcp install --client claude-code"));
+    }
+
+    fn json_commands(cmd: &clap::Command, path: &mut Vec<String>, out: &mut Vec<String>) {
+        if cmd.get_arguments().any(|a| a.get_id() == "json") {
+            out.push(path.join(" "));
+        }
+        for sub in cmd.get_subcommands() {
+            path.push(sub.get_name().to_owned());
+            json_commands(sub, path, out);
+            path.pop();
+        }
+    }
+
     #[test]
     fn readme_commands_parse() {
         let readme = include_str!("../../../README.md");

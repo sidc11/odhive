@@ -2730,3 +2730,79 @@ fn mcp_asks_the_developer_in_odhive_when_the_client_has_no_form() {
     kill_process(run.pid(), Signal::INT).expect("SIGINT");
     assert!(run.finish().0);
 }
+
+#[test]
+fn json_output_prints_the_service_api_answer_with_nothing_raw_for_the_terminal() {
+    let env = Env::new();
+    let _guard = ServiceGuard(&env);
+    let dir = env.project("shop", &[("main", 18_976, 18_977, &[])]);
+    let mut p = ProjectConfig::load(&dir).expect("load");
+    p.mail.catch = true;
+    p.mail.port = Some(18_978);
+    p.save(&dir).expect("save");
+    let json = |args: &[&str]| -> serde_json::Value {
+        let out = env.ok(args);
+        serde_json::from_str(&out).unwrap_or_else(|e| panic!("{args:?}: {e}: {out}"))
+    };
+
+    // `--json` on a list the CLI can read itself still asks the service
+    // (started for it), so the schema is the API's.
+    let projects = json(&["--port", "18975", "project", "list", "--json"]);
+    assert!(service_state(&env).is_some(), "the service was started");
+    assert_eq!(projects[0]["name"], "shop", "{projects}");
+    assert_eq!(projects[0]["instances"][0]["id"], "main", "{projects}");
+    let sources = json(&["source", "list", "--json"]);
+    assert_eq!(sources[0]["id"], "odoo-19.0", "{sources}");
+    let status = json(&["status", "--json"]);
+    assert_eq!(status[0]["name"], "shop", "{status}");
+    let status = json(&["status", "shop#main", "--json"]);
+    assert_eq!(status.as_array().map(Vec::len), Some(1), "{status}");
+    assert_eq!(status[0]["instances"].as_array().map(Vec::len), Some(1));
+    let err = env.fails(&["status", "shop#nope", "--json"]);
+    assert!(err.contains("no instance"), "{err}");
+    // Text stays text.
+    assert!(env.ok(&["status"]).contains("INSTANCE"));
+
+    // Text written by others reaches the terminal escaped, and reads back
+    // the same.
+    send_mail(
+        18_978,
+        &["admin@example.com"],
+        "From: noreply@example.com\r\nTo: admin@example.com\r\nSubject: pay \u{202e}fdp.exe \x1b[31mnow\r\n\r\nHello\u{200b}there",
+    );
+    let out = env.ok(&["mail", "list", "shop", "--json"]);
+    assert!(
+        !out.contains('\u{202e}') && !out.contains('\x1b') && out.contains("\\u202e"),
+        "{out:?}"
+    );
+    let page: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert_eq!(page["total"], 1, "{page}");
+    let subject = page["mails"][0]["subject"].as_str().expect("subject");
+    assert!(subject.contains("\u{202e}fdp.exe"), "{subject:?}");
+    let id = page["mails"][0]["id"].as_str().expect("id").to_owned();
+    let out = env.ok(&["mail", "show", "shop", &id, "--json"]);
+    assert!(!out.contains('\u{200b}'), "{out:?}");
+    let mail: serde_json::Value = serde_json::from_str(&out).expect("json");
+    assert!(
+        mail["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("Hello\u{200b}there")),
+        "{mail}"
+    );
+    let err = env.fails(&["mail", "show", "shop", &id, "--json", "--raw"]);
+    assert!(err.contains("cannot be used with"), "{err}");
+
+    // Every other list answers JSON too.
+    assert_eq!(json(&["pg", "list", "--json"])["enabled"], false);
+    assert_eq!(
+        json(&["odoo-container", "list", "--json"])["enabled"],
+        false
+    );
+    assert_eq!(
+        json(&["db", "snapshot", "list", "shop", "--json"]),
+        serde_json::json!([])
+    );
+    assert_eq!(json(&["test-watch", "shop", "--json"])["enabled"], false);
+
+    assert!(env.run(&["quit"]).status.success());
+}
