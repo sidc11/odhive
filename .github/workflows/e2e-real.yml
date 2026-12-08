@@ -3,7 +3,9 @@ name: E2E on real Odoo
 # Nightly and on demand: the real `odhive` binary sets up, runs and stops
 # projects on a fresh shallow clone of Odoo Community 19.0 and 20.0 against
 # the runner's PostgreSQL, through the API (web/e2e/real/: a minimal project
-# and a client-like one on Sales and Inventory, sharing the clone), and runs
+# — Smart Reload, the module browser, `-u` through `POST …/update`, a snapshot
+# and its restore, a duplicate, a backup and its restore — and a client-like
+# one on Sales and Inventory, sharing the clone), and runs
 # a test addon's Odoo tests through OdHive's test runner (M19:
 # web/e2e/real/test-runner.spec.ts, its results against Odoo's summary), and
 # switches between two feature branches (M20: web/e2e/real/features.spec.ts,
