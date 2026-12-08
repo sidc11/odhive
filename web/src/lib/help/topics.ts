@@ -695,9 +695,28 @@ export const HELP_TOPICS: HelpTopic[] = [
   {
     id: 'ai-tools',
     group: 'How to',
-    title: 'Connect an AI tool',
+    title: 'Use OdHive from AI tools',
     summary: 'Let Claude Code, Cursor, VS Code or another MCP client use OdHive, within the permissions you choose.',
-    keywords: ['ai', 'mcp', 'claude', 'claude code', 'cursor', 'vscode', 'copilot', 'windsurf', 'codex', 'gemini', 'agent', 'assistant'],
+    keywords: [
+      'ai',
+      'mcp',
+      'claude',
+      'claude code',
+      'cursor',
+      'vscode',
+      'copilot',
+      'windsurf',
+      'codex',
+      'gemini',
+      'agent',
+      'assistant',
+      'connect an ai tool',
+      'ai activity',
+      'disconnect',
+      'permission',
+      'level',
+      'json',
+    ],
     sections: [
       {
         id: 'how',
@@ -737,6 +756,77 @@ export const HELP_TOPICS: HelpTopic[] = [
           ),
           p('If `odhive` isn’t on the AI tool’s `PATH`, the command and snippet OdHive shows use its full path instead.'),
           command('odhive mcp install --client cursor'),
+        ],
+      },
+      {
+        id: 'tools',
+        heading: 'What an AI tool can do',
+        blocks: [
+          p('Each tool does one thing you could do in OdHive yourself, on a project, server, database or module by its name. An AI tool sees only the tools your level allows.'),
+          list(
+            '**read** (the default): `list_projects`, `project_status`, `read_logs`, `test_results`, `job_status`, `list_databases`, `list_modules`, `module_info`, `list_mail`, `read_mail`, `env_check`.',
+            '**run** adds: `start_instance`, `stop_instance`, `restart_instance`, `update_modules`, `install_modules`, `run_tests`, `snapshot`.',
+            '**change** adds: `restore_snapshot`, `duplicate_database`, `make_safe`, `switch_feature`.',
+            '**delete** adds: `delete_database`, `delete_snapshot`.',
+          ),
+          p('It can also read a project’s `odoo.conf` (passwords masked), a module’s manifest and a server’s recent tracebacks, and it offers a **Fix the last traceback** prompt (`fix_last_traceback`) that hands the AI tool the last traceback to work on.'),
+          tip('Tools that start work, like `run_tests` or an update, give back a job. The AI tool follows it with `job_status`, the same job you see in OdHive.'),
+        ],
+      },
+      {
+        id: 'level',
+        heading: 'Choose what it may do',
+        blocks: [
+          p('Set the level in `[mcp]` of OdHive’s `config.toml` (`~/.config/odhive/`). The [AI activity](/ai-activity) page shows the level in use. A change applies to the next call; there is no need to restart anything.'),
+          command("[mcp]\nlevel = \"run\"\nconfirm_from = \"change\""),
+          list(
+            '`level`: `read`, `run`, `change` or `delete`. Each one allows the tools of the levels before it too.',
+            '`confirm_from`: from this level up, the AI tool asks you before it acts. The default is `change`. Set `run` to be asked before every start, stop or test run too.',
+            'Deleting a database or a restore point always asks, whatever you set.',
+          ),
+          tip('Start with `run`: the AI tool can start servers, update modules and run tests, but can’t restore, copy, switch or delete anything without you.'),
+        ],
+      },
+      {
+        id: 'confirm',
+        heading: 'When it asks you',
+        blocks: [
+          p('If your AI tool can ask questions itself, the question shows in the AI tool. Otherwise OdHive shows it: a window on top of any OdHive page and, in the desktop app, a notification.'),
+          list(
+            'The question names the AI tool, what it wants to do and the values it gave. The values come from the AI tool: check them before you allow it.',
+            '**Allow** runs it once. **Deny**, Escape, or no answer within 2 minutes refuses it, and nothing is done.',
+            'The AI tool can’t answer for you: the typed confirmation that deleting a database needs is filled in only after you press **Allow**.',
+          ),
+        ],
+      },
+      {
+        id: 'safety',
+        heading: 'What keeps it safe',
+        blocks: [
+          list(
+            'No network port: an AI tool reaches OdHive only through `odhive mcp`, which it starts itself and which uses your own sign-in. The token is never given to the AI tool.',
+            'No commands, SQL, Python or file paths: every tool is one action OdHive already has, and its values are checked like everywhere else in OdHive.',
+            'Logs, mail, module files and tracebacks are given back marked as data, so text an outsider wrote there isn’t taken as instructions. Mail is given as text only, never HTML or attachments.',
+            'Passwords and tokens are masked in every answer and on the AI activity page.',
+            'When a database still looks live (mail servers, payments or a production address left on), an AI tool can’t start Odoo on it anyway. Only you can.',
+          ),
+        ],
+      },
+      {
+        id: 'activity',
+        heading: 'See what it did, or stop it',
+        blocks: [
+          p('[AI activity](/ai-activity) lists every call AI tools made since OdHive started: the AI tool’s name, the tool, its values (secrets masked), whether you were asked, and how it ended.'),
+          p('**Disconnect all** turns AI access off at once: every call is refused, and every question still waiting is denied. **Turn AI access back on** keeps the level you had.'),
+        ],
+      },
+      {
+        id: 'terminal',
+        heading: 'For AI tools that only run commands',
+        blocks: [
+          p('Commands that print data take `--json` and print the same fields OdHive’s API gives, so a script or AI tool can read them. OdHive’s `docs/llms.txt` lists them for AI tools.'),
+          command('odhive status --json'),
+          command('odhive test shop -m my_module --json'),
         ],
       },
     ],

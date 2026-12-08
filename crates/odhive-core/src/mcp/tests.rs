@@ -313,3 +313,74 @@ fn config_reads_and_writes_mcp_section() {
         );
     }
 }
+
+/// The `[mcp]` example of a document: the README's ```toml block, or the
+/// help's `command("[mcp]\n…")` with `\n` and `\"` undone.
+fn mcp_example(text: &str) -> String {
+    if let Some(start) = text.find("```toml\n[mcp]\n") {
+        let rest = &text[start + "```toml\n".len()..];
+        let end = rest.find("\n```").expect("end of the toml block");
+        return rest[..end].to_owned();
+    }
+    let start = text
+        .find("command(\"[mcp]\\n")
+        .expect("an [mcp] help command");
+    let rest = &text[start + "command(\"".len()..];
+    let end = rest.find("\")").expect("end of the help command");
+    rest[..end].replace("\\n", "\n").replace("\\\"", "\"")
+}
+
+#[test]
+fn help_and_readme_name_every_tool_at_its_level_and_a_valid_mcp_example() {
+    let help = include_str!("../../../../web/src/lib/help/topics.ts");
+    let start = help.find("id: 'ai-tools'").expect("ai-tools topic");
+    let topic = &help[start..];
+    let topic = &topic[..topic[1..]
+        .find("\n  {\n    id: '")
+        .map_or(topic.len(), |i| i + 1)];
+    assert!(topic.contains("title: 'Use OdHive from AI tools'"));
+
+    // One line per level lists exactly the tools that level adds.
+    for level in McpLevel::ALL {
+        let marker = format!("'**{level}**");
+        let line = topic
+            .lines()
+            .find(|l| l.trim_start().starts_with(&marker))
+            .unwrap_or_else(|| panic!("no help line for level {level}"));
+        let listed: HashSet<&str> = line
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|w| !w.contains(' '))
+            .collect();
+        let expected: HashSet<&str> = TOOLS
+            .iter()
+            .filter(|t| t.level == level)
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(listed, expected, "help line for level {level}");
+    }
+    for prompt in resource::PROMPTS {
+        assert!(topic.contains(prompt.name), "{}", prompt.name);
+    }
+
+    let readme = include_str!("../../../../README.md");
+    for needle in [
+        "**AI tools (MCP)**",
+        "odhive mcp install --client claude-code",
+        "**AI tools on a short leash.**",
+        "Disconnect all",
+        "Use OdHive from AI tools",
+    ] {
+        assert!(readme.contains(needle), "README lacks {needle}");
+    }
+
+    // Both `[mcp]` examples are a config OdHive reads, at level run.
+    let base = "version = 1\nworkspace_root = \"/w\"\n";
+    for example in [mcp_example(topic), mcp_example(readme)] {
+        let cfg = GlobalConfig::from_toml(&format!("{base}{example}\n"), Path::new("t"))
+            .unwrap_or_else(|e| panic!("{example}: {e}"));
+        assert_eq!(cfg.mcp.level, McpLevel::Run, "{example}");
+        assert_eq!(cfg.mcp.confirm_from, McpLevel::Change, "{example}");
+    }
+}

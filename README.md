@@ -173,6 +173,14 @@ The **Help** page inside OdHive walks through everything below.
   scripts or hooks. A preset committed as `.odhive/preset.toml` in an addons
   repository is offered on the project page. Also `odhive preset export` and
   `odhive project create --preset`.
+- **AI tools (MCP)** — Claude Code, Cursor, VS Code, Codex, Gemini CLI or any
+  MCP client can use OdHive the way you do: read status, logs, tracebacks,
+  test results, modules and mail, and — if you allow it — start and stop
+  servers, update modules, run tests and manage databases. `odhive mcp` is a
+  stdio MCP server the AI tool starts itself; `odhive mcp install --client
+  claude-code` prints how to connect it. Read-only by default, an
+  **AI activity** page with every call and **Disconnect all**, and `--json`
+  on every command that prints data ([docs/llms.txt](docs/llms.txt)).
 - **Live logs** — every server's log in one view with level and module
   filters, search, folded tracebacks, `file:line` links that open your
   editor, the PostgreSQL log beside it and export as `.log`, `.txt` or `.json`.
@@ -372,6 +380,25 @@ Repositories are cloned into `projects/<name>/repos/` with git hooks and
 submodules off. An Enterprise preset needs your own Enterprise source; a
 preset never carries it.
 
+### Using OdHive from AI tools
+
+```sh
+odhive mcp install --client claude-code   # also cursor, vscode, windsurf, codex, gemini, other
+```
+
+It prints the command to run or the snippet to paste; OdHive never changes
+another tool's settings. The AI tool then starts `odhive mcp` itself, which
+uses the running OdHive. To let it do more than read, set the level in
+OdHive's `config.toml`:
+
+```toml
+[mcp]
+level = "run"           # read (default), run, change or delete
+confirm_from = "change" # from this level up it asks you first; delete always asks
+```
+
+The Help topic "Use OdHive from AI tools" lists every tool per level.
+
 ### Opening files from tracebacks
 
 `file:line` links in the log viewer open in your editor: `$VISUAL` or
@@ -412,6 +439,17 @@ to be reachable by you alone:
   refuses to start a container published wider. Odoo containers run as your
   user, unprivileged, with every capability dropped, a read-only root and no
   engine socket inside.
+- **AI tools on a short leash.** `odhive mcp` talks over stdio only — no new
+  port — and never hands the token to the AI tool. AI tools may only read
+  until you raise `level` in `[mcp]` of `config.toml` (`read` < `run` <
+  `change` < `delete`); from `change` up they ask you first (in the AI tool,
+  or an OdHive prompt and notification), deleting always asks, and no answer
+  in 2 minutes is a no. Every tool is one existing API action with the same
+  checks — no commands, SQL, Python or file paths. Logs, mail, manifests and
+  tracebacks come back marked as data, never instructions; mail as text only.
+  Every call is listed with secrets masked on the **AI activity** page, where
+  **Disconnect all** cuts every AI tool off at once. OdHive never edits
+  another tool's config.
 - **Logs are text.** Log lines are never rendered as HTML.
 - **Secrets masked** in the UI, the API, logs and debug bundles; config
   files are `0600`.

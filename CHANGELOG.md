@@ -9,6 +9,13 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ### Added
 
+- **Help: "Use OdHive from AI tools".** The Help topic that connected an AI
+  tool now also lists every MCP tool by level, how to set `level` and
+  `confirm_from` in `[mcp]`, how and when it asks you, what keeps it safe and
+  the AI activity page. The README gains an AI tools feature line, a
+  "Using OdHive from AI tools" section and an AI tools line in the security
+  model.
+
 - **`job_status` for AI tools.** The `odhive mcp` read tool that follows a
   job a run, change or delete tool started, so an AI tool can tell when a
   test run is done and read its results. When `odhive mcp` can't sign in to

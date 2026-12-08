@@ -50,4 +50,4 @@ odhive odoo-container list --json
 
 - [README](../README.md): features, install, every command.
 - [SECURITY.md](../SECURITY.md): reporting a security problem.
-- In the app: Help → "Connect an AI tool" and the AI activity page.
+- In the app: Help → "Use OdHive from AI tools" and the AI activity page.

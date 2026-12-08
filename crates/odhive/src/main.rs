@@ -635,6 +635,7 @@ mod tests {
             "odhive preset export shop -o odhive-preset.toml",
             "odhive project create --preset odhive-preset.toml",
             "odhive project create --preset odhive-preset.toml shop2 --yes --no-setup",
+            "odhive mcp install --client claude-code",
         ] {
             assert!(readme.contains(command), "{command}");
         }
