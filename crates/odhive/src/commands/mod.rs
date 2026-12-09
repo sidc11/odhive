@@ -203,45 +203,17 @@ pub fn print_json(value: &impl serde::Serialize) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `value` as pretty JSON, with every character a terminal could act on
-/// (controls, bidirectional and invisible format characters) written as a
+/// `value` as pretty JSON, with every character a terminal could act on or
+/// a reader could not see (controls, bidirectional and invisible format
+/// characters, variation selectors, Unicode tag characters) written as a
 /// `\uXXXX` escape: the text reads back the same, but nothing of it (mail,
-/// logs, module manifests are written by others) reaches the terminal raw.
+/// logs, module manifests are written by others) reaches the terminal raw
+/// or an AI tool reading the output hidden. The same escaping as MCP's
+/// answers ([`odhive_core::mcp::data::reveal_json`]).
 pub fn json_text(value: &impl serde::Serialize) -> anyhow::Result<String> {
     let text =
         serde_json::to_string_pretty(value).context("could not encode the answer as JSON")?;
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        // Outside strings the pretty JSON is ASCII and line breaks only, and
-        // inside them serde already escapes C0 controls: any other unsafe
-        // character is inside a string, where an escape is valid.
-        if (c.is_control() && c != '\n') || is_format(c) {
-            let mut units = [0u16; 2];
-            for u in c.encode_utf16(&mut units) {
-                out.push_str(&format!("\\u{u:04x}"));
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    Ok(out)
-}
-
-/// Bidirectional embeddings, overrides and isolates and the invisible
-/// format characters (zero-width marks, soft hyphen, BOM).
-fn is_format(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{2028}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}'
-            | '\u{FEFF}'
-            | '\u{FFF9}'..='\u{FFFB}'
-    )
+    Ok(odhive_core::mcp::data::reveal_json(&text))
 }
 
 /// Prints a table with left-aligned columns.
@@ -286,17 +258,21 @@ mod tests {
     #[test]
     fn json_output_escapes_what_a_terminal_could_act_on_and_reads_back_the_same() {
         let value = json!({
-            "subject": "pay \u{202E}fdp.exe\u{1b}[2J\u{7f}\u{9b}31m zero\u{200B}width\u{FEFF}",
+            "subject": "pay \u{202E}fdp.exe\u{1b}[2J\u{7f}\u{9b}31m zero\u{200B}width\u{FEFF}\u{E0049}\u{E0101}",
             "lines": ["a\nb\tc", "caf\u{e9} \u{1F41D}"],
         });
         let text = json_text(&value).expect("encodes");
         for c in text.chars() {
             assert!(
-                c == '\n' || !(c.is_control() || super::is_format(c)),
+                c == '\n'
+                    || !(c.is_control()
+                        || matches!(c, '\u{200B}'..='\u{202E}' | '\u{FEFF}' | '\u{E0000}'..)),
                 "{c:?} left raw in {text}"
             );
         }
         assert!(text.contains("\\u202e") && text.contains("\\u007f") && text.contains("\\u009b"));
+        // A Unicode tag character (invisible ASCII) and a variation selector.
+        assert!(text.contains("\\udb40\\udc49") && text.contains("\\udb40\\udd01"));
         assert!(
             text.contains("caf\u{e9} \u{1F41D}"),
             "other text stays as it is"

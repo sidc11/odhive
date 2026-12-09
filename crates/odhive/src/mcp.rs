@@ -1014,13 +1014,18 @@ fn api_failure(answer: &Answer, body: Option<&Value>) -> String {
 }
 
 /// A tool result holding the API's answer to tool `name`: shaped (mail
-/// text only) and marked as data after OdHive's notice.
+/// text only), hidden characters made visible and marked as data after
+/// OdHive's notice.
 fn tool_answer(name: &str, answer: &Answer) -> Value {
     let body: Option<Value> = serde_json::from_slice(&answer.body).ok();
     if (200..300).contains(&answer.status) {
         let text = body.map_or_else(
-            || String::from_utf8_lossy(&answer.body).into_owned(),
-            |v| serde_json::to_string_pretty(&data::shape(name, v)).unwrap_or_default(),
+            || data::reveal_text(&String::from_utf8_lossy(&answer.body)),
+            |v| {
+                data::reveal_json(
+                    &serde_json::to_string_pretty(&data::shape(name, v)).unwrap_or_default(),
+                )
+            },
         );
         let text = data::mark(name, &text);
         return json!({"content": [{"type": "text", "text": text}], "isError": false});

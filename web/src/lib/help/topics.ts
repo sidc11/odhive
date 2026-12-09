@@ -806,7 +806,7 @@ export const HELP_TOPICS: HelpTopic[] = [
           list(
             'No network port: an AI tool reaches OdHive only through `odhive mcp`, which it starts itself and which uses your own sign-in. The token is never given to the AI tool.',
             'No commands, SQL, Python or file paths: every tool is one action OdHive already has, and its values are checked like everywhere else in OdHive.',
-            'Logs, mail, module files and tracebacks are given back marked as data, so text an outsider wrote there isn’t taken as instructions. Mail is given as text only, never HTML or attachments.',
+            'Logs, mail, module files and tracebacks are given back marked as data, so text an outsider wrote there isn’t taken as instructions. Characters you couldn’t see in OdHive (invisible Unicode tags, zero-width and direction marks) are given as visible escapes, so the AI tool reads nothing you can’t. Mail is given as text only, never HTML or attachments.',
             'Passwords and tokens are masked in every answer and on the AI activity page.',
             'When a database still looks live (mail servers, payments or a production address left on), an AI tool can’t start Odoo on it anyway, not even by installing or updating a module or by restoring a snapshot. Only you can.',
             'The development password a client-safe copy sets is shown to you in OdHive only; an AI tool gets it masked.',

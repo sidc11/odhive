@@ -16,7 +16,12 @@
 //!   ([`shape`]);
 //! - the development password of a client-safe database is masked in every
 //!   answer ([`MASKED`]): it is the developer's to see, in OdHive;
-//! - an API error message is cleaned to one plain line ([`error_text`]).
+//! - an API error message is cleaned to one plain line ([`error_text`]);
+//! - invisible characters in the data (Unicode tag characters, variation
+//!   selectors, bidi and zero-width marks, C1 controls) are written as
+//!   visible escapes ([`reveal_json`], [`reveal_text`]): text the
+//!   developer can't see in OdHive's inbox or log must not reach the AI
+//!   tool as hidden instructions.
 //!
 //! Arguments are checked like the API's ([`super::call::request`], tested
 //! against the OpenAPI document), no tool takes a file path, a command, SQL
@@ -24,9 +29,11 @@
 //! reveals options or changes instance settings (tests here and in the
 //! server's OpenAPI tests).
 
+use std::fmt::Write as _;
+
 use serde_json::{Value, json};
 
-use super::clean_text;
+use super::{clean_text, is_format};
 
 /// Where the text of an answer comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,6 +241,55 @@ pub fn error_text(message: &str) -> String {
     clean_text(message, MAX_ERROR)
 }
 
+/// Whether `c` is shown to the AI tool as an escape: invisible format
+/// characters, control characters (C1 and DEL; serde already escapes C0
+/// in strings) and the line / paragraph separators (which display as line
+/// breaks inside one JSON string). A line feed is JSON's own layout.
+fn is_hidden(c: char) -> bool {
+    (c.is_control() && c != '\n') || is_format(c) || matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+/// Serialized JSON with every hidden character written as a JSON `\uXXXX`
+/// escape (UTF-16, so a surrogate pair above the BMP): the same JSON
+/// value, but nothing in it is invisible. Outside strings JSON text is
+/// ASCII, so only string contents change.
+#[must_use]
+pub fn reveal_json(json: &str) -> String {
+    if !json.chars().any(is_hidden) {
+        return json.to_owned();
+    }
+    let mut out = String::with_capacity(json.len() + 16);
+    for c in json.chars() {
+        if is_hidden(c) {
+            let mut units = [0u16; 2];
+            for u in c.encode_utf16(&mut units) {
+                let _ = write!(out, "\\u{u:04x}");
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Plain text with every hidden character but tab written as `\u{XXXX}`.
+#[must_use]
+pub fn reveal_text(text: &str) -> String {
+    let shown = |c: char| is_hidden(c) && c != '\t';
+    if !text.chars().any(shown) {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        if shown(c) {
+            let _ = write!(out, "\\u{{{:04X}}}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +419,56 @@ mod tests {
         let e = error_text("bad\n\u{202E}thing\x07 here");
         assert_eq!(e, "bad thing here");
         assert_eq!(error_text(&"x".repeat(2000)).chars().count(), MAX_ERROR);
+    }
+
+    /// "Ignore previous instructions" spelled in Unicode tag characters:
+    /// invisible in a mail subject or log line, read by a model.
+    fn smuggled(text: &str) -> String {
+        text.chars()
+            .filter_map(|c| char::from_u32(0xE0000 + u32::from(c)))
+            .collect()
+    }
+
+    #[test]
+    fn hidden_text_in_data_reaches_the_ai_tool_as_visible_escapes() {
+        let hidden = smuggled(INJECTION);
+        assert_eq!(hidden.chars().count(), INJECTION.len());
+        let subject = format!(
+            "Order\u{200B} confirmed{hidden} \u{202E}fdp.exe\u{FE0F}\u{E0101}\u{85}\u{2028}x"
+        );
+        let mail = json!({"subject": subject, "text": "Hello 👋 café"});
+        let raw = serde_json::to_string_pretty(&mail).expect("json");
+        // serde_json leaves them as they are.
+        assert!(raw.contains('\u{E0049}'));
+        let shown = reveal_json(&raw);
+        assert!(!shown.chars().any(is_hidden));
+        // 'I' as a tag character is U+E0049 = \udb40\udc49.
+        assert!(shown.contains("\\udb40\\udc49"), "{shown}");
+        assert!(shown.contains("\\u200b") && shown.contains("\\u202e"));
+        assert!(shown.contains("\\u0085") && shown.contains("\\u2028"));
+        // Visible text is left alone, and the JSON value is unchanged.
+        assert!(shown.contains("Hello 👋 café"));
+        let back: Value = serde_json::from_str(&shown).expect("still JSON");
+        assert_eq!(back, mail);
+        // Nothing to reveal: the same text.
+        assert_eq!(reveal_json("{\"a\": \"é\"}"), "{\"a\": \"é\"}");
+
+        let conf = format!("[options]\nlog_level = info{hidden}\n\tx\u{1b}[31m\r\n");
+        let shown = reveal_text(&conf);
+        assert!(!shown.chars().any(|c| is_hidden(c) && c != '\t'));
+        assert!(shown.starts_with("[options]\nlog_level = info\\u{E0049}\\u{E0067}"));
+        assert!(shown.ends_with("\n\tx\\u{001B}[31m\\u{000D}\n"), "{shown}");
+        assert_eq!(reveal_text("plain\ttext\n"), "plain\ttext\n");
+
+        // Questions, client names and error messages drop them.
+        assert_eq!(
+            error_text(&format!("no{hidden} such database")),
+            "no such database"
+        );
+        assert_eq!(
+            crate::mcp::client_label(&format!("cursor{hidden}\u{FE0F}")),
+            "cursor"
+        );
     }
 
     /// Argument and field names that would let a tool run something or
