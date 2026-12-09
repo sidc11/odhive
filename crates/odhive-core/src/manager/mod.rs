@@ -1305,6 +1305,18 @@ fn forward(
                 tokio::spawn(retry_ports(me, owner.clone(), generation, exit.clone()));
                 return;
             }
+            // A final status shows in `get` / `list` only together with its
+            // event: a caller that sees the instance done and no event
+            // waiting (the CLI's `start` loop) must not end before the
+            // event comes. Holding the entries lock makes the two one step
+            // for every reader. Final statuses only come from the
+            // supervisor's task, never from `launch` (which holds the lock).
+            Event::Status { status: s } if s.is_terminal() => {
+                let _entries = me.lock();
+                status.send_replace(s.clone());
+                me.send(&owner, InstanceEvent::Supervisor(event));
+                return;
+            }
             Event::Status { status: s } => {
                 status.send_replace(s.clone());
             }
