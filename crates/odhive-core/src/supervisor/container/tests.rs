@@ -40,6 +40,7 @@ fn in_container(engine: crate::container::Engine) -> LaunchSpec {
     s.container = Some(ContainerLaunch {
         engine,
         spec: container_spec(),
+        mail_relay: false,
     });
     s
 }
@@ -403,6 +404,7 @@ async fn each_start_gets_its_ports_command_and_env() {
     let mut l = ContainerLaunch {
         engine,
         spec: container_spec(),
+        mail_relay: false,
     };
     let mut s = launch_spec();
     s.env.0.insert("PYTHONUNBUFFERED".into(), "0".into());
@@ -801,4 +803,67 @@ fn only_a_taken_host_port_is_worth_another_try() {
     assert!(!host_port_taken(&ContainerError::Invalid(
         "port is already allocated".into()
     )));
+}
+
+const RELAY_EXEC: &str = "POST /v1.41/containers/c0ffee/exec";
+
+#[tokio::test]
+async fn a_relayed_launch_starts_the_mail_relay_in_the_new_container() {
+    let mut script = start_steps();
+    script.extend([
+        step(RELAY_EXEC, "201 Created", r#"{"Id":"beef"}"#),
+        step("POST /v1.41/exec/beef/start", "200 OK", ""),
+    ]);
+    let (_d, engine, server) = engine_with(script);
+    let l = ContainerLaunch {
+        engine,
+        spec: container_spec(),
+        mail_relay: true,
+    };
+    let mut r = launch(&l, &launch_spec(), 9000, 9001, &[]).await.unwrap();
+    r.disarm();
+    let seen = server.await.unwrap();
+    let exec = seen
+        .iter()
+        .find(|s| s.line.starts_with(RELAY_EXEC))
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_str(&exec.body).unwrap();
+    assert_eq!(
+        body["Cmd"],
+        serde_json::json!(crate::container::odoo::relay::relay_spec().argv)
+    );
+}
+
+#[tokio::test]
+async fn a_relay_that_will_not_start_leaves_odoo_running() {
+    let mut script = start_steps();
+    script.push(step(
+        RELAY_EXEC,
+        "500 Internal Server Error",
+        r#"{"message":"no"}"#,
+    ));
+    let (_d, engine, server) = engine_with(script);
+    let l = ContainerLaunch {
+        engine,
+        spec: container_spec(),
+        mail_relay: true,
+    };
+    let mut r = launch(&l, &launch_spec(), 9000, 9001, &[]).await.unwrap();
+    assert!(r.container.is_running());
+    r.disarm();
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn without_the_relay_no_exec_is_made() {
+    let (_d, engine, server) = engine_with(start_steps());
+    let l = ContainerLaunch {
+        engine,
+        spec: container_spec(),
+        mail_relay: false,
+    };
+    let mut r = launch(&l, &launch_spec(), 9000, 9001, &[]).await.unwrap();
+    r.disarm();
+    let seen = server.await.unwrap();
+    assert!(seen.iter().all(|s| !s.line.contains("/exec")));
 }

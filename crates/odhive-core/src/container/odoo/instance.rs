@@ -6,7 +6,9 @@
 //!   mount is refused, never silently dropped), `http_interface` on every
 //!   interface of the container's own network namespace (reachable only
 //!   through the `127.0.0.1` publishes), PostgreSQL and the mail catcher
-//!   reached from inside ([`PgReach`], [`HOST_ALIAS`]).
+//!   reached from inside ([`PgReach`], [`HOST_ALIAS`], or on a rootless
+//!   engine the in-container relay on `127.0.0.1:`[`RELAY_PORT`], see
+//!   [`super::relay`]).
 //! - **Command:** [`instance_argv`] is the native `odoo-bin` argument list
 //!   with the container's Python, source, `odoo.conf` and fixed ports.
 //! - **Run:** [`start_instance`] creates and starts the instance container
@@ -15,6 +17,7 @@
 //!   [`finish_instance`] reads its last lines and removes it.
 
 use std::ffi::OsString;
+use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -27,6 +30,7 @@ use crate::conf::{ConfContext, OdooOptions};
 use crate::container::http::Method;
 use crate::container::logs::{logs_path, parse_body};
 use crate::container::{ContainerError, Engine};
+use crate::mail::gateway::RELAY_PORT;
 use crate::supervisor::LaunchSpec;
 
 use super::tool::VENV_PYTHON;
@@ -121,7 +125,10 @@ fn unset(value: &str) -> bool {
 /// Turns the native start's [`ConfContext`] and options (with the mail
 /// catcher and an OdHive PostgreSQL already applied the native way) into
 /// what Odoo reads in the container. `project_dir` resolves relative paths
-/// the way the native run (working directory = project folder) does.
+/// the way the native run (working directory = project folder) does. With
+/// `mail_relayed` (a rootless engine), the catcher is reached through the
+/// relay on the container's own `127.0.0.1:`[`RELAY_PORT`]; else over
+/// [`HOST_ALIAS`] on the catcher's port.
 ///
 /// # Errors
 /// [`ContainerError::Invalid`] for an addons folder or a file option outside
@@ -132,6 +139,7 @@ pub fn container_conf(
     project_dir: &Path,
     mounts: &MountPlan,
     pg: &PgReach,
+    mail_relayed: bool,
 ) -> Result<ContainerConf, ContainerError> {
     let map = mounts.path_map();
     let addons_paths = ctx
@@ -145,13 +153,17 @@ pub fn container_conf(
     let data_dir = map
         .to_container(&ctx.data_dir)
         .ok_or_else(|| refused("data folder", &ctx.data_dir))?;
+    // The catcher listens on the host; never fall back to the project's
+    // own SMTP server.
+    let (mail_host, mail_port) = match ctx.mail_port {
+        Some(_) if mail_relayed => (Ipv4Addr::LOCALHOST.to_string(), Some(RELAY_PORT)),
+        port => (HOST_ALIAS.to_owned(), port),
+    };
     let ctx = ConfContext {
         addons_paths,
         data_dir,
-        mail_port: ctx.mail_port,
-        // The catcher listens on the host; never fall back to the
-        // project's own SMTP server.
-        mail_host: Some(HOST_ALIAS.to_owned()),
+        mail_port,
+        mail_host: Some(mail_host),
     };
 
     let mut o = options.clone();

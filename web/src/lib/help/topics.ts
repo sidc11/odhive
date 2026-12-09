@@ -1023,7 +1023,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Odoo in a container',
         blocks: [
           p('Odoo in a container sends its mail to `host.containers.internal`. With rootful Docker or rootful Podman, the catcher then also listens on the engine’s bridge address (for Docker’s default bridge `172.17.0.1`), on the same port, and answers only the container networks there. It never listens on your network address or on every address.'),
-          p('With a rootless engine, that bridge lives inside the engine, not on this machine, so the catcher can’t be reached from the container yet: sending mail fails in Odoo, and nothing leaves this computer. `odhive start` says so.'),
+          p('With a rootless engine (rootless Podman, the default), `host.containers.internal` is your network address, so the catcher is never put there. It listens on a socket file in the project’s data folder instead (`data/odhive-mail.sock`, which only you can open and only the project’s own containers have mounted), and a small relay in each instance container passes Odoo’s mail from the container’s own `127.0.0.1:8025` to it. The container’s `odoo.conf` says `smtp_server = 127.0.0.1` and `smtp_port = 8025` then; `odhive start` names the socket. Database tools that run Odoo in the project’s tool container (create, duplicate, restore) have no relay: mail sent there fails, and nothing leaves this computer.'),
         ],
       },
       {
@@ -1189,7 +1189,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             'Tracebacks show paths like `/odhive/addons/…`; OdHive maps them back, so a `file:line` link still opens the file on this machine.',
             'Odoo’s zip backup needs `pg_dump` next to Odoo, which the image doesn’t have: back up with the **Database only (.dump)** format instead.',
             'CPU and memory come from Docker or Podman.',
-            'The mail catcher is reached through the engine’s bridge address with rootful Docker or Podman, not yet with a rootless engine — see [Mail](/help/mail#container).',
+            'The mail catcher is reached through the engine’s bridge address with rootful Docker or Podman, and through a relay in the instance container with a rootless engine — see [Mail](/help/mail#container).',
           ),
         ],
       },

@@ -457,6 +457,7 @@ mod in_container {
         plan.spec.container = Some(ContainerLaunch {
             engine,
             spec: container_spec(),
+            mail_relay: false,
         });
         plan.reload = Some(Reload {
             mode: ReloadMode::Auto,

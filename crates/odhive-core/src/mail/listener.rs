@@ -1,7 +1,9 @@
-//! A project's SMTP listener: `127.0.0.1`, plus the engine gateways its
-//! containers reach it on ([`MailListener::add_gateways`], peers checked
-//! against [`ContainerReach`]); one task per connection, the conversation
-//! itself in [`super::smtp::Session`].
+//! A project's SMTP listener: `127.0.0.1`, plus where its containers reach
+//! it ([`MailListener::add_gateways`]): the engine gateways (peers checked
+//! against [`ContainerReach`]) or, on a rootless engine, a Unix socket in the
+//! project's data folder (owner-only, served like the loopback socket); one
+//! task per connection, the conversation itself in
+//! [`super::smtp::Session`].
 //!
 //! Finished messages go to a [`MailSink`] (run on the blocking pool, since
 //! keeping a message writes a file); the client gets `250` only once the sink
@@ -9,11 +11,13 @@
 
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufWriter};
+use tokio::net::{TcpListener, TcpStream, UnixListener};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 
@@ -70,6 +74,9 @@ pub struct MailListener {
     /// Peers the gateway sockets accept (grows with each
     /// [`MailListener::add_gateways`]).
     peers: Arc<RwLock<ContainerReach>>,
+    /// The Unix socket listened on for a rootless engine's containers;
+    /// removed again when the listener goes.
+    socket: Option<PathBuf>,
     _reservation: Option<MailReservation>,
 }
 
@@ -144,9 +151,8 @@ impl MailListener {
             slots: Arc::new(Semaphore::new(options.max_connections.max(1))),
         };
         let task = tokio::spawn(accept_loop(
-            socket,
+            Acceptor::Tcp(socket, Peers::Loopback),
             serving.clone(),
-            Peers::Loopback,
             stopped,
         ));
         Ok(Self {
@@ -156,16 +162,36 @@ impl MailListener {
             serving,
             gateways: Vec::new(),
             peers: Arc::default(),
+            socket: None,
             _reservation: None,
         })
     }
 
     /// Also listens on each of `reach`'s gateway addresses, on the same
-    /// port. Every gateway socket accepts peers in the networks of every
-    /// `reach` given so far. An address already listened on is skipped; one
-    /// that cannot be bound (not on this machine, e.g. a rootless engine's
-    /// gateway) is logged and skipped. Returns the addresses listened on now.
+    /// port, and on its Unix socket ([`ContainerReach::socket`], once).
+    /// Every gateway socket accepts peers in the networks of every `reach`
+    /// given so far. An address already listened on is skipped; one that
+    /// cannot be bound (not on this machine, e.g. a rootless engine's
+    /// gateway) is logged and skipped, and so is a socket path that holds
+    /// something other than a socket. Returns the addresses listened on now.
     pub fn add_gateways(&mut self, reach: &ContainerReach) -> Vec<Ipv4Addr> {
+        if self.socket.is_none()
+            && let Some(path) = &reach.socket
+        {
+            match bind_unix(path) {
+                Ok(socket) => {
+                    tracing::info!(path = %path.display(), "mail catcher listening for containers");
+                    self.tasks.push(tokio::spawn(accept_loop(
+                        Acceptor::Unix(socket),
+                        self.serving.clone(),
+                        self.stop.subscribe(),
+                    )));
+                    self.socket = Some(path.clone());
+                }
+                Err(e) => tracing::warn!(path = %path.display(), error = %e,
+                    "mail catcher: cannot listen on the containers' socket"),
+            }
+        }
         {
             let mut known = self
                 .peers
@@ -202,9 +228,8 @@ impl MailListener {
             };
             tracing::info!(%addr, port = self.port, "mail catcher listening for containers");
             self.tasks.push(tokio::spawn(accept_loop(
-                socket,
+                Acceptor::Tcp(socket, peers.clone()),
                 self.serving.clone(),
-                peers.clone(),
                 self.stop.subscribe(),
             )));
             self.gateways.push(addr);
@@ -216,6 +241,12 @@ impl MailListener {
     #[must_use]
     pub fn gateways(&self) -> &[Ipv4Addr] {
         &self.gateways
+    }
+
+    /// The Unix socket listened on for the containers, if any.
+    #[must_use]
+    pub fn socket(&self) -> Option<&Path> {
+        self.socket.as_deref()
     }
 
     /// The port it listens on.
@@ -231,6 +262,15 @@ impl MailListener {
         for task in std::mem::take(&mut self.tasks) {
             let _ = task.await;
         }
+        self.remove_socket();
+    }
+
+    fn remove_socket(&mut self) {
+        if let Some(path) = self.socket.take()
+            && is_socket(&path)
+        {
+            let _ = std::fs::remove_file(&path);
+        }
     }
 }
 
@@ -240,15 +280,77 @@ impl Drop for MailListener {
         for task in self.tasks.drain(..) {
             task.abort();
         }
+        self.remove_socket();
     }
 }
 
-async fn accept_loop(
-    socket: TcpListener,
-    serving: Serving,
-    peers: Peers,
-    mut stopped: watch::Receiver<bool>,
-) {
+/// Whether `path` itself (links not followed) is a Unix socket.
+fn is_socket(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_socket())
+}
+
+/// Binds the Unix socket at `path`, owner-only. A socket or a link left
+/// there (a crash, or something the container put in the mounted folder)
+/// is replaced; any other file is refused, never removed.
+fn bind_unix(path: &Path) -> io::Result<UnixListener> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.file_type().is_socket() || m.file_type().is_symlink() => {
+            std::fs::remove_file(path)?;
+        }
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "something other than a socket is in the way",
+            ));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let socket = UnixListener::bind(path)?;
+    // Created with the umask (group / others without write: no connect);
+    // owner-only from here on.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    Ok(socket)
+}
+
+/// A listening socket and who it accepts.
+enum Acceptor {
+    /// `127.0.0.1` or a gateway: peers as [`Peers`] says.
+    Tcp(TcpListener, Peers),
+    /// The containers' Unix socket: whoever may open it (the owner, and
+    /// the project's containers running as the owner).
+    Unix(UnixListener),
+}
+
+/// An accepted connection.
+enum Conn {
+    Tcp(TcpStream),
+    Unix(tokio::net::UnixStream),
+}
+
+impl Acceptor {
+    /// The next connection; `Ok(None)` for a refused peer (closed
+    /// unanswered).
+    async fn accept(&self) -> io::Result<Option<Conn>> {
+        match self {
+            Self::Tcp(socket, peers) => {
+                let (stream, peer) = socket.accept().await?;
+                if peers.admits(peer.ip()) {
+                    Ok(Some(Conn::Tcp(stream)))
+                } else {
+                    // Loopback socket: unreachable, kept as a guard. Gateway
+                    // socket: anything outside the containers' networks
+                    // (e.g. the LAN routing to the bridge address).
+                    tracing::debug!(%peer, "mail catcher: peer refused");
+                    Ok(None)
+                }
+            }
+            Self::Unix(socket) => Ok(Some(Conn::Unix(socket.accept().await?.0))),
+        }
+    }
+}
+
+async fn accept_loop(socket: Acceptor, serving: Serving, mut stopped: watch::Receiver<bool>) {
     let Serving {
         options,
         sink,
@@ -271,26 +373,24 @@ async fn accept_loop(
         };
         // Reap finished connections so the set stays small.
         while connections.try_join_next().is_some() {}
-        let (stream, peer) = match accepted {
-            Ok(a) => a,
+        let conn = match accepted {
+            Ok(Some(c)) => c,
+            Ok(None) => continue,
             Err(e) => {
                 tracing::warn!(error = %e, "mail catcher: accept failed");
                 tokio::time::sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
-        if !peers.admits(peer.ip()) {
-            // Loopback socket: unreachable, kept as a guard. Gateway socket:
-            // anything outside the containers' networks (e.g. the LAN
-            // routing to the bridge address) is closed unanswered.
-            tracing::debug!(%peer, "mail catcher: peer refused");
-            continue;
-        }
         let sink = Arc::clone(&sink);
         let stopped = stopped.clone();
         connections.spawn(async move {
             let _permit = permit;
-            if let Err(e) = serve(stream, options, sink, stopped).await {
+            let served = match conn {
+                Conn::Tcp(s) => serve(s, options, sink, stopped).await,
+                Conn::Unix(s) => serve(s, options, sink, stopped).await,
+            };
+            if let Err(e) = served {
                 tracing::debug!(error = %e, "mail catcher: connection ended");
             }
         });
@@ -299,14 +399,14 @@ async fn accept_loop(
     while connections.join_next().await.is_some() {}
 }
 
-async fn serve(
-    stream: TcpStream,
+async fn serve<S: AsyncRead + AsyncWrite>(
+    stream: S,
     options: ListenerOptions,
     sink: Arc<dyn MailSink>,
     mut stopped: watch::Receiver<bool>,
 ) -> io::Result<()> {
     let idle = options.idle_timeout;
-    let (mut rd, wr) = stream.into_split();
+    let (mut rd, wr) = tokio::io::split(stream);
     let mut wr = BufWriter::new(wr);
     let mut session = Session::new(options.limits);
     let mut buf = vec![0u8; 16 * 1024];

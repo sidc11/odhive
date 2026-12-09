@@ -2,8 +2,10 @@
 //! `odhive` binary builds the Odoo image, makes the venv in its volume, runs
 //! the `fake-odoo-bin` fixture in an instance container, Smart Reloads it,
 //! stops it, and removes everything again. On the way, mail sent from
-//! inside the instance container to `host.containers.internal` (what
-//! Odoo's `odoo.conf` says) lands in the project's inbox (24.2).
+//! inside the instance container where Odoo's `odoo.conf` says
+//! (`host.containers.internal` on a rootful engine, the relay on the
+//! container's own `127.0.0.1` on a rootless one) lands in the project's
+//! inbox (24.2).
 //!
 //! Runs only when `ODHIVE_TEST_ENGINE` names the engine (`podman` or
 //! `docker`); otherwise it returns at once, so a plain `cargo nextest run`
@@ -366,29 +368,27 @@ fn pin_ports(dir: &Path) {
 }
 
 /// Sends one message from inside the container to `smtp_server` /
-/// `smtp_port` as Odoo would; prints what the host alias resolves to and,
-/// when the send fails, which loopback mappings answer (for the rootless
-/// engines).
+/// `smtp_port` as Odoo would; prints what the host name resolves to.
+/// Retries for a few seconds: the relay of a rootless engine starts just
+/// after the container.
 const SEND_MAIL: &str = r#"
-import smtplib, socket, sys
+import smtplib, socket, sys, time
 host, port = sys.argv[1], int(sys.argv[2])
 try:
-    print("alias", host, socket.gethostbyname(host))
+    print("host", host, socket.gethostbyname(host))
 except OSError as e:
-    print("alias", host, "unresolved", e)
-try:
-    with smtplib.SMTP(host, port, timeout=20) as s:
-        s.sendmail("odoo@ctr.test", ["someone@ctr.test"],
-                   "Subject: container mail\r\n\r\nhello\r\n")
-    print("sent")
-except OSError as e:
-    print("send failed", type(e).__name__, e)
-    for probe in ("10.0.2.2", "169.254.1.2"):
-        try:
-            socket.create_connection((probe, port), timeout=5).close()
-            print("probe", probe, "connects")
-        except OSError as e:
-            print("probe", probe, "fails", e)
+    print("host", host, "unresolved", e)
+for attempt in range(20):
+    try:
+        with smtplib.SMTP(host, port, timeout=20) as s:
+            s.sendmail("odoo@ctr.test", ["someone@ctr.test"],
+                       "Subject: container mail\r\n\r\nhello\r\n")
+        print("sent")
+        break
+    except (OSError, smtplib.SMTPException) as e:
+        print("send failed", type(e).__name__, e)
+        time.sleep(0.5)
+else:
     sys.exit(3)
 "#;
 
@@ -511,33 +511,34 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
     assert!(answer.contains("server_version"), "{answer}");
 
     // Mail from inside the instance container, sent where its odoo.conf
-    // says, lands in the project's inbox (rootful engine: the catcher also
-    // listens on the bridge gateway).
+    // says, lands in the project's inbox. Rootful engine: the catcher also
+    // listens on the bridge gateway. Rootless engine: a relay on the
+    // container's own loopback forwards to the catcher's socket in the
+    // mounted data folder.
     let conf = fs::read_to_string(dir.join("odoo.container.conf")).expect("container conf");
     let smtp_host = conf_value(&conf, "smtp_server").expect("smtp_server");
     let smtp_port = conf_value(&conf, "smtp_port").expect("smtp_port");
-    assert_eq!(smtp_host, odoo::HOST_ALIAS, "{conf}");
     let rootless = with_engine(&settings, async |e| e.info().await.expect("info").rootless);
+    if rootless {
+        assert_eq!(smtp_host, "127.0.0.1", "{conf}");
+        assert_eq!(smtp_port, "8025", "{conf}");
+        let line = run.wait_for("mail catcher also on");
+        assert!(line.contains("odhive-mail.sock"), "{line}");
+    } else {
+        assert_eq!(smtp_host, odoo::HOST_ALIAS, "{conf}");
+        run.wait_for("mail catcher also on");
+    }
     let (code, said) = send_mail_inside(&settings, &smtp_host, &smtp_port);
     eprintln!("mail from the container (rootless = {rootless}): {said}");
-    if rootless {
-        // Not reachable yet on a rootless engine (24.2 part 2); never
-        // caught anywhere else either.
-        run.wait_for("mail catcher cannot be reached from Odoo in a container");
-        assert_ne!(code, Some(0), "{said}");
-        assert_eq!(caught(&dir), 0, "{said}");
-    } else {
-        assert_eq!(code, Some(0), "{said}");
-        assert!(said.contains("sent"), "{said}");
-        run.wait_for("mail catcher also on");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while caught(&dir) == 0 && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(100));
-        }
-        assert_eq!(caught(&dir), 1, "{said}");
-        let out = env.ok(&["mail", "list", PROJECT]);
-        assert!(out.contains("container mail"), "{out}");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(said.contains("sent"), "{said}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while caught(&dir) == 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(100));
     }
+    assert_eq!(caught(&dir), 1, "{said}");
+    let out = env.ok(&["mail", "list", PROJECT]);
+    assert!(out.contains("container mail"), "{out}");
 
     // What the engine reports passes the hardening rules (as at start).
     let inspected = inspect_instance(&settings, "main");

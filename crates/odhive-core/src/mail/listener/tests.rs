@@ -323,9 +323,8 @@ async fn gateway_socket(reach: ContainerReach) -> (u16, watch::Sender<bool>, Arc
     let (stop, stopped) = watch::channel(false);
     let peers = Peers::Containers(Arc::new(RwLock::new(reach)));
     tokio::spawn(accept_loop(
-        socket,
+        Acceptor::Tcp(socket, peers),
         serving(Arc::clone(&sink)),
-        peers,
         stopped,
     ));
     (port, stop, sink)
@@ -338,6 +337,7 @@ async fn a_gateway_socket_closes_peers_outside_the_container_networks() {
     let reach = ContainerReach {
         binds: Vec::new(),
         peers: vec![Subnet::parse("172.17.0.0/16").expect("subnet")],
+        socket: None,
     };
     let (port, _stop, _sink) = gateway_socket(reach).await;
     let mut c = Client::connect(port).await;
@@ -355,6 +355,7 @@ async fn a_gateway_socket_serves_peers_inside_the_container_networks() {
     let reach = ContainerReach {
         binds: Vec::new(),
         peers: vec![Subnet::parse("127.0.0.0/8").expect("subnet")],
+        socket: None,
     };
     let (port, _stop, sink) = gateway_socket(reach).await;
     let mut c = Client::connect(port).await;
@@ -391,6 +392,7 @@ async fn an_address_not_on_this_machine_or_loopback_adds_no_socket() {
             Ipv4Addr::UNSPECIFIED,
         ],
         peers: Vec::new(),
+        socket: None,
     };
     assert!(l.add_gateways(&reach).is_empty());
     assert!(l.gateways().is_empty());
@@ -408,4 +410,122 @@ fn loopback_peers_only_on_the_loopback_socket() {
     assert!(!Peers::Loopback.admits(IpAddr::V4(Ipv4Addr::new(172, 17, 0, 2))));
     let gw = Peers::Containers(Arc::default());
     assert!(!gw.admits(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+}
+
+/// Sends one message over the containers' Unix socket at `path`; the
+/// replies, in one string.
+async fn send_over_unix(path: &Path, extra: &[u8]) -> String {
+    let s = tokio::net::UnixStream::connect(path)
+        .await
+        .expect("connect");
+    let (rd, mut wr) = s.into_split();
+    let mut rd = BufReader::new(rd);
+    wr.write_all(extra).await.expect("write");
+    wr.write_all(MESSAGE).await.expect("write");
+    wr.write_all(b"QUIT\r\n").await.expect("write");
+    let mut all = String::new();
+    while tokio::time::timeout(Duration::from_secs(10), rd.read_line(&mut all))
+        .await
+        .expect("in time")
+        .expect("read")
+        > 0
+    {}
+    all
+}
+
+fn socket_reach(path: &Path) -> ContainerReach {
+    ContainerReach {
+        socket: Some(path.to_path_buf()),
+        ..ContainerReach::default()
+    }
+}
+
+#[tokio::test]
+async fn the_containers_socket_keeps_mail_and_is_owner_only() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join(super::super::gateway::MAIL_SOCKET);
+    let sink = Arc::new(Collect::default());
+    let mut l = MailListener::bind(0, options(), Arc::clone(&sink))
+        .await
+        .expect("bind");
+    assert!(
+        l.add_gateways(&socket_reach(&path)).is_empty(),
+        "no TCP gateway"
+    );
+    assert_eq!(l.socket(), Some(path.as_path()));
+    let meta = std::fs::symlink_metadata(&path).expect("socket");
+    assert!(meta.file_type().is_socket());
+    assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+    // Asked again (a restart of an instance): still the one socket.
+    l.add_gateways(&socket_reach(&path));
+
+    let said = send_over_unix(&path, b"").await;
+    assert!(said.starts_with("220 "), "{said}");
+    assert!(said.contains("\r\n221 "), "{said}");
+    let got = sink.taken();
+    assert_eq!(got.len(), 1, "{said}");
+    assert_eq!(got[0].to, ["client@example.com"]);
+
+    // The loopback listener is unchanged.
+    let mut c = Client::connect(l.port()).await;
+    assert_eq!(c.reply().await, "220");
+    l.stop().await;
+    assert!(!path.exists(), "socket removed on stop");
+}
+
+#[tokio::test]
+async fn the_containers_socket_refuses_a_browser_post_like_loopback() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("s.sock");
+    let sink = Arc::new(Collect::default());
+    let mut l = MailListener::bind(0, options(), Arc::clone(&sink))
+        .await
+        .expect("bind");
+    l.add_gateways(&socket_reach(&path));
+    let said = send_over_unix(&path, b"POST / HTTP/1.1\r\nHost: x\r\n\r\n").await;
+    assert!(said.contains("421"), "{said}");
+    assert!(sink.taken().is_empty());
+    drop(l);
+    assert!(!path.exists(), "socket removed on drop");
+}
+
+#[tokio::test]
+async fn a_stale_socket_or_link_is_replaced_and_a_file_is_left_alone() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    // A socket left by a crash.
+    let stale = tmp.path().join("stale.sock");
+    drop(std::os::unix::net::UnixListener::bind(&stale).expect("stale"));
+    assert!(stale.exists());
+    let sink = Arc::new(Collect::default());
+    let mut l = MailListener::bind(0, options(), Arc::clone(&sink))
+        .await
+        .expect("bind");
+    l.add_gateways(&socket_reach(&stale));
+    assert_eq!(l.socket(), Some(stale.as_path()));
+    assert!(send_over_unix(&stale, b"").await.contains("221"));
+    l.stop().await;
+
+    // A link (e.g. put there from inside a container): the link goes, its
+    // target stays.
+    let target = tmp.path().join("target.txt");
+    std::fs::write(&target, "keep").expect("write");
+    let link = tmp.path().join("link.sock");
+    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+    let mut l = MailListener::bind(0, options(), Arc::clone(&sink))
+        .await
+        .expect("bind");
+    l.add_gateways(&socket_reach(&link));
+    assert_eq!(l.socket(), Some(link.as_path()));
+    assert_eq!(std::fs::read_to_string(&target).expect("read"), "keep");
+    l.stop().await;
+
+    // A plain file: refused, kept.
+    let file = tmp.path().join("file.sock");
+    std::fs::write(&file, "mine").expect("write");
+    let mut l = MailListener::bind(0, options(), sink).await.expect("bind");
+    l.add_gateways(&socket_reach(&file));
+    assert_eq!(l.socket(), None);
+    assert_eq!(std::fs::read_to_string(&file).expect("read"), "mine");
+    l.stop().await;
+    assert!(file.exists(), "a file is never removed");
 }

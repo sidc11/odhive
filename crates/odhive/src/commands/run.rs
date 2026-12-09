@@ -180,7 +180,7 @@ async fn start_as(
     if mail_port.is_some() && project.config.odoo.container && prepared.mail_reach.is_empty() {
         say(
             "note: the mail catcher cannot be reached from Odoo in a container on this \
-             engine yet (rootless engines); sending mail fails in Odoo"
+             engine; sending mail fails in Odoo"
                 .to_owned(),
         );
     }
@@ -195,6 +195,13 @@ async fn start_as(
             say(format!(
                 "mail catcher also on {} for the project's containers",
                 addrs.join(", ")
+            ));
+        }
+        if let Some(socket) = catchers.socket(&project.config.name).await {
+            say(format!(
+                "mail catcher also on {} for the project's containers (relayed inside each \
+                 instance container)",
+                socket.display()
             ));
         }
     }

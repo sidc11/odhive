@@ -17,15 +17,17 @@ notes of its GitHub release and of the desktop app's update dialog.
   without `sudo`. `ODHIVE_NO_DESKTOP=1` keeps the CLI and service only; on
   arm64, where there is no desktop build, the script says so. Releases now
   publish the icon as `odhive.png`.
-- **Mail from Odoo in a container reaches the mail catcher (rootful Docker
-  and Podman).** Odoo in a container sends its mail to
-  `host.containers.internal`, but the catcher listened on `127.0.0.1` only,
-  so sending failed. The catcher now also listens on the engine's bridge
-  address (for Docker's default bridge `172.17.0.1`) on the same port and
-  answers only the container networks there; never on every address or your
-  network address. With a rootless engine this is not possible yet:
-  `odhive start` says so and sending still fails, nothing leaves the
-  computer.
+- **Mail from Odoo in a container reaches the mail catcher.** Odoo in a
+  container sent its mail to `host.containers.internal`, but the catcher
+  listened on `127.0.0.1` only, so sending failed. With rootful Docker and
+  Podman the catcher now also listens on the engine's bridge address (for
+  Docker's default bridge `172.17.0.1`) on the same port and answers only
+  the container networks there. With a rootless engine, where that address
+  is your network address, the catcher listens on a socket file in the
+  project's data folder instead (only you can open it), and a small relay
+  in each instance container passes Odoo's mail from the container's own
+  `127.0.0.1:8025` to it. The catcher never listens on every address or on
+  your network address.
 
 ## [0.2.0] - 2026-12-09
 

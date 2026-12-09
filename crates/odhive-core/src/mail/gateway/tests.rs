@@ -112,3 +112,40 @@ fn the_outward_address_is_never_loopback() {
         assert!(!a.is_loopback() && !a.is_unspecified(), "{a}");
     }
 }
+
+#[test]
+fn the_relay_socket_is_in_the_data_folder() {
+    let s = relay_socket(Path::new("/home/dev/OdHive/projects/shop/data")).unwrap();
+    assert_eq!(
+        s,
+        Path::new("/home/dev/OdHive/projects/shop/data/odhive-mail.sock")
+    );
+}
+
+#[test]
+fn a_data_folder_too_long_for_a_socket_gives_no_socket() {
+    let fits = format!(
+        "/{}",
+        "d".repeat(MAX_SOCKET_PATH - 1 - 1 - MAIL_SOCKET.len())
+    );
+    let s = relay_socket(Path::new(&fits)).unwrap();
+    assert_eq!(s.as_os_str().len(), MAX_SOCKET_PATH);
+    let long = format!("{fits}x");
+    assert_eq!(relay_socket(Path::new(&long)), None);
+}
+
+#[test]
+fn a_socket_alone_is_a_reach_and_relays() {
+    let gw = choose(&[net("172.17.0.1", "172.17.0.0/16")], None);
+    assert!(!gw.is_empty());
+    assert!(!gw.relayed());
+    let sock = ContainerReach {
+        socket: Some(PathBuf::from("/p/data/odhive-mail.sock")),
+        ..ContainerReach::default()
+    };
+    assert!(!sock.is_empty());
+    assert!(sock.relayed());
+    // A socket admits no network peer.
+    assert!(!sock.admits(IpAddr::V4(ip("127.0.0.1"))));
+    assert!(ContainerReach::default().is_empty());
+}

@@ -418,6 +418,7 @@ fn ipam_of_docker_and_podman_networks_is_read() {
 }
 
 const INFO: &str = "GET /v1.41/info";
+const DATA: &str = "/home/dev/OdHive/projects/shop/data";
 const BRIDGE: &str = "GET /v1.41/networks/bridge";
 
 fn ipam(subnet: &str, gateway: &str) -> String {
@@ -431,7 +432,7 @@ async fn a_rootful_engine_gives_the_default_bridge_and_the_postgres_network() {
         step(NET_INSPECT, "200 OK", &ipam("172.18.0.0/16", "172.18.0.1")),
         step(BRIDGE, "200 OK", &ipam("172.17.0.0/16", "172.17.0.1")),
     ]);
-    let reach = mail_reach(&engine, Some("odhive-pg-shop-net")).await;
+    let reach = mail_reach(&engine, Some("odhive-pg-shop-net"), Path::new(DATA)).await;
     assert_eq!(
         reach.binds,
         vec![
@@ -449,21 +450,44 @@ async fn the_default_bridge_is_read_once() {
         step(INFO, "200 OK", r#"{"SecurityOptions":[]}"#),
         step(BRIDGE, "200 OK", &ipam("10.88.0.0/16", "10.88.0.1")),
     ]);
-    let reach = mail_reach(&engine, None).await;
+    let reach = mail_reach(&engine, None, Path::new(DATA)).await;
     assert_eq!(reach.binds, vec!["10.88.0.1".parse::<Ipv4Addr>().unwrap()]);
+    assert_eq!(reach.socket, None, "rootful: no relay");
+    assert!(!reach.relayed());
     assert_eq!(server.await.expect("server").len(), 2);
 }
 
 #[tokio::test]
-async fn a_rootless_engine_gets_no_gateway_listener() {
+async fn a_rootless_engine_gets_the_data_folder_socket_and_no_gateway() {
     let (_d, engine, server) = engine_with(vec![step(
         INFO,
         "200 OK",
         r#"{"SecurityOptions":["name=seccomp","name=rootless"]}"#,
     )]);
-    assert!(mail_reach(&engine, None).await.is_empty());
+    let reach = mail_reach(&engine, None, Path::new(DATA)).await;
+    assert!(reach.binds.is_empty());
+    assert!(reach.peers.is_empty());
+    assert_eq!(
+        reach.socket.as_deref(),
+        Some(Path::new(
+            "/home/dev/OdHive/projects/shop/data/odhive-mail.sock"
+        ))
+    );
+    assert!(reach.relayed());
     // No network was asked for.
     assert_eq!(server.await.expect("server").len(), 1);
+}
+
+#[tokio::test]
+async fn a_rootless_engine_with_a_data_path_too_long_for_a_socket_gets_nothing() {
+    let (_d, engine, server) = engine_with(vec![step(
+        INFO,
+        "200 OK",
+        r#"{"SecurityOptions":["name=rootless"]}"#,
+    )]);
+    let long = format!("/{}", "d".repeat(120));
+    assert!(mail_reach(&engine, None, Path::new(&long)).await.is_empty());
+    server.await.expect("server");
 }
 
 #[tokio::test]
@@ -472,6 +496,6 @@ async fn a_network_the_engine_cannot_show_is_left_out() {
         step(INFO, "200 OK", r#"{"SecurityOptions":[]}"#),
         step(BRIDGE, "404 Not Found", r#"{"message":"no such network"}"#),
     ]);
-    assert!(mail_reach(&engine, None).await.is_empty());
+    assert!(mail_reach(&engine, None, Path::new(DATA)).await.is_empty());
     server.await.expect("server");
 }

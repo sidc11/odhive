@@ -792,6 +792,8 @@ pub mod instance;
 pub mod reach;
 pub use reach::PgPlan;
 
+pub mod relay;
+
 pub mod stats;
 
 pub mod overview;

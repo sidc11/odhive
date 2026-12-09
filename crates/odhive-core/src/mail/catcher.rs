@@ -8,9 +8,10 @@
 //! (on the same port when it is still free), stopped when the catcher was
 //! turned off.
 //!
-//! [`Catchers::reach_containers`] adds the gateway listeners a project's
-//! containers send to ([`ContainerReach`]); they are kept across restarts of
-//! the catcher.
+//! [`Catchers::reach_containers`] adds the listeners a project's containers
+//! send to ([`ContainerReach`]: engine gateways, or a Unix socket in the
+//! project's data folder on a rootless engine); they are kept across
+//! restarts of the catcher.
 //!
 //! [`Catchers::open`] hands out a project's store whether its catcher runs or
 //! not (the inbox stays readable after the catcher was turned off), and every
@@ -315,10 +316,23 @@ impl Catchers {
                 entry.peers.push(*p);
             }
         }
+        if reach.socket.is_some() {
+            entry.socket.clone_from(&reach.socket);
+        }
         match running.get_mut(project) {
             Some(r) => r.listener.add_gateways(reach),
             None => Vec::new(),
         }
+    }
+
+    /// The Unix socket `project`'s running catcher listens on for its
+    /// containers (a rootless engine), if any.
+    pub async fn socket(&self, project: &str) -> Option<PathBuf> {
+        self.running
+            .lock()
+            .await
+            .get(project)
+            .and_then(|r| r.listener.socket().map(Path::to_path_buf))
     }
 
     /// The port of `project`'s running catcher.

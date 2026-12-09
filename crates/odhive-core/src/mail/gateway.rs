@@ -14,8 +14,19 @@
 //! (its LAN address, [`outward_address`]): an engine reporting one of those
 //! as a gateway gets no extra listener at all, and container mail then
 //! fails instead of being reachable from the network.
+//!
+//! A rootless engine's networks live in its own namespace, and its
+//! `host.containers.internal` is this machine's LAN address: nothing on
+//! this machine may be listened on for it. There the catcher listens on a
+//! Unix socket in the project's data folder instead ([`relay_socket`]),
+//! which only the project's own containers have mounted; a relay inside
+//! each instance container
+//! ([`crate::container::odoo::relay`]) forwards Odoo's SMTP connections
+//! from `127.0.0.1:`[`RELAY_PORT`] of the container's own network
+//! namespace to it.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
+use std::path::{Path, PathBuf};
 
 /// An IPv4 network: an address and a prefix length.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -73,6 +84,33 @@ pub struct EngineNet {
     pub subnet: Subnet,
 }
 
+/// File name of the catcher's Unix socket in a project's data folder.
+pub const MAIL_SOCKET: &str = "odhive-mail.sock";
+
+/// Port the relay listens on inside an instance container (on the
+/// container's own `127.0.0.1`); what its `odoo.conf` says then.
+pub const RELAY_PORT: u16 = 8025;
+
+/// Longest path a Unix socket address holds (`sun_path`, less the NUL).
+pub const MAX_SOCKET_PATH: usize = 107;
+
+/// The catcher's Unix socket in the project's data folder `data_dir` (the
+/// folder mounted into the project's containers). `None` when the path is
+/// too long for a socket address (logged).
+#[must_use]
+pub fn relay_socket(data_dir: &Path) -> Option<PathBuf> {
+    let path = data_dir.join(MAIL_SOCKET);
+    if path.as_os_str().len() > MAX_SOCKET_PATH {
+        tracing::warn!(
+            path = %path.display(),
+            "mail catcher: the project's data folder path is too long for a socket; \
+             Odoo in a container can't reach the catcher"
+        );
+        return None;
+    }
+    Some(path)
+}
+
 /// The extra listeners of a project's catcher for its containers.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ContainerReach {
@@ -80,13 +118,23 @@ pub struct ContainerReach {
     pub binds: Vec<Ipv4Addr>,
     /// Peers accepted on them: the subnets of the containers' networks.
     pub peers: Vec<Subnet>,
+    /// A Unix socket to listen on (a rootless engine: [`relay_socket`]);
+    /// the relay in each instance container connects to it.
+    pub socket: Option<PathBuf>,
 }
 
 impl ContainerReach {
     /// Whether there is nothing to listen on.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.binds.is_empty()
+        self.binds.is_empty() && self.socket.is_none()
+    }
+
+    /// Whether the instance containers send their mail through the relay
+    /// ([`RELAY_PORT`]) rather than to the host alias.
+    #[must_use]
+    pub fn relayed(&self) -> bool {
+        self.socket.is_some()
     }
 
     /// Whether a connection from `peer` is accepted on a gateway listener.
