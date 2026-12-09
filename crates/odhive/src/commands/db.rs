@@ -659,7 +659,7 @@ pub(super) async fn ask(question: &str) -> anyhow::Result<String> {
     if !std::io::stdin().is_terminal() {
         bail!("no terminal to confirm on; add --yes");
     }
-    eprint!("{question}");
+    eprint!("{}", super::shown(question));
     tokio::task::spawn_blocking(|| {
         let mut line = String::new();
         std::io::stdin().lock().read_line(&mut line).map(|_| line)

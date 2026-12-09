@@ -183,16 +183,32 @@ fn needs_service(command: &Command) -> bool {
     )
 }
 
-/// Prints a progress line to stderr, keeping stdout for results.
+/// Prints a progress line to stderr, keeping stdout for results. Hidden
+/// characters are shown as escapes ([`shown`]).
 pub fn note(line: impl std::fmt::Display) {
     let mut err = std::io::stderr().lock();
-    let _ = writeln!(err, "{line}");
+    let _ = writeln!(err, "{}", shown(&line.to_string()));
 }
 
 /// Prints a line to stdout, ignoring a closed pipe (`odhive logs | head`).
+/// Hidden characters are shown as escapes ([`shown`]).
 pub fn say(line: impl std::fmt::Display) {
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{line}");
+    let _ = writeln!(out, "{}", shown(&line.to_string()));
+}
+
+/// `text` for the terminal: every character a terminal could act on or a
+/// reader could not see — controls (escape sequences, carriage return,
+/// backspace, C1), bidirectional and zero-width marks, variation selectors,
+/// Unicode tag characters — written as `\u{XXXX}`; line breaks and tabs
+/// kept. Log lines, test output, mail, module manifests, branch names and
+/// API error messages come from others: none of it may rewrite the screen
+/// or hide text from the developer or from an AI tool reading the output.
+/// The same rule as MCP's plain-text answers
+/// ([`odhive_core::mcp::data::reveal_text`]).
+#[must_use]
+pub fn shown(text: &str) -> String {
+    odhive_core::mcp::data::reveal_text(text)
 }
 
 /// Prints `value` to stdout as pretty JSON (`--json`). The schema is the
@@ -253,7 +269,28 @@ pub fn table_lines(header: &[&str], rows: &[Vec<String>]) -> Vec<String> {
 mod tests {
     use serde_json::{Value, json};
 
-    use super::json_text;
+    use super::{json_text, shown};
+
+    #[test]
+    fn terminal_text_shows_what_a_terminal_would_act_on_or_hide() {
+        assert_eq!(
+            shown("plain caf\u{e9} \u{1F41D}\tcol\nnext"),
+            "plain caf\u{e9} \u{1F41D}\tcol\nnext"
+        );
+        assert_eq!(
+            shown("a\u{1b}[2Jb\rc\u{8}d\u{7f}\u{9b}e"),
+            "a\\u{001B}[2Jb\\u{000D}c\\u{0008}d\\u{007F}\\u{009B}e"
+        );
+        assert_eq!(
+            shown("\u{202E}x\u{2066}\u{200B}\u{FEFF}\u{2028}"),
+            "\\u{202E}x\\u{2066}\\u{200B}\\u{FEFF}\\u{2028}"
+        );
+        // Unicode tag characters (invisible ASCII) and variation selectors.
+        assert_eq!(
+            shown("ok\u{E0049}\u{E007F}\u{FE0F}\u{E0101}"),
+            "ok\\u{E0049}\\u{E007F}\\u{FE0F}\\u{E0101}"
+        );
+    }
 
     #[test]
     fn json_output_escapes_what_a_terminal_could_act_on_and_reads_back_the_same() {

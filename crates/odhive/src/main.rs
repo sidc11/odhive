@@ -18,8 +18,23 @@ use tracing_subscriber::EnvFilter;
 use crate::cli::{Cli, Command, ServiceCommand, TokenCommand};
 
 #[tokio::main]
-async fn main() -> anyhow::Result<ExitCode> {
-    let cli = Cli::parse();
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(code) => code,
+        Err(e) => {
+            // An error can quote what others wrote (an API message naming a
+            // branch, git's output): shown with hidden characters escaped.
+            eprintln!("Error: {}", commands::shown(&format!("{e:?}")));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<ExitCode> {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) => return Ok(usage_error(&e)),
+    };
     // Commands print their own output; the service logs what it does.
     let serving = matches!(&cli.command, Some(Command::Serve(a)) if a.foreground);
     let default_level = if serving { "info" } else { "warn" };
@@ -62,6 +77,23 @@ async fn main() -> anyhow::Result<ExitCode> {
         },
         Some(command) => commands::dispatch(command, cli.port).await,
     }
+}
+
+/// Prints clap's message (help, version or a usage error) and gives its
+/// exit code. A message quoting a typed value that holds hidden characters
+/// is printed plain with those escaped ([`commands::shown`]); any other keeps
+/// clap's colours.
+fn usage_error(e: &clap::Error) -> ExitCode {
+    let text = e.render().to_string();
+    let safe = commands::shown(&text);
+    if safe == text {
+        let _ = e.print();
+    } else if e.use_stderr() {
+        eprint!("{safe}");
+    } else {
+        print!("{safe}");
+    }
+    ExitCode::from(u8::try_from(e.exit_code()).unwrap_or(2))
 }
 
 #[cfg(test)]
