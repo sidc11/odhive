@@ -181,13 +181,13 @@ pub fn uri(spec: &ResourceSpec, values: &[(&str, &str)]) -> String {
 }
 
 /// The `contents` entry of a `resources/read` answer from the API's JSON
-/// answer.
+/// answer, its hidden characters written as visible escapes.
 #[must_use]
 pub fn contents(spec: &ResourceSpec, uri: &str, answer: &Value) -> Value {
     let part = spec.pick.and_then(|p| answer.pointer(p)).unwrap_or(answer);
     let text = match part {
-        Value::String(s) => s.clone(),
-        other => serde_json::to_string_pretty(other).unwrap_or_default(),
+        Value::String(s) => data::reveal_text(s),
+        other => data::reveal_json(&serde_json::to_string_pretty(other).unwrap_or_default()),
     };
     json!({
         "uri": uri,
@@ -470,7 +470,9 @@ pub fn fix_traceback_prompt(project: &str, instance: &str, last: &LastTraceback)
                 "resource": {
                     "uri": uri,
                     "mimeType": spec.mime,
-                    "text": serde_json::to_string_pretty(record).unwrap_or_default(),
+                    "text": data::reveal_json(
+                        &serde_json::to_string_pretty(record).unwrap_or_default()
+                    ),
                     "_meta": data::meta(data::resource_source(spec.name)),
                 },
             },
