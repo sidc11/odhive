@@ -134,6 +134,47 @@ where
     })
 }
 
+/// Starts `spec` in container `id` (already checked to be OdHive's by the
+/// caller) and returns at once, without its output: it runs until it exits
+/// or the container stops.
+///
+/// # Errors
+/// Bad spec, engine or transport errors.
+pub async fn spawn_detached(
+    engine: &Engine,
+    id: &str,
+    spec: &ExecSpec,
+) -> Result<(), ContainerError> {
+    check_spec(spec)?;
+    let mut create = json!({
+        "AttachStdin": false,
+        "AttachStdout": false,
+        "AttachStderr": false,
+        "Tty": false,
+        "Cmd": spec.argv,
+        "Env": spec.env,
+    });
+    if let Some(user) = &spec.user {
+        create["User"] = json!(user);
+    }
+    let r = engine
+        .call(
+            Method::Post,
+            &format!("/containers/{id}/exec"),
+            Some(&create),
+        )
+        .await?;
+    let exec_id = parse_exec_id(&r.body)?;
+    engine
+        .call(
+            Method::Post,
+            &format!("/exec/{exec_id}/start"),
+            Some(&json!({ "Detach": true, "Tty": false })),
+        )
+        .await?;
+    Ok(())
+}
+
 /// The exec id from a `POST /containers/{id}/exec` answer; only an id made
 /// of hex digits is used in a later path.
 fn parse_exec_id(body: &[u8]) -> Result<String, ContainerError> {

@@ -18,10 +18,13 @@
 //!   subnet of the networks an instance container is on (and of the default
 //!   bridge, where Docker's `host-gateway` points) for
 //!   [`crate::mail::gateway::choose`]. A rootless engine's networks live in
-//!   its own namespace, not on this machine: nothing is listened on then.
+//!   its own namespace, not on this machine: the catcher listens on a Unix
+//!   socket in the project's data folder then, and a relay in each instance
+//!   container forwards to it ([`super::relay`]).
 
 use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr};
+use std::path::Path;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -33,7 +36,9 @@ use crate::container::postgres::{self, CONTAINER_PORT, LABEL_NAME};
 use crate::container::{ContainerError, Engine, is_ours, our_labels};
 use crate::db::PgTarget;
 use crate::envcheck::postgres::{ConnectError, connect};
-use crate::mail::gateway::{ContainerReach, EngineNet, Subnet, choose, outward_address};
+use crate::mail::gateway::{
+    ContainerReach, EngineNet, Subnet, choose, outward_address, relay_socket,
+};
 
 /// [`crate::container::LABEL_ROLE`] of a network OdHive made for a
 /// PostgreSQL container.
@@ -433,17 +438,23 @@ pub fn parse_ipam(body: &[u8]) -> Result<Vec<EngineNet>, ContainerError> {
 /// Where the project's mail catcher also listens for an instance container
 /// on `network` (`None` = the default bridge): the gateways of that network
 /// and of the default bridge, as [`crate::mail::gateway::choose`] allows.
-/// Empty on a rootless engine, and when the engine does not say (logged).
-pub async fn mail_reach(engine: &Engine, network: Option<&str>) -> ContainerReach {
+/// On a rootless engine (also when the engine does not say), a Unix socket
+/// in `data_dir`, the project's data folder mounted into its containers
+/// ([`relay_socket`]; none when its path is too long). Empty when the
+/// engine's networks can't be read (logged).
+pub async fn mail_reach(engine: &Engine, network: Option<&str>, data_dir: &Path) -> ContainerReach {
     let rootless = match engine.rootless() {
         Some(r) => r,
         None => engine.info().await.map_or(true, |i| i.rootless),
     };
     if rootless {
         tracing::info!(
-            "mail catcher: rootless container engine; no gateway on this machine to listen on"
+            "mail catcher: rootless container engine; reached through a relay in the container"
         );
-        return ContainerReach::default();
+        return ContainerReach {
+            socket: relay_socket(data_dir),
+            ..ContainerReach::default()
+        };
     }
     let mut names = vec![network.unwrap_or(DEFAULT_NETWORK)];
     if !names.contains(&DEFAULT_NETWORK) {

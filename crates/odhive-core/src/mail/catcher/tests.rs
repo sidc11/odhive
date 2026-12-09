@@ -1,4 +1,4 @@
-//! Ports come from 31800–32450: away from the other test files' ranges
+//! Ports come from 31800–32650: away from the other test files' ranges
 //! (tests/manager.rs holds 27000–29500, tests/reload.rs 31100–31700) and
 //! below the Linux ephemeral range (32768–60999). Test processes run side
 //! by side, so two files scanning the same block can take each other's
@@ -284,6 +284,7 @@ async fn container_reach_is_kept_across_restarts_and_dropped_with_the_project() 
         // catcher keeps working on loopback.
         binds: vec![Ipv4Addr::new(198, 51, 100, 7)],
         peers: vec![Subnet::parse("198.51.100.0/24").expect("subnet")],
+        socket: None,
     };
     // Off: remembered, nothing listened on.
     assert!(catchers.reach_containers("shop", &reach).await.is_empty());
@@ -313,4 +314,38 @@ async fn container_reach_is_kept_across_restarts_and_dropped_with_the_project() 
     assert!(replies[4].starts_with("250"), "{replies:?}");
     catchers.stop("shop").await;
     assert!(catchers.reach.lock().await.get("shop").is_none());
+}
+
+#[tokio::test]
+async fn a_rootless_reach_listens_on_the_socket_across_restarts() {
+    use crate::mail::gateway::{ContainerReach, MAIL_SOCKET};
+    let base = free_block(32_400, 10);
+    let tmp = tempfile::tempdir().expect("tmp");
+    let path = tmp.path().join(MAIL_SOCKET);
+    let catchers = Catchers::with_first_port(PortRegistry::new(), base);
+    let reach = ContainerReach {
+        socket: Some(path.clone()),
+        ..ContainerReach::default()
+    };
+    // Asked before the catcher runs: applied when it starts.
+    catchers.reach_containers("shop", &reach).await;
+    assert_eq!(catchers.socket("shop").await, None);
+    catchers
+        .ensure("shop", tmp.path(), &on())
+        .await
+        .expect("on")
+        .expect("port");
+    assert_eq!(catchers.socket("shop").await, Some(path.clone()));
+    // A restart closes the old socket and listens on it again.
+    let mut bigger = on();
+    bigger.keep += 1;
+    catchers
+        .ensure("shop", tmp.path(), &bigger)
+        .await
+        .expect("restart")
+        .expect("port");
+    assert_eq!(catchers.socket("shop").await, Some(path.clone()));
+    assert!(std::os::unix::net::UnixStream::connect(&path).is_ok());
+    catchers.stop("shop").await;
+    assert!(!path.exists(), "removed with the catcher");
 }

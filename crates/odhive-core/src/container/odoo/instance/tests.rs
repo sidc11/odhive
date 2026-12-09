@@ -54,7 +54,14 @@ fn opts(pairs: &[(&str, &str)]) -> OdooOptions {
 }
 
 fn conf_for(options: &OdooOptions, pg: &PgReach) -> Result<ContainerConf, ContainerError> {
-    container_conf(&native_ctx(), options, &root().join("shop"), &mounts(), pg)
+    container_conf(
+        &native_ctx(),
+        options,
+        &root().join("shop"),
+        &mounts(),
+        pg,
+        false,
+    )
 }
 
 #[test]
@@ -82,6 +89,46 @@ fn generated_paths_become_container_paths_and_mail_goes_to_the_host() {
 }
 
 #[test]
+fn on_a_rootless_engine_mail_goes_to_the_relay_in_the_container() {
+    let c = container_conf(
+        &native_ctx(),
+        &OdooOptions::default(),
+        &root().join("shop"),
+        &mounts(),
+        &PgReach::Host,
+        true,
+    )
+    .unwrap();
+    assert_eq!(c.ctx.mail_port, Some(crate::mail::gateway::RELAY_PORT));
+    let text = conf::render(&c.ctx, &c.options, &BTreeMap::new(), None, false).unwrap();
+    assert!(text.contains("smtp_server = 127.0.0.1"), "{text}");
+    assert!(text.contains("smtp_port = 8025"), "{text}");
+    assert!(
+        !text.contains("smtp_server = host.containers.internal"),
+        "{text}"
+    );
+}
+
+#[test]
+fn with_the_catcher_off_the_relay_changes_nothing() {
+    let mut ctx = native_ctx();
+    ctx.mail_port = None;
+    let opts = opts(&[("smtp_server", "smtp.example.com")]);
+    let c = container_conf(
+        &ctx,
+        &opts,
+        &root().join("shop"),
+        &mounts(),
+        &PgReach::Host,
+        true,
+    )
+    .unwrap();
+    assert_eq!(c.ctx.mail_port, None);
+    let text = conf::render(&c.ctx, &c.options, &BTreeMap::new(), None, false).unwrap();
+    assert!(!text.contains("8025"), "{text}");
+}
+
+#[test]
 fn an_addons_folder_outside_the_mounts_is_refused() {
     let mut ctx = native_ctx();
     ctx.addons_paths.push(PathBuf::from("/srv/other/addons"));
@@ -91,6 +138,7 @@ fn an_addons_folder_outside_the_mounts_is_refused() {
         &root().join("shop"),
         &mounts(),
         &PgReach::Host,
+        false,
     )
     .unwrap_err();
     assert!(matches!(e, ContainerError::Invalid(m) if m.contains("/srv/other/addons")));

@@ -31,6 +31,7 @@ use tokio::sync::mpsc;
 use super::LaunchSpec;
 use crate::container::logs::follow::{LogStream, open};
 use crate::container::odoo::instance::{finish_instance, instance_argv, start_instance};
+use crate::container::odoo::relay::start_relay;
 use crate::container::odoo::{OdooContainer, OdooContainerSpec, remove};
 use crate::container::{ContainerError, Engine};
 
@@ -44,6 +45,9 @@ pub struct ContainerLaunch {
     pub engine: Engine,
     /// What the instance container is created with.
     pub spec: OdooContainerSpec,
+    /// Run the mail relay in each instance container (a rootless engine
+    /// with the catcher on; see [`crate::container::odoo::relay`]).
+    pub mail_relay: bool,
 }
 
 /// Set on every instance container unless the project sets it: Odoo's
@@ -151,6 +155,13 @@ pub(super) async fn launch(
 ) -> Result<Running, ContainerError> {
     let s = start_spec(launch, spec, http, gevent, once)?;
     let container = start_instance(&launch.engine, &s).await?;
+    if launch.mail_relay
+        && let Err(e) = start_relay(&launch.engine, &container.id).await
+    {
+        // Odoo runs without it; only its mail fails.
+        tracing::warn!(container = %container.name, error = %e,
+            "mail relay not started: Odoo's mail won't reach the catcher");
+    }
     Ok(Running {
         engine: launch.engine.clone(),
         container,

@@ -289,8 +289,9 @@ pub struct Prepared {
     pub odoo_tools: Option<OdooInContainer>,
     /// Odoo in a container with the mail catcher on: where the catcher must
     /// also listen for the instance containers (hand it to
-    /// [`crate::mail::catcher::Catchers::reach_containers`]); empty
-    /// otherwise, and on a rootless engine.
+    /// [`crate::mail::catcher::Catchers::reach_containers`]): the engine
+    /// gateways, or on a rootless engine a Unix socket in the data folder
+    /// (the instance containers then run the relay); empty otherwise.
     pub mail_reach: ContainerReach,
 }
 
@@ -559,6 +560,7 @@ impl PreparedContainer {
         ContainerLaunch {
             engine: self.engine.clone(),
             spec,
+            mail_relay: self.mail_reach.relayed(),
         }
     }
 }
@@ -585,7 +587,8 @@ async fn container_launch(
     let pg_container = project.config.postgres.container.as_deref();
     let pg = pg_plan(&engine, pg_container).await?;
     let mail_reach = if ctx.mail_port.is_some() {
-        crate::container::odoo::reach::mail_reach(&engine, pg.network.as_deref()).await
+        crate::container::odoo::reach::mail_reach(&engine, pg.network.as_deref(), &env.mounts.data)
+            .await
     } else {
         ContainerReach::default()
     };
@@ -602,8 +605,14 @@ async fn container_launch(
     let path = dir.join(CONTAINER_CONF_FILE);
     let mut mounts = env.mounts.clone();
     mounts.conf = Some(path.clone());
-    let ContainerConf { ctx, options } =
-        container_conf(ctx, &config.odoo_options, dir, &mounts, &pg.reach)?;
+    let ContainerConf { ctx, options } = container_conf(
+        ctx,
+        &config.odoo_options,
+        dir,
+        &mounts,
+        &pg.reach,
+        mail_reach.relayed(),
+    )?;
     let mut inside = config.clone();
     inside.odoo_options = options;
     conf::write_conf_at(&inside, &path, &ctx, Some(schema))?;
