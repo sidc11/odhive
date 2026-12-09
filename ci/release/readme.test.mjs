@@ -67,7 +67,9 @@ test('the release notes footer tells the same install lines as the README', () =
 	const made = packages('0.1.0', Object.fromEntries(Object.values(packageFiles('0.1.0')).map((f) => [f, '0'.repeat(64)])));
 	const aur = /^pkgname=(\S+)$/m.exec(made['aur/odhive-bin/PKGBUILD'])[1];
 	assert.ok(footer.includes(`yay -S ${aur}`), `no AUR line for ${aur}`);
-	assert.ok(footer.includes(`curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sh`.replace('|', '\\|')));
+	// In a Markdown table cell every pipe is written `\|`.
+	const curl = `curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sh`;
+	assert.ok(footer.includes(curl.replaceAll('|', '\\|')), 'no install.sh line');
 	assert.ok(!/brew|macos|\.dmg/i.test(footer), 'footer mentions macOS or Homebrew');
 });
 
