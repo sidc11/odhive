@@ -151,6 +151,21 @@ fn push_returns_the_previous_entry_and_flush_the_last() {
 }
 
 #[test]
+fn every_carriage_return_before_the_newline_is_dropped() {
+    // M23 · 23.2 fuzz finding: one `\r` was dropped, so `…:\r\r\n` was a
+    // header as a whole text (`str::lines` takes the other) but a
+    // continuation line when fed line by line.
+    let mut parser = Parser::new();
+    assert_eq!(parser.push(&format!("{LINE_20}\r\r\n")), None);
+    assert_eq!(parser.push("continued\r\r\r\n"), None);
+    let first = parser.push(&format!("{LINE_19}\r\r\n")).expect("a header");
+    assert_eq!(first.message, "loading 1 modules...\ncontinued");
+    assert_eq!(parser.flush().expect("last").message, "Odoo version 19.0");
+    let text = format!("{LINE_20}\r\r\n{LINE_19}\r\r\n");
+    assert_eq!(parse_all(&text).len(), 2);
+}
+
+#[test]
 fn strips_ansi_colors() {
     // Odoo 19 ColoredFormatter: level wrapped in two SGR sequences.
     let line = "2026-11-22 06:27:39,726 6340 \x1b[1;32m\x1b[1;49mINFO\x1b[0m ohs19 werkzeug: \"GET / HTTP/1.1\" 200 - \x1b[1;31m\x1b[1;49m12\x1b[0m 0.004 0.010";

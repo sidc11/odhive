@@ -597,12 +597,15 @@ fn location(path: &str, number: &str, function: Option<String>) -> Option<Locati
     })
 }
 
-/// Cuts `line` to [`MAX_LINE_BYTES`], drops a trailing newline and removes
-/// ANSI escape sequences.
+/// Drops a trailing newline and every carriage return before it, cuts
+/// `line` to [`MAX_LINE_BYTES`] and removes ANSI escape sequences.
+///
+/// All trailing `\r` go, not one: `str::lines` takes one with the `\n`, so
+/// keeping the rest would read `…\r\r\n` differently as a whole text and
+/// line by line.
 fn clean(line: &str) -> Cow<'_, str> {
-    let line = truncate(line, MAX_LINE_BYTES);
     let line = line.strip_suffix('\n').unwrap_or(line);
-    let line = line.strip_suffix('\r').unwrap_or(line);
+    let line = truncate(line.trim_end_matches('\r'), MAX_LINE_BYTES);
     if !line.contains('\x1b') {
         return Cow::Borrowed(line);
     }

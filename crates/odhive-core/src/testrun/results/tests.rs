@@ -393,3 +393,19 @@ fn results_round_trip_through_json() {
     let back: TestResults = serde_json::from_str(&json).expect("back");
     assert_eq!(back, r);
 }
+
+#[test]
+fn a_line_ending_in_several_carriage_returns_reads_the_same_streamed() {
+    // Fuzz finding (M23 · 23.2): `str::lines` takes one `\r` with the `\n`,
+    // the line-by-line feed kept the other and read the header as a
+    // traceback line of the failure before.
+    let text = "2027-12-05 10:00:03,003 4 ERROR o c: FAIL: c.t\n\
+                2027-12-05 10:00:03,003 2 ERROR f o:\r\r\n";
+    let whole = parse_results(text);
+    let mut parser = ResultParser::new();
+    for l in text.split_inclusive('\n') {
+        parser.push(l);
+    }
+    assert_eq!(parser.finish(), whole);
+    assert_eq!(whole.tests[0].failures[0].traceback, "");
+}
