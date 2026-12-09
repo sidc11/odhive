@@ -268,7 +268,7 @@ pub struct StartQuery {
 }
 
 /// The production check of the database instance `id` would start on.
-async fn check_instance_database(
+pub(super) async fn check_instance_database(
     svc: &Service,
     name: &str,
     id: &str,
@@ -318,6 +318,32 @@ async fn production_guard(svc: &Service, name: &str, id: &str, anyway: bool) -> 
             Ok(())
         }
     }
+}
+
+/// The production check before `-u` / `-i`, which start a stopped instance:
+/// a stopped one starts only as [`start`] would, so an install or update
+/// (the module browser, an AI tool's `update_modules`) can't start Odoo on
+/// a database that looks like production. One that runs keeps its database:
+/// the developer started it, through the check or with **Start anyway**.
+async fn guard_if_stopped(svc: &Service, name: &str, id: &str) -> ApiResult<()> {
+    let owner = instance(svc, name, id)?;
+    if svc
+        .manager()
+        .get(&owner)
+        .is_some_and(|info| !info.status.is_terminal())
+    {
+        return Ok(());
+    }
+    production_guard(svc, name, id, false)
+        .await
+        .map_err(|mut e| {
+            if e.code == "production_database" {
+                e.message.push_str(
+                    "; start the instance first (Start anyway) to install or update modules on it",
+                );
+            }
+            e
+        })
 }
 
 /// What is still live in the database an instance starts on: active
@@ -389,7 +415,7 @@ pub(super) async fn modules(
         (status = OK, description = "Success", body = InstanceInfo),
         (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules", body = ErrorBody),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)", body = ErrorBody),
     ))]
 pub(super) async fn update(
     State(svc): State<Service>,
@@ -399,6 +425,7 @@ pub(super) async fn update(
     instance(&svc, &name, &id)?;
     let known = svc.modules(&name)?;
     let once = update_args(&req.modules, &known).map_err(modules_error)?;
+    guard_if_stopped(&svc, &name, &id).await?;
     Ok(Json(svc.start(&name, &id, true, once).await?))
 }
 
@@ -424,7 +451,7 @@ pub struct InstallModules {
         (status = OK, description = "Success", body = InstanceInfo),
         (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules, or `all`", body = ErrorBody),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)", body = ErrorBody),
     ))]
 pub(super) async fn install(
     State(svc): State<Service>,
@@ -434,6 +461,7 @@ pub(super) async fn install(
     instance(&svc, &name, &id)?;
     let known = svc.modules(&name)?;
     let once = install_args(&req.modules, &known).map_err(modules_error)?;
+    guard_if_stopped(&svc, &name, &id).await?;
     Ok(Json(svc.start(&name, &id, true, once).await?))
 }
 
@@ -466,7 +494,7 @@ pub struct ModuleActions {
         (status = OK, description = "Success", body = InstanceInfo),
         (status = BAD_REQUEST, description = "No, too many, invalid or unknown modules, `all` to install, or a module Odoo can't load", body = ErrorBody),
         (status = NOT_FOUND, description = "Not found", body = ErrorBody),
-        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken", body = ErrorBody),
+        (status = CONFLICT, description = "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)", body = ErrorBody),
     ))]
 pub(super) async fn apply_modules(
     State(svc): State<Service>,
@@ -476,6 +504,7 @@ pub(super) async fn apply_modules(
     instance(&svc, &name, &id)?;
     let index = svc.module_scan(&name).await?;
     let once = action_args(&req.install, &req.update, &index).map_err(action_error)?;
+    guard_if_stopped(&svc, &name, &id).await?;
     Ok(Json(svc.start(&name, &id, true, once).await?))
 }
 

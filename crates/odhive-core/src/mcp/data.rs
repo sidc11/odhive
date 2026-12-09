@@ -14,6 +14,8 @@
 //!   `_meta` saying the same ([`meta`]), their text left exactly as read;
 //! - mail is text only: the HTML body is dropped from `read_mail` answers
 //!   ([`shape`]);
+//! - the development password of a client-safe database is masked in every
+//!   answer ([`MASKED`]): it is the developer's to see, in OdHive;
 //! - an API error message is cleaned to one plain line ([`error_text`]).
 //!
 //! Arguments are checked like the API's ([`super::call::request`], tested
@@ -112,8 +114,18 @@ pub fn resource_source(name: &str) -> Source {
 /// Fields dropped from a tool's answer: mail is text only.
 pub const DROPPED: &[(&str, &[&str])] = &[("read_mail", &["html"])];
 
+/// Fields whose value is never handed to an AI tool, wherever they are in
+/// an answer: the development password a client-safe copy, restore or
+/// **Make safe** sets for every user (in the job's result, read with
+/// `job_status`). OdHive shows it to the developer once, in its own UI or
+/// CLI; an AI tool gets [`MASK`].
+pub const MASKED: &[&str] = &["dev_password"];
+
+/// What a masked field holds in an answer.
+pub const MASK: &str = crate::conf::MASK;
+
 /// The API's answer to tool `name` as the AI tool gets it: the fields in
-/// [`DROPPED`] removed.
+/// [`DROPPED`] removed, those in [`MASKED`] masked at any depth.
 #[must_use]
 pub fn shape(name: &str, mut answer: Value) -> Value {
     if let Some((_, fields)) = DROPPED.iter().find(|(t, _)| *t == name)
@@ -123,7 +135,25 @@ pub fn shape(name: &str, mut answer: Value) -> Value {
             object.remove(*field);
         }
     }
+    mask(&mut answer);
     answer
+}
+
+/// Masks every [`MASKED`] field holding a value, at any depth.
+fn mask(value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            for (key, v) in object.iter_mut() {
+                if MASKED.contains(&key.as_str()) && !v.is_null() {
+                    *v = Value::String(MASK.to_owned());
+                } else {
+                    mask(v);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(mask),
+        _ => {}
+    }
 }
 
 /// Start of the marker line before the data.
@@ -287,6 +317,34 @@ mod tests {
         // Other answers are left as they are.
         assert_eq!(shape("read_logs", message.clone()), message);
         assert_eq!(shape("read_mail", json!([1])), json!([1]));
+    }
+
+    #[test]
+    fn the_development_password_never_reaches_an_ai_tool() {
+        let job = json!({
+            "id": 7,
+            "state": "succeeded",
+            "result": {
+                "kind": "make_database_safe",
+                "database": {"name": "shop_main", "dev_password": "Xk2-secret-9q"},
+                "started": ["main"],
+            },
+            "steps": [{"restored": [{"dev_password": "other-secret"}, {"dev_password": null}]}],
+        });
+        for tool in ["job_status", "make_safe", "duplicate_database", "read_logs"] {
+            let shaped = shape(tool, job.clone());
+            let text = shaped.to_string();
+            assert!(!text.contains("secret"), "{tool}: {text}");
+            assert_eq!(shaped["result"]["database"]["dev_password"], MASK);
+            assert_eq!(shaped["steps"][0]["restored"][0]["dev_password"], MASK);
+            // Nothing set stays nothing; everything else is untouched.
+            assert_eq!(
+                shaped["steps"][0]["restored"][1]["dev_password"],
+                Value::Null
+            );
+            assert_eq!(shaped["result"]["database"]["name"], "shop_main");
+            assert_eq!(shaped["result"]["started"], json!(["main"]));
+        }
         // Every dropping tool exists.
         for (t, _) in DROPPED {
             assert!(crate::mcp::find(t).is_some(), "{t}");

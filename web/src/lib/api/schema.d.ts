@@ -1918,7 +1918,10 @@ export interface paths {
          *     failure before that changes nothing. Everything done in the database
          *     since the snapshot is lost; the snapshot itself is kept. Works for a
          *     database deleted since. Instances of the project running on it are
-         *     refused with `database_in_use` unless `stop_instances` is set.
+         *     refused with `database_in_use` unless `stop_instances` is set; those are
+         *     started again afterwards unless the restored database looks like
+         *     production (the production check of a start), which the job's output
+         *     says.
          */
         post: operations["restore_project_snapshot"];
         delete?: never;
@@ -9177,7 +9180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Running elsewhere, no venv, database or ports taken */
+            /** @description Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9293,7 +9296,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Running elsewhere, no venv, database or ports taken */
+            /** @description Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9687,7 +9690,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Running elsewhere, no venv, database or ports taken */
+            /** @description Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`) */
             409: {
                 headers: {
                     [name: string]: unknown;

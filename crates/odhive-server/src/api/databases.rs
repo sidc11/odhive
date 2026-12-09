@@ -779,6 +779,33 @@ pub(super) async fn stop_users(
     Ok((stopped, to_restart))
 }
 
+/// `ids` of `project` whose database does not look like production now. A
+/// restore can bring back what a later **Make safe** turned off (live mail
+/// servers, crons, payment providers, a production address); an instance
+/// on such a database is not started again but left for the developer
+/// (Start anyway), as a start would be refused. A failing check does not
+/// hold an instance back, as in a start.
+pub(super) async fn still_safe(
+    svc: &Service,
+    project: &str,
+    ids: Vec<String>,
+    line: &impl Fn(String),
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in ids {
+        match super::instances::check_instance_database(svc, project, &id).await {
+            Ok(check) if check.warn => line(format!(
+                "not starting instance {project}/{id} again: {} is not neutralized and still \
+                 live ({}); start it in OdHive with Start anyway if it is meant to run",
+                check.database,
+                check.lines().join("; ")
+            )),
+            _ => out.push(id),
+        }
+    }
+    out
+}
+
 /// Starts `ids` of `project` again from inside job `job`; a failure is a
 /// `line`, not an error.
 pub(super) async fn restart_users(
@@ -1110,7 +1137,10 @@ pub(super) async fn list_snapshots(
 /// failure before that changes nothing. Everything done in the database
 /// since the snapshot is lost; the snapshot itself is kept. Works for a
 /// database deleted since. Instances of the project running on it are
-/// refused with `database_in_use` unless `stop_instances` is set.
+/// refused with `database_in_use` unless `stop_instances` is set; those are
+/// started again afterwards unless the restored database looks like
+/// production (the production check of a start), which the job's output
+/// says.
 #[utoipa::path(operation_id = "restore_project_snapshot", post, path = "/projects/{name}/snapshots/{snapshot}/restore", tag = "databases",
     request_body = SnapshotRequest,
     params(
@@ -1175,6 +1205,7 @@ pub(super) async fn restore_snapshot(
                     step: SnapshotStep::RestartInstances,
                 });
             }
+            let to_restart = still_safe(&svc, &name, to_restart, &line).await;
             let restarted = restart_users(&svc, report.id(), &name, to_restart, &line).await;
             Ok(JobResult::RestoreSnapshot {
                 database: restored?,
