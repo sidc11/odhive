@@ -59,6 +59,45 @@ still reads "OdHive" (`packaging/odhive.desktop`).
 3. **Tag protection** (Settings → Rules → Rulesets): only the owner may create
    tags matching `v*`.
 
+## Before the tag
+
+A minor release (0.2.0, 0.3.0, …) closes a cycle's hardening milestone; a
+patch release needs the checks its change touches. Each line is a fact to
+check, not a step to skip:
+
+- **CI green on `main`** (its fuzz job included) and the weekly **CodeQL** run.
+- **E2E on real Odoo green on 19.0 and 20.0** for the commit being tagged:
+  the nightly run, or Actions → E2E on real Odoo → Run workflow on `main`.
+- **Zero open GitHub security alerts** — code scanning, Dependabot and secret
+  scanning:
+
+  ```sh
+  gh api 'repos/sidc11/odhive/code-scanning/alerts?state=open' --jq length
+  gh api 'repos/sidc11/odhive/dependabot/alerts?state=open' --jq length
+  gh api 'repos/sidc11/odhive/secret-scanning/alerts?state=open' --jq length
+  ```
+
+  Fix the cause in code or dependencies. The only dismissals are the ones
+  recorded with their evidence in that milestone's security review (today:
+  glib 0.18 in the desktop app, RUSTSEC-2024-0429, until Tauri leaves GTK3).
+- **`cargo deny check` and `cargo audit`** clean for the workspace and for
+  `crates/odhive-desktop`, and **`pnpm audit`** clean in `web/`.
+- **Install and run** on Ubuntu 22.04 and 24.04 (`.deb`, AppImage), Fedora
+  (`.rpm`) and Arch (AUR), with the desktop window opening, in VMs; the
+  AppImage's self-update from the previous release after publishing.
+- **Docs**: the README's feature list and screenshots and the Help pages
+  describe what ships. The pictures come from the app itself:
+
+  ```sh
+  pnpm --dir web build && cargo build -p odhive
+  pnpm --dir web help:screenshots --project=chromium
+  pnpm --dir web build   # the UI embeds the new pictures
+  ```
+
+  Every picture is made in both themes at 1200 × 750; pages that need
+  PostgreSQL, git branches or a container engine show example data
+  (`web/e2e/screenshots.spec.ts`). Look at each one before committing it.
+
 ## Making a release
 
 1. In a PR: set the version in `Cargo.toml` (`[workspace.package]`),

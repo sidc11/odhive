@@ -189,6 +189,75 @@ The **Help** page inside OdHive walks through everything below.
 - **Simple by default** — three main actions, plain words, friendly errors
   with a fix to try; **Advanced** shows the rest.
 
+### Screenshots
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/mail-inbox-dark.png">
+        <img src="web/public/help/mail-inbox-light.png" alt="The Mail page: three caught mails in a list and a password reset open as text beside it.">
+      </picture>
+      <p align="center">Mail catcher</p>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/modules-dark.png">
+        <img src="web/public/help/modules-light.png" alt="The Modules page: the project’s own modules with their state per database, and one open with its manifest and an Update button.">
+      </picture>
+      <p align="center">Module browser</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/containers-dark.png">
+        <img src="web/public/help/containers-light.png" alt="This machine with containers on: rootless Podman, a running PostgreSQL 17 container, a stopped PostgreSQL 16 one, and a project running Odoo 20 in a container.">
+      </picture>
+      <p align="center">PostgreSQL and Odoo in containers</p>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/client-safe-restore-dark.png">
+        <img src="web/public/help/client-safe-restore-light.png" alt="The Restore a backup dialog with Make it client-safe: Neutralize, Neutralize + dev logins (chosen) and Neutralize + dev logins + anonymize.">
+      </picture>
+      <p align="center">Client-safe restore</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/tests-dark.png">
+        <img src="web/public/help/tests-light.png" alt="The Tests page: a run history and a failed run open as a tree, with the failing assertion, a link to its line and the traceback.">
+      </picture>
+      <p align="center">Test runner</p>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/features-dark.png">
+        <img src="web/public/help/features-light.png" alt="The Features page: the current feature with one uncommitted file, one with stashed work and one merged, each with Switch and Finish.">
+      </picture>
+      <p align="center">Feature branches</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/preset-review-dark.png">
+        <img src="web/public/help/preset-review-light.png" alt="The review of a preset before import: Odoo 19.0 Community and the six steps the import will do, with Import and Back buttons.">
+      </picture>
+      <p align="center">Project presets</p>
+    </td>
+    <td width="50%" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="web/public/help/ai-activity-dark.png">
+        <img src="web/public/help/ai-activity-light.png" alt="The AI activity page: calls from an AI tool, newest first; start_instance not allowed at level read, the others done.">
+      </picture>
+      <p align="center">AI activity</p>
+    </td>
+  </tr>
+</table>
+
 Scope: Odoo **19** and **20**, on **Linux** only (x86_64; the CLI also on
 arm64). Odoo runs on your computer, or — per project — in a container.
 
