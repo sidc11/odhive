@@ -9,7 +9,8 @@ It builds everything, signs the desktop app's updater bundles, and opens a
 | File | Built on | Notes |
 |---|---|---|
 | `odhive-<target>.tar.gz` + `.sha256` | Linux x86_64/aarch64 (static musl) | CLI and service; what `install.sh` downloads |
-| `install.sh` | — | `curl -fsSL …/releases/latest/download/install.sh \| sh` into `~/.local/bin` |
+| `install.sh` | — | `curl -fsSL …/releases/latest/download/install.sh \| sh` into `~/.local/bin`: the CLI archive and, on x86_64, the AppImage (found and checked through `SHA256SUMS`) with a menu entry |
+| `odhive.png` | — | The app icon (`crates/odhive-desktop/icons/icon.png`) for the menu entry `install.sh` writes |
 | `odhive_<v>_amd64.deb`, `odhive-<v>-1.x86_64.rpm`, `odhive_<v>_amd64.AppImage` | Ubuntu 22.04 | Desktop app + `odhive` next to it (`/usr/bin`). Built on 22.04 so the `.deb` runs on 22.04 and 24.04 |
 | `*.sig` | — | Updater signatures (minisign, Tauri format) |
 | `latest.json` | — | Updater manifest: the AppImage (`linux-x86_64`) |

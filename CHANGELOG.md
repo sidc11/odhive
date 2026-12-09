@@ -7,6 +7,17 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The install script installs the desktop app too.** `install.sh` installed
+  only the `odhive` command, so OdHive opened in the browser and no app was
+  in the applications menu. On x86_64 it now also installs the release's
+  AppImage as `~/.local/bin/OdHive.AppImage` (checked against `SHA256SUMS`;
+  it updates itself), its icon and an OdHive menu entry, for your user and
+  without `sudo`. `ODHIVE_NO_DESKTOP=1` keeps the CLI and service only; on
+  arm64, where there is no desktop build, the script says so. Releases now
+  publish the icon as `odhive.png`.
+
 ## [0.2.0] - 2026-12-09
 
 The second release, and the first one published: 0.1.0 was withdrawn and

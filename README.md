@@ -38,14 +38,22 @@ packages also install the `odhive` command.
 | Fedora, RHEL, Rocky, Alma | Download `odhive-<version>-1.x86_64.rpm`, then `sudo dnf install ./odhive-<version>-1.x86_64.rpm` |
 | Any Linux (x86_64) | Download `odhive_<version>_amd64.AppImage`, `chmod +x` it and run it; it updates itself |
 | Arch Linux | `yay -S odhive-bin` (AUR) |
-| CLI and service only (x86_64, arm64) | the script below |
+| Any Linux, without `sudo` (x86_64, arm64) | the script below |
 
 ```sh
 curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh | sh
 ```
 
 The script installs `odhive` into `~/.local/bin` for your user (never with
-`sudo`) and checks the download's SHA-256 first.
+`sudo`) and checks every download's SHA-256 first. On x86_64 it also
+installs the desktop app as `~/.local/bin/OdHive.AppImage` (it updates
+itself) with an OdHive entry in your applications menu; the AppImage needs
+FUSE (`libfuse2`). For the CLI and service only, or on arm64 (no desktop
+build), use `ODHIVE_NO_DESKTOP=1`:
+
+```sh
+curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh | ODHIVE_NO_DESKTOP=1 sh
+```
 
 To check a download against the build that made it:
 
