@@ -17,6 +17,12 @@
 //! Nothing is ever relayed: a finished message is only handed to the caller
 //! ([`Output::Deliver`]) to be kept on this machine.
 //!
+//! A command line that looks like HTTP (a request line such as `POST / HTTP/1.1`
+//! or a header line such as `Host: …`) closes the connection at once (`421`),
+//! the way Postfix does: a web page can make the browser send an HTTP request
+//! to any loopback port, and its body must not be read as SMTP commands
+//! (cross-protocol mail injection into the inbox).
+//!
 //! Limits: command lines up to [`MAX_LINE`] bytes (`500` past it), messages
 //! up to [`Limits::max_message_bytes`] after dot-unstuffing (`552`, the rest of
 //! the `DATA` is read and dropped, never buffered), [`Limits::max_recipients`]
@@ -38,6 +44,8 @@ pub const HOSTNAME: &str = "odhive";
 pub const REPLY_KEPT: &str = "250 2.0.0 OK: kept on this machine, not relayed\r\n";
 /// Reply when keeping a message failed.
 pub const REPLY_NOT_KEPT: &str = "451 4.3.0 Could not keep the message, try again later\r\n";
+/// Reply before closing a connection that spoke HTTP.
+pub const REPLY_HTTP: &str = "421 5.7.0 odhive This is a mail port, not a web server, closing\r\n";
 /// Reply before closing an idle connection.
 pub const REPLY_IDLE: &str = "421 4.4.2 odhive Idle for too long, closing\r\n";
 /// Reply when the service closes the connection (shutting down).
@@ -312,6 +320,11 @@ impl Session {
             Some(i) => (&text[..i], text[i + 1..].trim()),
             None => (&*text, ""),
         };
+        if looks_like_http(verb, &text) {
+            out.push(Output::Reply(REPLY_HTTP.to_owned()));
+            self.close(out);
+            return;
+        }
         match verb.to_ascii_uppercase().as_str() {
             "EHLO" | "HELO" if arg.is_empty() => {
                 self.refuse(out, "501 5.5.4 Say who you are: EHLO <name>");
@@ -450,6 +463,23 @@ impl Session {
             _ => self.refuse(out, "504 5.5.4 Use AUTH PLAIN or AUTH LOGIN"),
         }
     }
+}
+
+/// Whether a command line is an HTTP request or header line rather than SMTP:
+/// an HTTP method, a line ending in an HTTP version, or a verb ending in `:`
+/// (`Host:`, `Content-Type:`; no SMTP verb has one).
+fn looks_like_http(verb: &str, line: &str) -> bool {
+    const METHODS: [&str; 9] = [
+        "GET", "POST", "PUT", "HEAD", "OPTIONS", "CONNECT", "DELETE", "PATCH", "TRACE",
+    ];
+    METHODS.iter().any(|m| verb.eq_ignore_ascii_case(m))
+        || verb.ends_with(':')
+        || line
+            .trim_end()
+            .rsplit(' ')
+            .next()
+            .and_then(|last| last.get(..5))
+            .is_some_and(|v| v.eq_ignore_ascii_case("HTTP/"))
 }
 
 /// Splits `FROM:<path> params` (prefix matched without case, spaces after the
