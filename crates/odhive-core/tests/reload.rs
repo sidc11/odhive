@@ -193,6 +193,20 @@ fn log_text(m: &Manager) -> String {
         .join("\n")
 }
 
+/// Log text of the instance once it holds `line` (or after 10 s).
+/// Readiness is the HTTP port accepting; the fake binds it before it logs
+/// the module loading, so at `Running` the line may still be on its way.
+async fn log_text_with(m: &Manager, line: &str) -> String {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = log_text(m);
+        if text.contains(line) || tokio::time::Instant::now() >= deadline {
+            return text;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn touching_a_view_restarts_with_update_of_its_module() {
     let dir = project();
@@ -221,7 +235,7 @@ async fn touching_a_view_restarts_with_update_of_its_module() {
         Some(vec![fs::canonicalize(&view).expect("canonical")])
     );
     // The new process got `-u m1` and loaded the module.
-    let text = log_text(&m);
+    let text = log_text_with(&m, "Loading module m1 ").await;
     assert_eq!(text.matches("Loading module m1 ").count(), 1, "{text}");
     assert!(text.contains("changed; restarting with -u m1"), "{text}");
     let marks: Vec<Mark> = m
@@ -407,13 +421,8 @@ async fn an_update_not_yet_loaded_goes_along_with_the_next_restart() {
     );
     assert!(!running(&events));
     events_until(&mut rx, running).await;
-    // Readiness is the HTTP port accepting; the fake binds it before it
-    // logs the module loading, so the line may still be on its way.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while !log_text(&m).contains("Loading module m1 ") && tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(log_text(&m).matches("Loading module m1 ").count(), 1);
+    let text = log_text_with(&m, "Loading module m1 ").await;
+    assert_eq!(text.matches("Loading module m1 ").count(), 1, "{text}");
 
     // Once a process with it runs, the next restart is plain.
     fs::write(&models, "z = 4\n").expect("write");
