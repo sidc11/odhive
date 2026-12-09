@@ -265,6 +265,8 @@ jobs:
           node ci/release/release.mjs latest-json "$VERSION" dist \
             "https://github.com/$REPO/releases/download/$TAG" CHANGELOG.md > dist/latest.json
           cp ci/release/install.sh dist/install.sh
+          # The desktop app's menu icon for install.sh (listed in SHA256SUMS).
+          cp crates/odhive-desktop/icons/icon.png dist/odhive.png
           node ci/release/release.mjs notes "$VERSION" CHANGELOG.md > notes.md
           sed "s/<version>/$VERSION/g" docs/release-notes-footer.md >> notes.md
       - name: Checksums

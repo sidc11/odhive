@@ -10,7 +10,7 @@
 | Fedora, RHEL, Rocky, Alma | `odhive-<version>-1.x86_64.rpm` — `sudo dnf install ./odhive-<version>-1.x86_64.rpm` |
 | Any Linux (x86_64) | `odhive_<version>_amd64.AppImage` — `chmod +x` it and run it; it updates itself |
 | Arch Linux | `yay -S odhive-bin` (AUR, a few hours after the release) |
-| CLI and service only | `curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh \| sh` |
+| Any Linux, without `sudo` | `curl -fsSL https://github.com/sidc11/odhive/releases/latest/download/install.sh \| sh` — the CLI and service, and on x86_64 the AppImage with a menu entry (`ODHIVE_NO_DESKTOP=1` for the CLI only) |
 
 The desktop packages also install the `odhive` command. Odoo 19 and 20,
 Linux only.
