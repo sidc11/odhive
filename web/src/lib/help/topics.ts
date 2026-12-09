@@ -825,7 +825,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'terminal',
         heading: 'For AI tools that only run commands',
         blocks: [
-          p('Commands that print data take `--json` and print the same fields OdHive’s API gives, so a script or AI tool can read them. OdHive’s `docs/llms.txt` lists them for AI tools.'),
+          p('Commands that print data take `--json` and print the same fields OdHive’s API gives, so a script or AI tool can read them. OdHive’s `docs/llms.txt` lists them for AI tools. With or without `--json`, characters a terminal could act on or you couldn’t see (escape codes, invisible Unicode tags, zero-width and direction marks) are printed as visible escapes such as `\\u{200B}`, so a log line or mail can’t rewrite your screen or hide text from you.'),
           command('odhive status --json'),
           command('odhive test shop -m my_module --json'),
         ],

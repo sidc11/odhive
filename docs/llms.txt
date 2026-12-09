@@ -15,7 +15,7 @@ There are two ways in. Prefer MCP; use the CLI with `--json` when you can only r
 
 ## CLI with `--json`
 
-Each command below prints the answer of the service API as pretty JSON on stdout (the schema of the API's OpenAPI document, the same fields MCP and the web UI read). Progress and warnings go to stderr. Characters a terminal could act on (controls, bidirectional and invisible format characters) are written as `\uXXXX` escapes, so the text reads back the same. Commands with `--json` start the service when it is not running.
+Each command below prints the answer of the service API as pretty JSON on stdout (the schema of the API's OpenAPI document, the same fields MCP and the web UI read). Progress and warnings go to stderr. Characters a terminal could act on (controls, bidirectional and invisible format characters) are written as `\uXXXX` escapes, so the text reads back the same. Without `--json` (tables, `odhive logs`, `odhive mail show`, error messages) the same characters are written as `\u{XXXX}`. Commands with `--json` start the service when it is not running.
 
 ```sh
 odhive project list --json

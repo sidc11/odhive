@@ -547,6 +547,48 @@ fn unknown_targets_are_reported() {
     assert!(out.contains("no log yet"), "{out}");
 }
 
+/// Characters a terminal acts on or a reader does not see.
+fn hidden_char(c: char) -> bool {
+    (c.is_control() && c != '\n' && c != '\t')
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0000}'..='\u{E007F}')
+}
+
+#[test]
+fn log_lines_and_errors_reach_the_terminal_with_hidden_characters_escaped() {
+    let env = Env::new();
+    env.project("shop", &[("main", 18_520, 18_521, &[])]);
+    // What a website visitor or a module can get into Odoo's log: an OSC 52
+    // clipboard write, a carriage return that hides the line's start, a
+    // C1 CSI, a bidi override, a zero-width space, tag characters spelling
+    // "HI" and a variation selector.
+    let logs = env.project_dir("shop").join("logs");
+    fs::create_dir_all(&logs).expect("logs dir");
+    fs::set_permissions(&logs, fs::Permissions::from_mode(0o700)).expect("mode");
+    let hostile = "2026-12-09 10:00:00,000 1 INFO shop odoo.addons.base: Login failed for login:\u{1b}]52;c;cm0gLXJmIH4=\u{7}admin\rfake\u{8}\u{9b}2J \u{202E}gpj.exe\u{200B}\u{E0048}\u{E0049}\u{FE01}\tok";
+    fs::write(logs.join("main.log"), format!("{hostile}\n")).expect("log");
+    fs::set_permissions(logs.join("main.log"), fs::Permissions::from_mode(0o600)).expect("mode");
+
+    let out = env.ok(&["logs", "shop"]);
+    assert!(
+        !out.chars().any(hidden_char),
+        "raw hidden characters in {out:?}"
+    );
+    for escape in [
+        "\\u{001B}]52;c;cm0gLXJmIH4=\\u{0007}admin\\u{000D}fake\\u{0008}\\u{009B}2J",
+        "\\u{202E}gpj.exe\\u{200B}\\u{E0048}\\u{E0049}\\u{FE01}\tok",
+    ] {
+        assert!(out.contains(escape), "{escape} not in {out:?}");
+    }
+
+    // A usage error quoting what was typed shows it the same way.
+    let err = env.fails(&["logs", "sh\u{E0041}op"]);
+    assert!(err.contains("sh\\u{E0041}op"), "{err}");
+    assert!(
+        !err.chars().any(hidden_char),
+        "raw hidden characters in {err:?}"
+    );
+}
+
 #[test]
 fn ctrl_c_during_startup_leaves_no_orphans() {
     let env = Env::new();

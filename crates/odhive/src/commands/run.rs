@@ -486,7 +486,7 @@ impl Prompt {
                 for (owner, question) in q_rx {
                     {
                         let mut out = std::io::stdout().lock();
-                        let _ = write!(out, "{question} [y/N] ");
+                        let _ = write!(out, "{} [y/N] ", super::shown(&question));
                         let _ = out.flush();
                     }
                     let mut line = String::new();
