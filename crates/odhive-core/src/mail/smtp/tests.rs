@@ -383,3 +383,41 @@ proptest! {
         }
     }
 }
+
+/// What a browser sends when a web page posts to the catcher's port
+/// (`fetch(…, {mode: "no-cors", method: "POST", body})`): the SMTP lines in
+/// the body must never be read.
+const BROWSER_POST: &[u8] = b"POST / HTTP/1.1\r\nHost: 127.0.0.1:1025\r\nContent-Type: text/plain\r\nContent-Length: 99\r\n\r\nEHLO x\r\nMAIL FROM:<a@evil.test>\r\nRCPT TO:<b@x>\r\nDATA\r\nSubject: injected\r\n\r\nhi\r\n.\r\nQUIT\r\n";
+
+#[test]
+fn an_http_request_closes_the_connection_and_nothing_is_kept() {
+    let out = talk(BROWSER_POST);
+    assert_eq!(codes(&out), ["421", "close"]);
+    assert_eq!(out[0], Output::Reply(REPLY_HTTP.to_owned()));
+    assert!(delivered(&out).is_empty());
+}
+
+#[test]
+fn http_lines_close_the_connection_after_a_greeting_too() {
+    for line in [
+        "get /index.html HTTP/1.0",
+        "OPTIONS * HTTP/1.1",
+        "CONNECT example.com:443 HTTP/1.1",
+        "Host: localhost",
+        "content-type: text/plain",
+        "FROB / http/2",
+    ] {
+        let input = format!("EHLO x\r\n{line}\r\nMAIL FROM:<a@x>\r\n");
+        assert_eq!(
+            codes(&talk(input.as_bytes())),
+            ["250", "421", "close"],
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn smtp_lines_are_not_mistaken_for_http() {
+    let out = talk(b"EHLO http.example\r\nMAIL FROM:<http@x> BODY=8BITMIME\r\nRCPT TO:<get@post.test>\r\nNOOP HTTP\r\nHELP\r\nFROB \xc3\xa9\xc3\xa9\xc3\xa9\r\n");
+    assert_eq!(codes(&out), ["250", "250", "250", "250", "214", "500"]);
+}

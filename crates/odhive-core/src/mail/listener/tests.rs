@@ -118,6 +118,26 @@ async fn a_message_is_kept_and_acknowledged() {
 }
 
 #[tokio::test]
+async fn a_browser_post_to_the_port_is_closed_and_nothing_kept() {
+    let sink = Arc::new(Collect::default());
+    let l = MailListener::bind(0, options(), Arc::clone(&sink))
+        .await
+        .expect("bind");
+    let mut c = Client::connect(l.port()).await;
+    let mut post = format!(
+        "POST / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: https://evil.test\r\nContent-Type: text/plain\r\n\r\n",
+        l.port()
+    )
+    .into_bytes();
+    post.extend_from_slice(MESSAGE);
+    post.extend_from_slice(b"QUIT\r\n");
+    c.send(&post).await;
+    assert_eq!(c.replies(3).await, ["220", "421", "eof"]);
+    assert!(sink.taken().is_empty());
+    l.stop().await;
+}
+
+#[tokio::test]
 async fn pipelined_input_in_one_write_gets_every_reply_in_order() {
     let sink = Arc::new(Collect::default());
     let l = MailListener::bind(0, options(), Arc::clone(&sink))
