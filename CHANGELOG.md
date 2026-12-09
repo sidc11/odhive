@@ -32,6 +32,11 @@ notes of its GitHub release and of the desktop app's update dialog.
   last instance crashed, `odhive start` could, rarely and on a busy machine,
   exit with code 0 without printing "crashed". An instance's final status
   and its event are now published as one step.
+- **Database tools in a rootless Podman container report how they ended.**
+  When a tool there ended its output early (the backup's `pg_restore --list`
+  check stops after the table of contents), Podman could still call it
+  running when OdHive asked, and the step failed without an exit code.
+  OdHive now asks again for a few seconds.
 
 ## [0.2.0] - 2026-12-09
 

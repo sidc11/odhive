@@ -125,13 +125,39 @@ where
         .await
         .map_err(|_| ContainerError::Http(HttpError::Timeout))??;
 
-    let r = engine
-        .call(Method::Get, &format!("/exec/{exec_id}/json"), None)
-        .await?;
     Ok(ExecOutput {
-        exit_code: parse_exit_code(&r.body)?,
+        exit_code: exit_code_after_output(engine, &exec_id).await?,
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
+}
+
+/// Longest wait, after the output has ended, for the engine to record the
+/// program's exit.
+const EXIT_WAIT: Duration = Duration::from_secs(5);
+
+/// Pause between two looks at a program the engine still calls running.
+const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// The exit code of exec `exec_id`, whose output has ended. The engine may
+/// not have recorded the exit yet: when the attach connection is reset (a
+/// program that exits with stdin unread, on rootless Podman) the stream ends
+/// before Podman has read conmon's exit status. It is asked again for up to
+/// [`EXIT_WAIT`]; still running after that = `None`.
+async fn exit_code_after_output(
+    engine: &Engine,
+    exec_id: &str,
+) -> Result<Option<i64>, ContainerError> {
+    let deadline = tokio::time::Instant::now() + EXIT_WAIT;
+    loop {
+        let r = engine
+            .call(Method::Get, &format!("/exec/{exec_id}/json"), None)
+            .await?;
+        let code = parse_exit_code(&r.body)?;
+        if code.is_some() || tokio::time::Instant::now() + EXIT_POLL > deadline {
+            return Ok(code);
+        }
+        tokio::time::sleep(EXIT_POLL).await;
+    }
 }
 
 /// Starts `spec` in container `id` (already checked to be OdHive's by the

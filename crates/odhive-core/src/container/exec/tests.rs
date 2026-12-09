@@ -379,3 +379,103 @@ async fn a_reset_inside_a_frame_is_still_an_error() {
     assert!(r.is_err(), "a cut frame must fail: {r:?}");
     server.await.expect("server");
 }
+
+/// Create → start (one stdout frame, then closed) → one inspect per entry
+/// of `inspects`. Returns how many inspects were asked for.
+async fn late_exit(listener: UnixListener, inspects: Vec<&'static str>) -> usize {
+    let (mut s, _) = listener.accept().await.expect("accept");
+    read_request(&mut s).await;
+    s.write_all(&json_reply("201 Created", r#"{"Id":"abc123"}"#))
+        .await
+        .expect("write");
+    s.shutdown().await.ok();
+
+    let (mut s, _) = listener.accept().await.expect("accept");
+    read_request(&mut s).await;
+    s.write_all(b"HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+        .await
+        .expect("write");
+    s.write_all(&frame(1, b"done\n")).await.expect("write");
+    drop(s);
+
+    let mut asked = 0;
+    for body in inspects {
+        let Ok(Ok((mut s, _))) =
+            tokio::time::timeout(Duration::from_secs(1), listener.accept()).await
+        else {
+            break;
+        };
+        let (head, _) = read_request(&mut s).await;
+        assert!(head.starts_with("GET /v1.41/exec/abc123/json "), "{head}");
+        asked += 1;
+        s.write_all(&json_reply("200 OK", body))
+            .await
+            .expect("write");
+        s.shutdown().await.ok();
+    }
+    asked
+}
+
+#[tokio::test]
+async fn an_exit_the_engine_records_after_the_output_ended_is_waited_for() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    // Rootless Podman after a reset: the stream has ended, the exec is still
+    // "running" until Podman has read conmon's exit status.
+    let server = tokio::spawn(late_exit(
+        listener,
+        vec![
+            r#"{"ExitCode":0,"Running":true}"#,
+            r#"{"ExitCode":0,"Running":true}"#,
+            r#"{"ExitCode":3,"Running":false}"#,
+        ],
+    ));
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        None::<std::io::Cursor<Vec<u8>>>,
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("run");
+    assert_eq!(r.exit_code, Some(3));
+    assert_eq!(out, b"done\n");
+    assert_eq!(server.await.expect("server"), 3);
+}
+
+#[tokio::test]
+async fn a_program_still_running_after_its_output_ended_has_no_exit_code() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let path = dir.path().join("e.sock");
+    let listener = UnixListener::bind(&path).expect("bind");
+    let server = tokio::spawn(late_exit(
+        listener,
+        vec![r#"{"ExitCode":0,"Running":true}"#; 1000],
+    ));
+    let engine = Engine::at(&path, Duration::from_secs(5));
+    let mut out = Vec::new();
+    let started = std::time::Instant::now();
+    let r = run(
+        &engine,
+        "c0ffee",
+        &spec(),
+        None::<std::io::Cursor<Vec<u8>>>,
+        &mut out,
+        Duration::from_secs(5),
+    )
+    .await
+    .expect("run");
+    assert_eq!(r.exit_code, None);
+    assert!(!r.success());
+    // Bounded: asked again for EXIT_WAIT, not for ever.
+    let took = started.elapsed();
+    assert!(took >= EXIT_WAIT - EXIT_POLL, "{took:?}");
+    assert!(took < EXIT_WAIT + Duration::from_secs(2), "{took:?}");
+    let asked = server.await.expect("server");
+    assert!(asked > 2 && asked < 1000, "asked {asked} times");
+}

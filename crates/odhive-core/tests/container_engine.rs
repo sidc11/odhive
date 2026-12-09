@@ -591,19 +591,60 @@ async fn large_dump_streams_through_exec_into_a_file_and_back() {
     assert!(size > 30 << 20, "dump only {size} bytes");
 
     // The backup's check: `pg_restore --list` reads only the table of
-    // contents and exits with most of its stdin unread.
+    // contents and exits with most of its stdin unread. Its exit code is the
+    // whole answer (the backup discards the listing): on rootless Podman
+    // conmon then closes its attach socket with our input unread, Linux
+    // reports that reset to Podman before the output still queued on the
+    // socket, and Podman sends its "connection reset by peer" in place of
+    // the listing. Run many times, as that only happens now and then.
+    for round in 0..10 {
+        let done = tools
+            .run(
+                PgTool::PgRestore,
+                &["--list".to_owned()],
+                ToolInput::File(&file),
+                ToolOutput::Discard,
+                &mut |_| {},
+            )
+            .await
+            .unwrap_or_else(|e| panic!("pg_restore --list round {round}: {e}"));
+        assert_eq!(
+            done.code,
+            Some(0),
+            "pg_restore --list round {round}: {}",
+            done.tail
+        );
+    }
+    // The listing itself, from a program that reads all its stdin: the
+    // table of contents of a dump without the large table's data.
+    let small = data.join("toc.dump");
+    let done = tools
+        .run(
+            PgTool::PgDump,
+            &[
+                "--format=custom".to_owned(),
+                "--schema-only".to_owned(),
+                "--dbname=big".to_owned(),
+            ],
+            ToolInput::None,
+            ToolOutput::File(&small),
+            &mut |_| {},
+        )
+        .await
+        .expect("pg_dump --schema-only");
+    assert_eq!(done.code, Some(0), "pg_dump --schema-only: {}", done.tail);
     let done = tools
         .run(
             PgTool::PgRestore,
             &["--list".to_owned()],
-            ToolInput::File(&file),
+            ToolInput::File(&small),
             ToolOutput::Lines,
             &mut |_| {},
         )
         .await
-        .expect("pg_restore --list exiting early is not a transport error");
+        .expect("pg_restore --list of a small dump");
     assert_eq!(done.code, Some(0), "pg_restore --list: {}", done.tail);
-    assert!(done.tail.contains("TABLE DATA public t"), "{}", done.tail);
+    assert!(done.tail.contains("TABLE public t"), "{}", done.tail);
 
     psql(&engine, &conn, "CREATE DATABASE big_copy").await;
     let done = tools
