@@ -3,8 +3,10 @@
 
 use std::fs;
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::OFlags;
 use serde::{Deserialize, Serialize};
 
 /// Longest `HEAD` or `.git` file read; real ones are well under 100 bytes.
@@ -73,8 +75,19 @@ fn find(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
+/// Reads a plain file of at most [`MAX_FILE`] bytes. Opened non-blocking
+/// and checked to be a regular file before reading, so a FIFO or device
+/// named by a `.git` file's `gitdir:` (an unpacked archive can hold both)
+/// cannot hang the caller.
 fn read_small(path: &Path) -> Option<String> {
-    let file = fs::File::open(path).ok()?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags((OFlags::NONBLOCK | OFlags::NOCTTY).bits().cast_signed())
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
     let mut text = String::new();
     file.take(MAX_FILE).read_to_string(&mut text).ok()?;
     Some(text)
@@ -139,6 +152,32 @@ mod tests {
         let empty = tempfile::tempdir().unwrap();
         fs::write(empty.path().join(".git"), "nonsense").unwrap();
         assert_eq!(head(empty.path()), None);
+    }
+
+    #[test]
+    fn a_fifo_or_folder_named_by_gitdir_is_not_read() {
+        // An unpacked archive can hold a `.git` file and a FIFO; opening a
+        // FIFO for reading would wait for a writer forever.
+        let target = tempfile::tempdir().unwrap();
+        rustix::fs::mknodat(
+            rustix::fs::CWD,
+            target.path().join("HEAD"),
+            rustix::fs::FileType::Fifo,
+            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+            0,
+        )
+        .unwrap();
+        let wt = tempfile::tempdir().unwrap();
+        fs::write(
+            wt.path().join(".git"),
+            format!("gitdir: {}\n", target.path().display()),
+        )
+        .unwrap();
+        assert_eq!(head(wt.path()), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".git/HEAD")).unwrap();
+        assert_eq!(head(dir.path()), None);
     }
 
     #[test]

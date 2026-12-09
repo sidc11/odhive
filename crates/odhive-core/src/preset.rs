@@ -21,14 +21,16 @@
 //!     container with its major version (M16).
 //!   - `[[repos]]`: the addons repositories, each a folder name inside the
 //!     project, a git URL (`https://` or ssh only, never credentials, a
-//!     query, a local path, `file://` or a loopback host) and a branch.
+//!     query, a local path, `file://` or a loopback host, IPv4 only in its
+//!     plain dotted form) and a branch.
 //!   - `[options]` and `[sections.<name>]`: `odoo.conf` options minus
 //!     secrets, paths and what belongs to one machine ([`exclusion`]).
 //!   - `[dev]`: the Smart Reload mode and whether the mail catcher is on.
 //! - **What never goes in:** passwords, tokens, `admin_passwd`, keys whose
 //!   name looks like a secret, absolute or home paths (as option values,
 //!   for `python`, for addons paths), connection settings of this machine's
-//!   PostgreSQL (`db_host`, `db_port`, `db_user`), options OdHive sets
+//!   PostgreSQL (`db_host`, `db_port`, `db_user`), where Odoo listens or
+//!   sends its logs and reports ([`REACH_KEYS`]), options OdHive sets
 //!   itself, environment variables, instances' ports and databases, feature
 //!   branches and database contents. Export drops these ([`exclusion`]
 //!   tells it which); import refuses a file that has them, it does not
@@ -122,6 +124,15 @@ pub const MACHINE_KEYS: &[&str] = &[
     "db_replica_port",
     "smtp_user",
 ];
+
+/// `odoo.conf` options that decide which other machines this machine's
+/// Odoo answers or sends its data to: the interface it listens on (`0.0.0.0`
+/// opens a development Odoo, with Odoo's default master password, to the
+/// network), the database its log records are written to (a
+/// `postgresql://` URI reaches any server) and where its weekly
+/// publisher-warranty report goes. A preset cannot set them: a teammate's
+/// project stays on their machine unless they change it themselves.
+pub const REACH_KEYS: &[&str] = &["http_interface", "log_db", "publisher_warranty_url"];
 
 /// Parts of an option name that mark it as a secret, beyond [`SECRET_KEYS`]
 /// (third-party sections name theirs freely).
@@ -424,6 +435,9 @@ pub enum Exclusion {
     Path,
     /// This machine's PostgreSQL connection or a person's mail login.
     Machine,
+    /// Where this machine's Odoo listens or sends its logs and reports
+    /// ([`REACH_KEYS`]).
+    Reach,
     /// OdHive writes it itself (addons path, data folder, ports, database,
     /// workers, log file).
     Managed,
@@ -437,6 +451,9 @@ impl Exclusion {
             Self::Secret => "looks like a secret; presets never carry secrets",
             Self::Path => "is a path on one machine; presets never carry paths",
             Self::Machine => "belongs to one machine's setup, not the project",
+            Self::Reach => {
+                "decides which other machines Odoo answers or sends data to; presets never open a project beyond this machine"
+            }
             Self::Managed => "is set by OdHive itself",
         }
     }
@@ -456,6 +473,8 @@ pub fn exclusion(key: &str, value: &str, in_options: bool) -> Option<Exclusion> 
         Some(Exclusion::Path)
     } else if in_options && MACHINE_KEYS.contains(&lower.as_str()) {
         Some(Exclusion::Machine)
+    } else if in_options && REACH_KEYS.contains(&lower.as_str()) {
+        Some(Exclusion::Reach)
     } else {
         None
     }
@@ -638,17 +657,43 @@ fn validate_host(host: &str) -> Result<(), String> {
         return Err(format!("{host:?} is not a host name"));
     }
     let lower = host.to_ascii_lowercase();
+    // A last label that starts with a digit is an IPv4 address (no top-level
+    // domain does). The resolver also reads short, octal and hex forms
+    // (`2130706433`, `0x7f000001`, `0177.0.0.1`, `127.1` are all
+    // 127.0.0.1), so only the plain dotted form is accepted and checked.
+    if lower
+        .rsplit('.')
+        .next()
+        .is_some_and(|last| last.starts_with(|c: char| c.is_ascii_digit()))
+        && !is_dotted_ipv4(&lower)
+    {
+        return Err(format!(
+            "{host:?} is not a host name or a plain IPv4 address like 192.0.2.10"
+        ));
+    }
     if lower == "localhost"
         || lower.ends_with(".localhost")
         || lower.starts_with("127.")
-        || lower == "0.0.0.0"
-        || lower == "0"
+        || lower.starts_with("0.")
     {
         return Err(format!(
             "{host:?} is this machine; a preset points at a shared server"
         ));
     }
     Ok(())
+}
+
+/// Four decimal numbers 0-255 without leading zeros, joined by dots.
+fn is_dotted_ipv4(host: &str) -> bool {
+    let parts: Vec<&str> = host.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && p.len() <= 3
+                && p.bytes().all(|b| b.is_ascii_digit())
+                && (p.len() == 1 || !p.starts_with('0'))
+                && p.parse::<u8>().is_ok()
+        })
 }
 
 fn validate_url_path(path: &str) -> Result<(), String> {
