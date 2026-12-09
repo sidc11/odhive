@@ -348,6 +348,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'The Modules page',
         blocks: [
           p('Open **Modules** on the project page, or type “modules” in the [command palette](/help/shortcuts). It lists every module the project’s Odoo can load — from your module folders, Odoo and Enterprise — and how each database stands with it. Odoo doesn’t need to run: OdHive reads the manifests and the databases itself.'),
+          image('modules', 'The Modules page: three of the project’s own modules with their state in database shop_main (installed, not installed, needs update), and Shop Sales open beside the list with an Update button and its manifest.'),
           p('Search by technical name, name or summary, or narrow the list by **Source**, **State**, **Category** and, when the project’s Odoo servers use more than one database, **Database**. **Clear filters** shows everything again; **Reload** reads the folders and databases again, for example after an install.'),
           tip('Pages start simple: the list shows your own modules first. Switch on **Show Odoo and Enterprise modules by default** to start with all sources. The **Source** filter changes it either way.'),
         ],
@@ -468,6 +469,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'results',
         heading: 'Read the results',
         blocks: [
+          image('tests', 'The Tests page: a run history with one failed and two passed runs, and the failed run open as a tree, with the failing test’s assertion, a link to its line and its traceback.'),
           list(
             'Tests are grouped by module and class; a group with a failure or an error is open. **Only failures and errors** hides the rest.',
             'Each failure shows its message and traceback. **Open in editor** opens the line in your test that failed; each `file:line` in the traceback opens too.',
@@ -525,6 +527,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'What a feature is',
         blocks: [
           p('A feature is a git branch of the project’s addons repository together with a database of its own. Switching to a feature switches the branch and the database together, and updates only the modules whose files changed, so each feature keeps its own data and nothing from one leaks into another.'),
+          image('features', 'The Features page: the current feature invoice-qr with one uncommitted file, and two more features, one with stashed work and one already merged, each with Switch and Finish.'),
           p('Your addons must be in a git repository. OdHive runs the `git` program on this computer for you; it never commits, never pushes or fetches, and never throws away changes.'),
           p('Open a project and press **Features** to see them. The project page shows the feature and branch you are on; with features made, a list beside it switches between them.'),
         ],
@@ -647,6 +650,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'import',
         heading: 'Start a project from a preset',
         blocks: [
+          image('preset-review', 'The review of a preset before import: Odoo 19.0 Community, and the six steps the import will do, from creating the project and cloning its addons repository to the Odoo settings, with Import and Back buttons.'),
           steps(
             'On the New project page, press **New project from preset…** (also in Ctrl+K).',
             '**Choose the file**, or paste it under **Or paste it**. Type a **Project name**, or leave it empty to use the name the preset suggests.',
@@ -818,6 +822,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'See what it did, or stop it',
         blocks: [
           p('[AI activity](/ai-activity) lists every call AI tools made since OdHive started: the AI tool’s name, the tool, its values (secrets masked), whether you were asked, and how it ended.'),
+          image('ai-activity', 'The AI activity page: six calls from claude-code, newest first; start_instance was not allowed at level read, the others are done.'),
           p('**Disconnect all** turns AI access off at once: every call is refused, and every question still waiting is denied. **Turn AI access back on** keeps the level you had.'),
         ],
       },
@@ -902,6 +907,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Choose how safe',
         blocks: [
           p('**Restore a backup…** and **Make a copy** on the [Databases page](/help/databases) both have **Make it client-safe**. Each level does everything the one above it does:'),
+          image('client-safe-restore', 'The Restore a backup dialog: a database name, and Make it client-safe with Neutralize + dev logins chosen between Neutralize and Neutralize + dev logins + anonymize.'),
           list(
             '**Neutralize** — Odoo’s own neutralize (mail servers, scheduled actions, payment providers, delivery carriers and other connectors switched off), then OdHive clears the subscription code, gives the database a new UUID, switches off the remaining mail servers and webhook rules, and points `web.base.url` at this computer. The restore default.',
             '**Neutralize + dev logins** — also gives every active user one development password, turns two-factor off and removes API keys, so you can log in as anyone to reproduce a problem.',
@@ -994,6 +1000,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         id: 'inbox',
         heading: 'The inbox',
         blocks: [
+          image('mail-inbox', 'The Mail page of project shop: the mail catcher on and listening on 127.0.0.1, three caught mails in a list, and a password reset mail open as text beside it.'),
           list(
             'Newest mail first; search by subject, sender or recipient.',
             'A message opens as text. **HTML** shows it as designed, with scripts, forms and outside images blocked.',
@@ -1042,6 +1049,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'Turn it on',
         blocks: [
           p('OdHive can run PostgreSQL for your projects in Docker or Podman. Odoo itself runs on this machine, unless a project [runs Odoo in a container](/help/odoo-container) too. The feature is off until you turn it on: until then OdHive doesn’t touch Docker or Podman at all.'),
+          image('containers', 'This machine with containers on: Podman 5.3.1 rootless, a running PostgreSQL 17 container used by two projects, a stopped PostgreSQL 16 one, and below it a project running Odoo 20 in a container.'),
           steps(
             'Install Podman and start its socket for your user — the **Docker / Podman** check on [This machine](/environment) shows the commands.',
             'On [This machine](/environment), under **PostgreSQL in a container**, press **Turn on**.',

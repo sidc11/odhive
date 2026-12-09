@@ -3,7 +3,7 @@
 // it in line with the package scripts, and its local links and images real.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { REPO, packageFiles, packages } from './packages.mjs';
@@ -55,6 +55,29 @@ test('the README names the files and packages a release publishes', () => {
 		'no install.sh line',
 	);
 	assert.ok(README.includes(`gh attestation verify <file> --repo ${REPO}`));
+});
+
+test('the release notes footer tells the same install lines as the README', () => {
+	const footer = readFileSync(join(ROOT, 'docs', 'release-notes-footer.md'), 'utf8');
+	const files = packageFiles('<version>');
+	assert.ok(footer.includes(`sudo apt install ./${files.deb}`), `no apt line for ${files.deb}`);
+	for (const name of ['odhive-<version>-1.x86_64.rpm', 'odhive_<version>_amd64.AppImage']) {
+		assert.ok(footer.includes(name), `footer doesn't name ${name}`);
+	}
+	const made = packages('0.1.0', Object.fromEntries(Object.values(packageFiles('0.1.0')).map((f) => [f, '0'.repeat(64)])));
+	const aur = /^pkgname=(\S+)$/m.exec(made['aur/odhive-bin/PKGBUILD'])[1];
+	assert.ok(footer.includes(`yay -S ${aur}`), `no AUR line for ${aur}`);
+	// In a Markdown table cell every pipe is written `\|`.
+	const curl = `curl -fsSL https://github.com/${REPO}/releases/latest/download/install.sh | sh`;
+	assert.ok(footer.includes(curl.replaceAll('|', '\\|')), 'no install.sh line');
+	assert.ok(!/brew|macos|\.dmg/i.test(footer), 'footer mentions macOS or Homebrew');
+});
+
+test('the README shows every Help screenshot', () => {
+	const dir = join(ROOT, 'web', 'public', 'help');
+	const shots = readdirSync(dir).filter((f) => f.endsWith('.png'));
+	assert.ok(shots.length >= 2);
+	for (const shot of shots) assert.ok(README.includes(`web/public/help/${shot}`), `README doesn't show ${shot}`);
 });
 
 test('the install script and the README tell the same command', () => {
