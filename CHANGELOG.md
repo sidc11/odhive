@@ -7,6 +7,14 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+The second release, and the first one published: 0.1.0 was withdrawn and
+0.1.1 was never released, so this section lists everything since 0.1.0. New
+are the mail catcher, the module browser, PostgreSQL and Odoo in a container,
+client-safe restore, the test runner, feature branches, project presets and
+the connection for AI tools. OdHive is now Linux only.
+
 ### Added
 
 - **Help: "Use OdHive from AI tools".** The Help topic that connected an AI
@@ -65,8 +73,8 @@ notes of its GitHub release and of the desktop app's update dialog.
   with tracebacks that open in your editor, the last 20 runs, **Re-run
   failed**, and an opt-in watch mode that tests a module on its own database
   after each Smart Reload. Works for projects that run Odoo in a container.
-  `odhive test <project> (--module | --tags | --failed | --changed)` exits 0, 1 or 2 and
-  writes a JSON report (`--json`) or JUnit XML (`--junit <file>`);
+  `odhive test PROJECT (--module | --tags | --failed | --changed)` exits 0, 1 or 2 and
+  writes a JSON report (`--json`) or JUnit XML (`--junit FILE`);
   `odhive test-watch` turns watch mode on or off. New Help topic "Running
   tests".
 
@@ -91,11 +99,11 @@ notes of its GitHub release and of the desktop app's update dialog.
   database".
 
 - **Create databases and install modules from the terminal.** `odhive db
-  create <project> <name>` makes an Odoo database like the web UI does
+  create PROJECT NAME` makes an Odoo database like the web UI does
   (`-i` modules, `--demo`, `--language`, `--country`, `--login`); the admin
   password is asked for without echo, or read from stdin with
   `--password-stdin`, and is never a command-line argument. `odhive install
-  <project>#<instance> <modules…>` restarts an instance once with `-i`, as
+  PROJECT#INSTANCE MODULE…` restarts an instance once with `-i`, as
   the module browser's **Install** does.
 
 - **PostgreSQL in a container.** OdHive can run PostgreSQL for your projects
@@ -140,7 +148,7 @@ notes of its GitHub release and of the desktop app's update dialog.
   server once with `-i` / `-u`; uninstalling stays in Odoo's Apps page.
   Manifests are read as plain text and never run, and the database states are
   read straight from PostgreSQL, so Odoo doesn't need to run. Also
-  `odhive modules list | show <project>` and the `/projects/{name}/module-index`
+  `odhive modules list | show PROJECT` and the `/projects/{name}/module-index`
   API.
 - **Mail catcher.** With the catcher on (the default for new projects), the
   mail a project's Odoo sends goes to OdHive instead of out: a small SMTP
@@ -152,13 +160,13 @@ notes of its GitHub release and of the desktop app's update dialog.
   forms and outside images blocked, attachments as downloads — with a
   new-mail badge and an optional desktop notification. Each project keeps
   its newest 500 messages (200 MB, 10 MB per message; `[mail]` in
-  `odhive.toml`). Also `odhive mail list | show | clear <project>` and the
+  `odhive.toml`). Also `odhive mail list | show | clear PROJECT` and the
   `/projects/{name}/mail` API with WebSocket new-mail events.
 - **More of the web UI from the terminal.** `odhive db list | backup |
   restore | duplicate | delete` and `odhive db snapshot create | list |
   restore | delete` run the database actions, `odhive update
-  <project>#<instance> <modules…>` restarts an instance with `-u` once and
-  shows its output, and `odhive debug-bundle <project>` saves the debug zip.
+  PROJECT#INSTANCE MODULE…` restarts an instance with `-u` once and
+  shows its output, and `odhive debug-bundle PROJECT` saves the debug zip.
   Names are checked as in the web UI, a delete asks you to type the name (or
   takes `--yes`), progress goes to stderr and Ctrl+C cancels a database job.
 - **Add an Odoo server to a project from the web UI.** The project page has
@@ -219,13 +227,12 @@ notes of its GitHub release and of the desktop app's update dialog.
 
 - **macOS support.** OdHive is now Linux only: no more macOS app (`.dmg`,
   `.app`), macOS command-line builds, Homebrew formula or cask, or launchd
-  login service. The macOS files of 0.1.0 stay on its release page, but they
-  get no updates.
+  login service.
 
 ### Security
 
 - **The session cookie no longer carries the API token.** It holds a separate
-  random session secret (`<data dir>/session`, `0600`), replaced on sign-out
+  random session secret (`DATA_DIR/session`, `0600`), replaced on sign-out
   and on `odhive token rotate`; an old cookie is refused after either. The
   token stays in its `0600` file and in bearer headers only.
 
@@ -234,7 +241,10 @@ notes of its GitHub release and of the desktop app's update dialog.
   asked for, then the whole request once it is set. The web tooling's
   `minimatch` moved to 11.0.11 (GHSA-3924-r96c-gp9w).
 
-## [0.1.0] - 2026-12-01
+## 0.1.0 - 2026-12-01 (withdrawn)
+
+Published on 2026-12-01 and withdrawn on 2026-12-02; its files are no
+longer available.
 
 The first release: a local manager for Odoo 19 and 20 development on Linux
 and macOS, as a desktop app, a web UI on `127.0.0.1` and the `odhive` command.
@@ -292,5 +302,5 @@ and macOS, as a desktop app, a web UI on `127.0.0.1` and the `odhive` command.
 - The macOS app is not notarized: open it the first time with right-click →
   Open.
 
-[Unreleased]: https://github.com/sidc11/odhive/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/sidc11/odhive/releases/tag/v0.1.0
+[Unreleased]: https://github.com/sidc11/odhive/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/sidc11/odhive/releases/tag/v0.2.0

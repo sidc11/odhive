@@ -18,9 +18,9 @@ It builds everything, signs the desktop app's updater bundles, and opens a
 
 Every file gets a GitHub build attestation (`gh attestation verify <file> --repo sidc11/odhive`).
 
-OdHive is Linux only. v0.1.0 also shipped macOS files; from 0.1.1 on there are
-none, and `latest.json` lists no `darwin-*` platform, so an installed 0.1.0 Mac
-app finds no update.
+OdHive is Linux only: no macOS files, and `latest.json` lists no `darwin-*`
+platform. (v0.1.0 shipped macOS files; it was withdrawn and its release
+deleted.)
 
 On Linux the desktop packages are named `odhive` (`tauri.release-linux.conf.json`)
 so `apt`/`dnf` and the app's update notice (`crates/odhive-desktop/src/update.rs`)

@@ -1,7 +1,7 @@
 [package]
 name = "odhive-desktop"
 description = "OdHive desktop app: a window on the local OdHive service."
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.91"
 authors = ["Siddharth Chaudhari"]
@@ -30,7 +30,7 @@ libc = "0.2.191"
 # Notifications sent from Rust (not the Tauri plugin, which pulls zbus,
 # flagged unmaintained by RustSec): libdbus.
 notify-rust = { version = "4.19.0", default-features = false, features = ["d"] }
-odhive-core = { version = "0.1.0", path = "../odhive-core" }
+odhive-core = { version = "0.2.0", path = "../odhive-core" }
 # Native ask dialogs for updates (GTK on Linux, not the xdg portal: no zbus).
 rfd = { version = "0.17.2", default-features = false, features = ["gtk3"] }
 serde = { version = "1", features = ["derive"] }
