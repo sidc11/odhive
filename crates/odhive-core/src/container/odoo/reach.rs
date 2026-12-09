@@ -316,8 +316,7 @@ impl HostListen {
             Self::Some(v) => Some(format!(
                 "PostgreSQL on this machine listens on {v} only; Odoo in a container reaches \
                  it through the container engine's gateway, which may not be one of them. \
-                 If the instance can't connect, set listen_addresses = '*' and allow the \
-                 container network in pg_hba.conf"
+                 If the instance can't connect, {HOST_PG_ADVICE}"
             )),
             Self::LoopbackOnly(v) => Some(loopback_only_message(v)),
             Self::Unknown(why) => Some(format!(
@@ -335,12 +334,21 @@ fn loopback_only_message(value: &str) -> String {
     };
     format!(
         "PostgreSQL on this machine listens on {what}, so Odoo in a container can't reach it. \
-         Use an OdHive PostgreSQL container for this project instead, or set \
-         listen_addresses = '*' in postgresql.conf, allow the container engine's network in \
-         pg_hba.conf (e.g. a host line for 10.0.0.0/8 and 172.16.0.0/12) and restart PostgreSQL. \
-         OdHive never changes PostgreSQL's configuration"
+         Use an OdHive PostgreSQL container for this project instead (nothing to open), or \
+         {HOST_PG_ADVICE}. OdHive never changes PostgreSQL's configuration"
     )
 }
+
+/// How to let a container reach PostgreSQL on this machine without opening it
+/// to the network: listen on the engine's gateway only and let only the
+/// engine's network in. `listen_addresses = '*'` with a wide `pg_hba.conf`
+/// rule would also let other machines of the local network log in.
+pub const HOST_PG_ADVICE: &str = "add the container engine's gateway address to \
+     listen_addresses in postgresql.conf (e.g. listen_addresses = 'localhost,172.17.0.1' \
+     for Docker's default bridge; `ip -4 addr show docker0` or `podman network inspect` shows \
+     it), allow only that network in pg_hba.conf with a scram-sha-256 host line (e.g. \
+     172.17.0.0/16) and restart PostgreSQL. Don't use listen_addresses = '*' with a wide \
+     pg_hba.conf rule: other machines on your network could then log in";
 
 /// What the PostgreSQL `target` points at listens on. `db_host` is the
 /// project's own option: another machine is [`HostListen::Remote`] and is

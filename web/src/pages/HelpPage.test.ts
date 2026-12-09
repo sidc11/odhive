@@ -162,7 +162,9 @@ describe('HelpPage', () => {
     expect(within(when).getByText(/only Docker or Podman is needed/)).toBeInTheDocument()
     expect(within(when).getByRole('link', { name: 'PostgreSQL container' })).toHaveAttribute('href', '/help/postgres-container')
     const postgres = screen.getByRole('region', { name: 'Reaching PostgreSQL' })
-    expect(within(postgres).getByText("listen_addresses = '*'", { selector: 'code' })).toBeInTheDocument()
+    expect(within(postgres).getByText("listen_addresses = 'localhost,172.17.0.1'", { selector: 'code' })).toBeInTheDocument()
+    expect(within(postgres).getByText(/other machines on your network could then log in/)).toBeInTheDocument()
+    expect(within(postgres).queryByText('10.0.0.0/8')).toBeNull()
   })
 
   it('explains working on features: new, switch, uncommitted work, the list, tests, finish and the terminal', () => {

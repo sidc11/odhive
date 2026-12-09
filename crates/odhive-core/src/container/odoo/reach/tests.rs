@@ -281,8 +281,8 @@ fn loopback_only_is_refused_with_what_to_do() {
     assert!(msg.contains("listens on localhost only"), "{msg}");
     assert!(msg.contains("can't reach it"), "{msg}");
     assert!(msg.contains("OdHive PostgreSQL container"), "{msg}");
-    assert!(msg.contains("listen_addresses = '*'"), "{msg}");
     assert!(msg.contains("pg_hba.conf"), "{msg}");
+    assert_no_open_advice(&msg);
     let socket = HostListen::LoopbackOnly(String::new())
         .require()
         .expect_err("socket");
@@ -297,7 +297,8 @@ fn loopback_only_is_refused_with_what_to_do() {
     }
     assert!(HostListen::All.note().is_none());
     assert!(HostListen::Remote.note().is_none());
-    assert!(HostListen::Some("10.0.0.2".into()).note().is_some());
+    let some = HostListen::Some("10.0.0.2".into()).note().expect("note");
+    assert_no_open_advice(&some);
     assert!(HostListen::Unknown("x".into()).note().is_some());
 }
 
@@ -363,4 +364,20 @@ async fn a_socket_only_server_is_loopback_only() {
     let listen = check_host_postgres(&pg.target(None), None, Duration::from_secs(5)).await;
     assert_eq!(listen, HostListen::LoopbackOnly(String::new()));
     assert!(listen.require().is_err());
+}
+
+/// The advice listens on the engine's gateway only, lets only its network in
+/// and never tells to listen everywhere or to let a private range in whole.
+fn assert_no_open_advice(msg: &str) {
+    assert!(msg.contains("gateway address"), "{msg}");
+    assert!(
+        msg.contains("listen_addresses = 'localhost,172.17.0.1'"),
+        "{msg}"
+    );
+    assert!(msg.contains("scram-sha-256"), "{msg}");
+    assert!(msg.contains("Don't use listen_addresses = '*'"), "{msg}");
+    assert!(!msg.contains("set listen_addresses = '*'"), "{msg}");
+    for wide in ["10.0.0.0/8", "172.16.0.0/12", "0.0.0.0/0"] {
+        assert!(!msg.contains(wide), "{msg}");
+    }
 }

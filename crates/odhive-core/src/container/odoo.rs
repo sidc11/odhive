@@ -646,6 +646,18 @@ pub fn check_safe(body: &Value) -> Result<(), ContainerError> {
     if net == "host" || net.starts_with("container:") {
         return fail("host network");
     }
+    // Host namespaces (`host`) or another container's (`container:<id>`):
+    // OdHive never asks for either; both engines report `""`, `private` or
+    // `shareable` otherwise.
+    for key in ["PidMode", "IpcMode", "UTSMode"] {
+        let mode = host[key].as_str().unwrap_or("");
+        if mode == "host" || mode.starts_with("container:") {
+            return fail("shares the host's or another container's namespaces");
+        }
+    }
+    if host["Devices"].as_array().is_some_and(|d| !d.is_empty()) {
+        return fail("host devices");
+    }
     if !host["CapDrop"].as_array().is_some_and(|c| all_dropped(c)) {
         return fail("capabilities not dropped");
     }

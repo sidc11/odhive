@@ -1157,7 +1157,8 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           list(
             'With an OdHive PostgreSQL container, Odoo’s container joins its network: nothing more to set up.',
-            'With PostgreSQL on this machine, Odoo reaches it through the engine’s gateway (`host.containers.internal`). PostgreSQL must listen on more than `localhost`: set `listen_addresses = \'*\'` in `postgresql.conf`, allow the container network in `pg_hba.conf`, then restart PostgreSQL. OdHive checks this before starting and never changes PostgreSQL’s settings.',
+            'With PostgreSQL on this machine, Odoo reaches it through the engine’s gateway (`host.containers.internal`), so PostgreSQL must listen on more than `localhost`. Add the gateway’s address to `listen_addresses` in `postgresql.conf` (for Docker’s default bridge: `listen_addresses = \'localhost,172.17.0.1\'`), allow only the container network in `pg_hba.conf` with a `scram-sha-256` host line (for example `172.17.0.0/16`), then restart PostgreSQL. Don’t use `listen_addresses = \'*\'` with a wide `pg_hba.conf` rule: other machines on your network could then log in. OdHive checks this before starting and never changes PostgreSQL’s settings.',
+
           ),
         ],
       },
@@ -1166,7 +1167,7 @@ export const HELP_TOPICS: HelpTopic[] = [
         heading: 'What is different',
         blocks: [
           list(
-            'Each Odoo server runs in its own container, on the same port as before, published on `127.0.0.1` only.',
+            'Each Odoo server runs in its own container, on the same port as before, published on `127.0.0.1` only. A rootful Docker older than 28.0 still lets other machines on your network reach such ports; the environment check warns about it, and rootless Podman or Docker 28 avoids it.',
             'Tracebacks show paths like `/odhive/addons/…`; OdHive maps them back, so a `file:line` link still opens the file on this machine.',
             'Odoo’s zip backup needs `pg_dump` next to Odoo, which the image doesn’t have: back up with the **Database only (.dump)** format instead.',
             'CPU and memory come from Docker or Podman.',
