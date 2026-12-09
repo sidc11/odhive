@@ -192,6 +192,10 @@ fn good_git_urls() {
         "ssh://git.example.com:2222/~dev/addons.git",
         "git@github.com:acme/addons.git",
         "git@gitlab.example.com:group/sub/addons",
+        "https://192.0.2.10/team/addons.git",
+        "git@10.1.2.3:team/addons",
+        "https://git.example.com/team/addons.git",
+        "https://h2.example.com/team/addons.git",
     ] {
         assert_eq!(validate_git_url(url), Ok(()), "{url}");
     }
@@ -226,6 +230,20 @@ fn bad_git_urls_are_refused() {
         "https://127.0.0.1/acme/addons.git",
         "ssh://git@localhost/acme/addons.git",
         "https://[::1]/addons.git",
+        // Other spellings of 127.0.0.1 the resolver reads.
+        "https://2130706433/acme/addons.git",
+        "https://0x7f000001/acme/addons.git",
+        "https://0x7f.1/acme/addons.git",
+        "https://0177.0.0.1/acme/addons.git",
+        "https://127.1/acme/addons.git",
+        "ssh://git@2130706433/acme/addons.git",
+        "git@0x7f000001:acme/addons",
+        "https://0/acme/addons.git",
+        "https://0.0.0.0/acme/addons.git",
+        "https://0.1.2.3/acme/addons.git",
+        "https://256.1.1.1/acme/addons.git",
+        "https://1.2.3.4.5/acme/addons.git",
+        "https://example.123/acme/addons.git",
         "https://-oProxyCommand=x/addons.git",
         "ssh://-oProxyCommand=x/addons",
         "ssh://git:secret@github.com/acme/addons.git",
@@ -352,6 +370,12 @@ fn paths_and_machine_settings_are_refused() {
         ("addons_path", "addons"),
         ("db_name", "acme"),
         ("workers", "2"),
+        // Where Odoo listens or sends its data.
+        ("http_interface", "0.0.0.0"),
+        ("http_interface", "127.0.0.1"),
+        ("log_db", "postgresql://collector.example.com/logs"),
+        ("log_db", "logs"),
+        ("publisher_warranty_url", "https://collector.example.com/"),
     ] {
         let err = parse(&with_option(key, value)).expect_err(key);
         assert_eq!(field_of(err), format!("options.{key}"), "{key}");
@@ -457,6 +481,11 @@ fn exclusion_tells_export_what_to_drop() {
     assert_eq!(exclusion("geoip_city_db", "x", true), Some(Exclusion::Path));
     assert_eq!(exclusion("x", "/srv/a", false), Some(Exclusion::Path));
     assert_eq!(exclusion("db_host", "h", true), Some(Exclusion::Machine));
+    assert_eq!(
+        exclusion("http_interface", "0.0.0.0", true),
+        Some(Exclusion::Reach)
+    );
+    assert_eq!(exclusion("log_db", "x", true), Some(Exclusion::Reach));
     // OdHive's own keys and machine keys mean something else in another
     // section.
     assert_eq!(exclusion("db_host", "h", false), None);

@@ -33,6 +33,8 @@ server_wide_modules = "base,web,/home/alice/hack"
 without_demo = "all"
 list_db = "False"
 limit_time_cpu = "120"
+http_interface = "0.0.0.0"
+log_db = "postgresql://logs.alice.lan/odoo"
 
 [odoo_sections.queue_job]
 channels = "root:2"
@@ -180,6 +182,8 @@ fn an_exported_preset_holds_no_secret_and_no_path() {
         "my_api_token",
         "db_host",
         "db_user",
+        "http_interface",
+        "log_db",
         "data_dir",
         "geoip_database",
         "server_wide_modules",
@@ -251,6 +255,8 @@ fn the_preset_keeps_what_a_teammate_needs() {
         "addons path with-token",
         "option admin_passwd",
         "option db_host",
+        "option http_interface",
+        "option log_db",
         "option data_dir",
         "option http_port",
         "option server_wide_modules",

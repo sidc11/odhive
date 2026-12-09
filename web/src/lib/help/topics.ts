@@ -628,7 +628,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             'where PostgreSQL runs: on the computer, or in a container of a given version',
             'the Odoo settings of `odoo.conf`, and Smart Reload and the mail catcher',
           ),
-          p('What never goes in: passwords, tokens and `admin_passwd`, user names and passwords in git addresses, folders of your computer, PostgreSQL’s address and login, environment variables, and anything from a database.'),
+          p('What never goes in: passwords, tokens and `admin_passwd`, user names and passwords in git addresses, folders of your computer, PostgreSQL’s address and login, where Odoo listens (`http_interface`) or sends its logs and reports (`log_db`, `publisher_warranty_url`), environment variables, and anything from a database.'),
         ],
       },
       {
@@ -664,9 +664,9 @@ export const HELP_TOPICS: HelpTopic[] = [
         blocks: [
           p('Treat a preset like any file someone sends you. OdHive checks every line of it and refuses the whole file when one is wrong, naming the line:'),
           list(
-            'git addresses must be `https://` or `ssh://` (or `user@host:path`); `file://`, folders of the computer and addresses with a password in them are refused',
+            'git addresses must be `https://` or `ssh://` (or `user@host:path`); `file://`, folders of the computer, this computer’s own address (`localhost`, `127.0.0.1` in any spelling) and addresses with a password in them are refused',
             'branch and folder names that could be read as an option or leave the project folder are refused',
-            'a setting must be one Odoo 19 or 20 knows, and never a password or a folder',
+            'a setting must be one Odoo 19 or 20 knows, and never a password, a folder, or one that opens Odoo to other computers or sends its data elsewhere',
             'a file bigger than 64 KiB, an unknown key, or a newer preset format is refused',
           ),
           p('A preset can’t run anything: it has no scripts and no hooks, and git runs no hooks while cloning. Nothing is cloned, installed or created until you press **Import**, and what is imported is exactly what you reviewed.'),
