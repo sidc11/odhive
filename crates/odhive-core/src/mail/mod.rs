@@ -3,8 +3,10 @@
 //! Every mail a local Odoo sends goes to a small SMTP listener inside the
 //! service instead of the internet (milestone 14):
 //!
-//! - one listener per project with the catcher on, on `127.0.0.1` only, its
-//!   port pinned here or scanned from [`DEFAULT_SMTP_PORT`];
+//! - one listener per project with the catcher on, on `127.0.0.1`, its
+//!   port pinned here or scanned from [`DEFAULT_SMTP_PORT`]; for Odoo in a
+//!   container also on the rootful engine's bridge gateway, open to the
+//!   containers' networks only ([`gateway`]);
 //! - every accepted message is kept as one `.eml` file (`0600`) in
 //!   `<project>/mail/` ([`MAIL_DIR`], `0700`), named by the service, never
 //!   from anything in the message;
@@ -23,6 +25,7 @@
 use std::path::{Path, PathBuf};
 
 pub mod catcher;
+pub mod gateway;
 pub mod listener;
 pub mod parse;
 pub mod smtp;

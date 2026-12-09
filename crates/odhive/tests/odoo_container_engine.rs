@@ -1,7 +1,9 @@
 //! A project with Odoo in a container (M18) against a real engine: the real
 //! `odhive` binary builds the Odoo image, makes the venv in its volume, runs
 //! the `fake-odoo-bin` fixture in an instance container, Smart Reloads it,
-//! stops it, and removes everything again.
+//! stops it, and removes everything again. On the way, mail sent from
+//! inside the instance container to `host.containers.internal` (what
+//! Odoo's `odoo.conf` says) lands in the project's inbox (24.2).
 //!
 //! Runs only when `ODHIVE_TEST_ENGINE` names the engine (`podman` or
 //! `docker`); otherwise it returns at once, so a plain `cargo nextest run`
@@ -21,6 +23,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use odhive_core::container::exec::{self, ExecSpec};
 use odhive_core::container::http::Method;
 use odhive_core::container::odoo::{self, check_safe, venv_volume_name};
 use odhive_core::container::{ContainerError, ContainerSettings, Engine, EngineChoice};
@@ -358,7 +361,91 @@ fn pin_ports(dir: &Path) {
     let i = p.instances.first_mut().expect("an instance");
     i.http_port = Some(HTTP_PORT);
     i.gevent_port = Some(GEVENT_PORT);
+    p.mail.catch = true;
     p.save(dir).expect("save");
+}
+
+/// Sends one message from inside the container to `smtp_server` /
+/// `smtp_port` as Odoo would; prints what the host alias resolves to and,
+/// when the send fails, which loopback mappings answer (for the rootless
+/// engines).
+const SEND_MAIL: &str = r#"
+import smtplib, socket, sys
+host, port = sys.argv[1], int(sys.argv[2])
+try:
+    print("alias", host, socket.gethostbyname(host))
+except OSError as e:
+    print("alias", host, "unresolved", e)
+try:
+    with smtplib.SMTP(host, port, timeout=20) as s:
+        s.sendmail("odoo@ctr.test", ["someone@ctr.test"],
+                   "Subject: container mail
+
+hello
+")
+    print("sent")
+except OSError as e:
+    print("send failed", type(e).__name__, e)
+    for probe in ("10.0.2.2", "169.254.1.2"):
+        try:
+            socket.create_connection((probe, port), timeout=5).close()
+            print("probe", probe, "connects")
+        except OSError as e:
+            print("probe", probe, "fails", e)
+    sys.exit(3)
+"#;
+
+/// The value of `key` in an `odoo.conf`.
+fn conf_value(conf: &str, key: &str) -> Option<String> {
+    conf.lines().find_map(|l| {
+        let (k, v) = l.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().to_owned())
+    })
+}
+
+/// Runs [`SEND_MAIL`] in the running instance container; its exit code
+/// and output.
+fn send_mail_inside(settings: &ContainerSettings, host: &str, port: &str) -> (Option<i64>, String) {
+    with_engine(settings, async |e| {
+        let name = odoo::container_name(PROJECT, Some("main")).expect("name");
+        let spec = ExecSpec {
+            argv: vec![
+                "python3".into(),
+                "-c".into(),
+                SEND_MAIL.into(),
+                host.into(),
+                port.into(),
+            ],
+            env: Vec::new(),
+            user: None,
+        };
+        let mut out = Vec::new();
+        let done = exec::run(
+            e,
+            &name,
+            &spec,
+            None::<tokio::io::Empty>,
+            &mut out,
+            Duration::from_secs(90),
+        )
+        .await
+        .expect("exec");
+        (
+            done.exit_code,
+            format!("{}{}", String::from_utf8_lossy(&out), done.stderr),
+        )
+    })
+}
+
+/// Caught messages in the project's store.
+fn caught(dir: &Path) -> usize {
+    fs::read_dir(dir.join("mail"))
+        .map(|d| {
+            d.filter_map(Result::ok)
+                .filter(|e| e.path().extension().is_some_and(|x| x == "eml"))
+                .count()
+        })
+        .unwrap_or(0)
 }
 
 #[test]
@@ -404,6 +491,35 @@ fn a_container_project_runs_the_fake_odoo_bin_in_its_container() {
     run.wait_for(&format!("{PROJECT}#main: running at"));
     let answer = run.answer(&settings);
     assert!(answer.contains("server_version"), "{answer}");
+
+    // Mail from inside the instance container, sent where its odoo.conf
+    // says, lands in the project's inbox (rootful engine: the catcher also
+    // listens on the bridge gateway).
+    let conf = fs::read_to_string(dir.join("odoo.container.conf")).expect("container conf");
+    let smtp_host = conf_value(&conf, "smtp_server").expect("smtp_server");
+    let smtp_port = conf_value(&conf, "smtp_port").expect("smtp_port");
+    assert_eq!(smtp_host, odoo::HOST_ALIAS, "{conf}");
+    let rootless = with_engine(&settings, async |e| e.info().await.expect("info").rootless);
+    let (code, said) = send_mail_inside(&settings, &smtp_host, &smtp_port);
+    eprintln!("mail from the container (rootless = {rootless}): {said}");
+    if rootless {
+        // Not reachable yet on a rootless engine (24.2 part 2); never
+        // caught anywhere else either.
+        run.wait_for("mail catcher cannot be reached from Odoo in a container");
+        assert_ne!(code, Some(0), "{said}");
+        assert_eq!(caught(&dir), 0, "{said}");
+    } else {
+        assert_eq!(code, Some(0), "{said}");
+        assert!(said.contains("sent"), "{said}");
+        run.wait_for("mail catcher also on");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while caught(&dir) == 0 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(caught(&dir), 1, "{said}");
+        let out = env.ok(&["mail", "list", PROJECT]);
+        assert!(out.contains("container mail"), "{out}");
+    }
 
     // What the engine reports passes the hardening rules (as at start).
     let inspected = inspect_instance(&settings, "main");

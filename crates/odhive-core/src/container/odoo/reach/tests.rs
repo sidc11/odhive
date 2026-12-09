@@ -381,3 +381,97 @@ fn assert_no_open_advice(msg: &str) {
         assert!(!msg.contains(wide), "{msg}");
     }
 }
+
+#[test]
+fn ipam_of_docker_and_podman_networks_is_read() {
+    // Docker's default bridge.
+    let docker = br#"{"Name":"bridge","IPAM":{"Driver":"default","Config":[{"Subnet":"172.17.0.0/16","Gateway":"172.17.0.1"}]}}"#;
+    let nets = parse_ipam(docker).unwrap();
+    assert_eq!(
+        nets,
+        vec![EngineNet {
+            gateway: "172.17.0.1".parse().unwrap(),
+            subnet: Subnet::parse("172.17.0.0/16").unwrap(),
+        }]
+    );
+    // Podman's compatible API: dual stack; IPv6 and incomplete entries
+    // are left out.
+    let podman = br#"{"Name":"podman","IPAM":{"Config":[
+        {"Subnet":"10.88.0.0/16","Gateway":"10.88.0.1"},
+        {"Subnet":"fd00::/64","Gateway":"fd00::1"},
+        {"Subnet":"10.90.0.0/16"},
+        {"Gateway":"10.91.0.1"}]}}"#;
+    let nets = parse_ipam(podman).unwrap();
+    assert_eq!(nets.len(), 1);
+    assert_eq!(
+        nets[0].gateway,
+        "10.88.0.1".parse::<std::net::Ipv4Addr>().unwrap()
+    );
+    // No IPAM at all.
+    assert!(parse_ipam(br#"{"Name":"x"}"#).unwrap().is_empty());
+    assert!(
+        parse_ipam(br#"{"IPAM":{"Config":null}}"#)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(parse_ipam(b"not json").is_err());
+}
+
+const INFO: &str = "GET /v1.41/info";
+const BRIDGE: &str = "GET /v1.41/networks/bridge";
+
+fn ipam(subnet: &str, gateway: &str) -> String {
+    json!({ "IPAM": { "Config": [{ "Subnet": subnet, "Gateway": gateway }] } }).to_string()
+}
+
+#[tokio::test]
+async fn a_rootful_engine_gives_the_default_bridge_and_the_postgres_network() {
+    let (_d, engine, server) = engine_with(vec![
+        step(INFO, "200 OK", r#"{"SecurityOptions":["name=seccomp"]}"#),
+        step(NET_INSPECT, "200 OK", &ipam("172.18.0.0/16", "172.18.0.1")),
+        step(BRIDGE, "200 OK", &ipam("172.17.0.0/16", "172.17.0.1")),
+    ]);
+    let reach = mail_reach(&engine, Some("odhive-pg-shop-net")).await;
+    assert_eq!(
+        reach.binds,
+        vec![
+            "172.18.0.1".parse::<Ipv4Addr>().unwrap(),
+            "172.17.0.1".parse().unwrap()
+        ]
+    );
+    assert!(reach.admits("172.18.0.9".parse().unwrap()));
+    assert_eq!(server.await.expect("server").len(), 3);
+}
+
+#[tokio::test]
+async fn the_default_bridge_is_read_once() {
+    let (_d, engine, server) = engine_with(vec![
+        step(INFO, "200 OK", r#"{"SecurityOptions":[]}"#),
+        step(BRIDGE, "200 OK", &ipam("10.88.0.0/16", "10.88.0.1")),
+    ]);
+    let reach = mail_reach(&engine, None).await;
+    assert_eq!(reach.binds, vec!["10.88.0.1".parse::<Ipv4Addr>().unwrap()]);
+    assert_eq!(server.await.expect("server").len(), 2);
+}
+
+#[tokio::test]
+async fn a_rootless_engine_gets_no_gateway_listener() {
+    let (_d, engine, server) = engine_with(vec![step(
+        INFO,
+        "200 OK",
+        r#"{"SecurityOptions":["name=seccomp","name=rootless"]}"#,
+    )]);
+    assert!(mail_reach(&engine, None).await.is_empty());
+    // No network was asked for.
+    assert_eq!(server.await.expect("server").len(), 1);
+}
+
+#[tokio::test]
+async fn a_network_the_engine_cannot_show_is_left_out() {
+    let (_d, engine, server) = engine_with(vec![
+        step(INFO, "200 OK", r#"{"SecurityOptions":[]}"#),
+        step(BRIDGE, "404 Not Found", r#"{"message":"no such network"}"#),
+    ]);
+    assert!(mail_reach(&engine, None).await.is_empty());
+    server.await.expect("server");
+}

@@ -109,7 +109,8 @@ jobs:
   # (crates/odhive-core/tests/container_engine.rs; skipped elsewhere). Then a
   # project with Odoo in a container (M18) through the real `odhive` binary:
   # image build, venv volume, the fake odoo-bin in its instance container,
-  # Smart Reload, stop and remove (crates/odhive/tests/odoo_container_engine.rs). Docker
+  # mail from the container to the catcher, Smart Reload, stop and remove
+  # (crates/odhive/tests/odoo_container_engine.rs). Docker
   # through its system socket (the runner user is in the docker group);
   # Podman rootless, its API served on a socket in the runner's temp folder.
   engine:
@@ -150,9 +151,12 @@ jobs:
         run: cargo nextest run -p odhive-core --test container_engine --locked --no-fail-fast
         env:
           ODHIVE_TEST_ENGINE: ${{ matrix.engine }}
-      - name: Odoo in a container (fake odoo-bin)
+      # Also sends SMTP from inside the instance container to the mail
+      # catcher (24.2); the output shows what host.containers.internal
+      # resolves to on each engine.
+      - name: Odoo in a container (fake odoo-bin, mail from the container)
         if: ${{ !cancelled() }}
-        run: cargo nextest run -p odhive --test odoo_container_engine --locked --no-fail-fast
+        run: cargo nextest run -p odhive --test odoo_container_engine --locked --no-fail-fast --success-output final
         env:
           ODHIVE_TEST_ENGINE: ${{ matrix.engine }}
       - name: Nothing of OdHive's left behind

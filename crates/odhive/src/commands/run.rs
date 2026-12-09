@@ -177,6 +177,27 @@ async fn start_as(
         ));
     }
     let prepared = launch::prepare(&ctx.cfg, &ctx.paths, &project, &selected, mail_port).await?;
+    if mail_port.is_some() && project.config.odoo.container && prepared.mail_reach.is_empty() {
+        say(
+            "note: the mail catcher cannot be reached from Odoo in a container on this \
+             engine yet (rootless engines); sending mail fails in Odoo"
+                .to_owned(),
+        );
+    }
+    if !prepared.mail_reach.is_empty() {
+        let on = catchers
+            .reach_containers(&project.config.name, &prepared.mail_reach)
+            .await;
+        if let Some(port) = mail_port
+            && !on.is_empty()
+        {
+            let addrs: Vec<String> = on.iter().map(|a| format!("{a}:{port}")).collect();
+            say(format!(
+                "mail catcher also on {} for the project's containers",
+                addrs.join(", ")
+            ));
+        }
+    }
     for p in &prepared.skipped_addons {
         say(format!(
             "note: {} has no modules yet; left out of addons_path",

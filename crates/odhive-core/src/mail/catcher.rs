@@ -8,6 +8,10 @@
 //! (on the same port when it is still free), stopped when the catcher was
 //! turned off.
 //!
+//! [`Catchers::reach_containers`] adds the gateway listeners a project's
+//! containers send to ([`ContainerReach`]); they are kept across restarts of
+//! the catcher.
+//!
 //! [`Catchers::open`] hands out a project's store whether its catcher runs or
 //! not (the inbox stays readable after the catcher was turned off), and every
 //! change to an inbox is published as a [`MailEvent`] on
@@ -22,6 +26,7 @@ use serde::Serialize;
 use thiserror::Error;
 use tokio::sync::Mutex;
 
+use super::gateway::ContainerReach;
 use super::listener::{ListenerOptions, MailListener, MailSink};
 use super::smtp::Envelope;
 use super::store::{EmlStore, Retention, StoredMail};
@@ -132,6 +137,9 @@ pub struct Catchers {
     running: Mutex<HashMap<String, Running>>,
     /// Stores of projects whose catcher is off, opened to be read.
     idle: Mutex<HashMap<String, (PathBuf, Arc<EmlStore>)>>,
+    /// Gateway listeners asked for per project, applied to every new
+    /// listener of that project.
+    reach: Mutex<HashMap<String, ContainerReach>>,
     events: Topic<MailEvent>,
 }
 
@@ -151,6 +159,7 @@ impl Catchers {
             first_port,
             running: Mutex::default(),
             idle: Mutex::default(),
+            reach: Mutex::default(),
             events: Topic::new(MAIL_EVENT_CAPACITY),
         }
     }
@@ -214,7 +223,7 @@ impl Catchers {
             events: self.events.clone(),
         });
         let mut attempt = 1;
-        let (listener, port) = loop {
+        let (mut listener, port) = loop {
             let reservation = self.allocate(project, settings.port, old_port)?;
             let port = reservation.port();
             match MailListener::start(
@@ -244,6 +253,9 @@ impl Catchers {
             }
         };
         tracing::info!(project, port, "mail catcher listening");
+        if let Some(reach) = self.reach.lock().await.get(project) {
+            listener.add_gateways(reach);
+        }
         running.insert(
             project.to_owned(),
             Running {
@@ -279,6 +291,34 @@ impl Catchers {
         self.registry
             .allocate_mail(project, pinned, self.first_port, DEFAULT_SCAN)
             .map_err(err)
+    }
+
+    /// Makes `project`'s catcher also listen where its containers send mail
+    /// (kept for later restarts of the catcher). Returns the gateway
+    /// addresses its running listener is on now (empty with the catcher
+    /// off or nothing to listen on).
+    pub async fn reach_containers(
+        &self,
+        project: &str,
+        reach: &ContainerReach,
+    ) -> Vec<std::net::Ipv4Addr> {
+        let mut running = self.running.lock().await;
+        let mut asked = self.reach.lock().await;
+        let entry = asked.entry(project.to_owned()).or_default();
+        for b in &reach.binds {
+            if !entry.binds.contains(b) {
+                entry.binds.push(*b);
+            }
+        }
+        for p in &reach.peers {
+            if !entry.peers.contains(p) {
+                entry.peers.push(*p);
+            }
+        }
+        match running.get_mut(project) {
+            Some(r) => r.listener.add_gateways(reach),
+            None => Vec::new(),
+        }
     }
 
     /// The port of `project`'s running catcher.
@@ -337,6 +377,7 @@ impl Catchers {
     /// was deleted).
     pub async fn stop(&self, project: &str) {
         self.idle.lock().await.remove(project);
+        self.reach.lock().await.remove(project);
         let r = self.running.lock().await.remove(project);
         if let Some(r) = r {
             r.listener.stop().await;

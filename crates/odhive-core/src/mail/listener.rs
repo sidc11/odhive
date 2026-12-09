@@ -1,13 +1,15 @@
-//! A project's SMTP listener: `127.0.0.1` only, one task per connection,
-//! the conversation itself in [`super::smtp::Session`].
+//! A project's SMTP listener: `127.0.0.1`, plus the engine gateways its
+//! containers reach it on ([`MailListener::add_gateways`], peers checked
+//! against [`ContainerReach`]); one task per connection, the conversation
+//! itself in [`super::smtp::Session`].
 //!
 //! Finished messages go to a [`MailSink`] (run on the blocking pool, since
 //! keeping a message writes a file); the client gets `250` only once the sink
 //! kept it. Nothing is ever sent anywhere else.
 
 use std::io;
-use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter};
@@ -15,6 +17,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinSet;
 
+use super::gateway::ContainerReach;
 use super::smtp::{
     Envelope, Limits, Output, REPLY_IDLE, REPLY_KEPT, REPLY_NOT_KEPT, REPLY_SHUTDOWN, Session,
 };
@@ -59,8 +62,52 @@ impl ListenerOptions {
 pub struct MailListener {
     port: u16,
     stop: watch::Sender<bool>,
-    task: Option<tokio::task::JoinHandle<()>>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+    /// What every socket hands its connections to.
+    serving: Serving,
+    /// Gateway addresses listened on, beside `127.0.0.1`.
+    gateways: Vec<Ipv4Addr>,
+    /// Peers the gateway sockets accept (grows with each
+    /// [`MailListener::add_gateways`]).
+    peers: Arc<RwLock<ContainerReach>>,
     _reservation: Option<MailReservation>,
+}
+
+/// Shared by the sockets of one listener.
+#[derive(Clone)]
+struct Serving {
+    options: ListenerOptions,
+    sink: Arc<dyn MailSink>,
+    slots: Arc<Semaphore>,
+}
+
+impl std::fmt::Debug for Serving {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Serving")
+            .field("options", &self.options)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Who a socket accepts.
+#[derive(Debug, Clone)]
+enum Peers {
+    /// The `127.0.0.1` socket: loopback peers.
+    Loopback,
+    /// A gateway socket: peers in the containers' networks.
+    Containers(Arc<RwLock<ContainerReach>>),
+}
+
+impl Peers {
+    fn admits(&self, peer: IpAddr) -> bool {
+        match self {
+            Self::Loopback => peer.is_loopback(),
+            Self::Containers(reach) => reach
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .admits(peer),
+        }
+    }
 }
 
 impl MailListener {
@@ -91,13 +138,84 @@ impl MailListener {
         let socket = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await?;
         let port = socket.local_addr()?.port();
         let (stop, stopped) = watch::channel(false);
-        let task = tokio::spawn(accept_loop(socket, options, sink, stopped));
+        let serving = Serving {
+            options,
+            sink,
+            slots: Arc::new(Semaphore::new(options.max_connections.max(1))),
+        };
+        let task = tokio::spawn(accept_loop(
+            socket,
+            serving.clone(),
+            Peers::Loopback,
+            stopped,
+        ));
         Ok(Self {
             port,
             stop,
-            task: Some(task),
+            tasks: vec![task],
+            serving,
+            gateways: Vec::new(),
+            peers: Arc::default(),
             _reservation: None,
         })
+    }
+
+    /// Also listens on each of `reach`'s gateway addresses, on the same
+    /// port. Every gateway socket accepts peers in the networks of every
+    /// `reach` given so far. An address already listened on is skipped; one
+    /// that cannot be bound (not on this machine, e.g. a rootless engine's
+    /// gateway) is logged and skipped. Returns the addresses listened on now.
+    pub fn add_gateways(&mut self, reach: &ContainerReach) -> Vec<Ipv4Addr> {
+        {
+            let mut known = self
+                .peers
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for p in &reach.peers {
+                if !known.peers.contains(p) {
+                    known.peers.push(*p);
+                }
+            }
+        }
+        let peers = Peers::Containers(Arc::clone(&self.peers));
+        for &addr in &reach.binds {
+            if self.gateways.contains(&addr) || addr.is_loopback() || addr.is_unspecified() {
+                continue;
+            }
+            let std_socket = match std::net::TcpListener::bind((addr, self.port)) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!(%addr, port = self.port, error = %e,
+                        "mail catcher: cannot listen on the container gateway");
+                    continue;
+                }
+            };
+            let socket = match std_socket
+                .set_nonblocking(true)
+                .and_then(|()| TcpListener::from_std(std_socket))
+            {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::warn!(%addr, error = %e, "mail catcher: gateway socket failed");
+                    continue;
+                }
+            };
+            tracing::info!(%addr, port = self.port, "mail catcher listening for containers");
+            self.tasks.push(tokio::spawn(accept_loop(
+                socket,
+                self.serving.clone(),
+                peers.clone(),
+                self.stop.subscribe(),
+            )));
+            self.gateways.push(addr);
+        }
+        self.gateways.clone()
+    }
+
+    /// The gateway addresses listened on, beside `127.0.0.1`.
+    #[must_use]
+    pub fn gateways(&self) -> &[Ipv4Addr] {
+        &self.gateways
     }
 
     /// The port it listens on.
@@ -110,7 +228,7 @@ impl MailListener {
     /// them to end.
     pub async fn stop(mut self) {
         let _ = self.stop.send(true);
-        if let Some(task) = self.task.take() {
+        for task in std::mem::take(&mut self.tasks) {
             let _ = task.await;
         }
     }
@@ -119,19 +237,23 @@ impl MailListener {
 impl Drop for MailListener {
     fn drop(&mut self) {
         let _ = self.stop.send(true);
-        if let Some(task) = self.task.take() {
+        for task in self.tasks.drain(..) {
             task.abort();
         }
     }
 }
 
-async fn accept_loop<S: MailSink>(
+async fn accept_loop(
     socket: TcpListener,
-    options: ListenerOptions,
-    sink: Arc<S>,
+    serving: Serving,
+    peers: Peers,
     mut stopped: watch::Receiver<bool>,
 ) {
-    let slots = Arc::new(Semaphore::new(options.max_connections.max(1)));
+    let Serving {
+        options,
+        sink,
+        slots,
+    } = serving;
     let mut connections = JoinSet::new();
     loop {
         // Wait for a free slot before accepting: extra clients wait in the
@@ -157,8 +279,11 @@ async fn accept_loop<S: MailSink>(
                 continue;
             }
         };
-        if !peer.ip().is_loopback() {
-            // Unreachable with a 127.0.0.1 socket; kept as a guard.
+        if !peers.admits(peer.ip()) {
+            // Loopback socket: unreachable, kept as a guard. Gateway socket:
+            // anything outside the containers' networks (e.g. the LAN
+            // routing to the bridge address) is closed unanswered.
+            tracing::debug!(%peer, "mail catcher: peer refused");
             continue;
         }
         let sink = Arc::clone(&sink);
@@ -174,10 +299,10 @@ async fn accept_loop<S: MailSink>(
     while connections.join_next().await.is_some() {}
 }
 
-async fn serve<S: MailSink>(
+async fn serve(
     stream: TcpStream,
     options: ListenerOptions,
-    sink: Arc<S>,
+    sink: Arc<dyn MailSink>,
     mut stopped: watch::Receiver<bool>,
 ) -> io::Result<()> {
     let idle = options.idle_timeout;
@@ -222,7 +347,7 @@ async fn serve<S: MailSink>(
     }
 }
 
-async fn deliver<S: MailSink>(sink: &Arc<S>, message: Envelope) -> &'static str {
+async fn deliver(sink: &Arc<dyn MailSink>, message: Envelope) -> &'static str {
     let sink = Arc::clone(sink);
     match tokio::task::spawn_blocking(move || sink.deliver(message)).await {
         Ok(Ok(())) => REPLY_KEPT,

@@ -272,3 +272,45 @@ async fn caught_mail_is_published_and_the_inbox_stays_readable_with_the_catcher_
     assert!(!Arc::ptr_eq(&idle, &again));
     assert_eq!(again.list(), vec![mail]);
 }
+
+#[tokio::test]
+async fn container_reach_is_kept_across_restarts_and_dropped_with_the_project() {
+    use crate::mail::gateway::{ContainerReach, Subnet};
+    let base = free_block(32_300, 10);
+    let tmp = tempfile::tempdir().expect("tmp");
+    let catchers = Catchers::with_first_port(PortRegistry::new(), base);
+    let reach = ContainerReach {
+        // TEST-NET-2: on no interface here, so nothing is bound; the
+        // catcher keeps working on loopback.
+        binds: vec![Ipv4Addr::new(198, 51, 100, 7)],
+        peers: vec![Subnet::parse("198.51.100.0/24").expect("subnet")],
+    };
+    // Off: remembered, nothing listened on.
+    assert!(catchers.reach_containers("shop", &reach).await.is_empty());
+    let port = catchers
+        .ensure("shop", tmp.path(), &on())
+        .await
+        .expect("on")
+        .expect("port");
+    assert!(catchers.reach_containers("shop", &reach).await.is_empty());
+    assert_eq!(
+        catchers.reach.lock().await.get("shop"),
+        Some(&reach),
+        "asked twice, kept once"
+    );
+    // A restart (new limits) applies it again and still serves loopback.
+    let mut bigger = on();
+    bigger.keep += 1;
+    let again = catchers
+        .ensure("shop", tmp.path(), &bigger)
+        .await
+        .expect("restart")
+        .expect("port");
+    assert_eq!(again, port);
+    let replies = tokio::task::spawn_blocking(move || send(port))
+        .await
+        .expect("send");
+    assert!(replies[4].starts_with("250"), "{replies:?}");
+    catchers.stop("shop").await;
+    assert!(catchers.reach.lock().await.get("shop").is_none());
+}

@@ -28,6 +28,7 @@ use crate::db::PgTarget;
 use crate::db::{ODOO_TOOL_TIMEOUT, OdooInContainer};
 use crate::fsutil::DIR_MODE;
 use crate::logs::LOGS_DIR;
+use crate::mail::gateway::ContainerReach;
 use crate::manager::{AutoFix, InstancePlan, ManagerError, Reload};
 use crate::names::{self, NameError};
 use crate::pidfile::{PidFileError, PidRecord, RecordState, RunDir};
@@ -286,6 +287,11 @@ pub struct Prepared {
     /// project's tool container, with [`CONTAINER_CONF_FILE`] mounted and
     /// the instances' PostgreSQL network); `None` on this machine.
     pub odoo_tools: Option<OdooInContainer>,
+    /// Odoo in a container with the mail catcher on: where the catcher must
+    /// also listen for the instance containers (hand it to
+    /// [`crate::mail::catcher::Catchers::reach_containers`]); empty
+    /// otherwise, and on a rootless engine.
+    pub mail_reach: ContainerReach,
 }
 
 /// The tool container environment of `project` (Odoo in a container): the
@@ -506,6 +512,10 @@ pub async fn prepare(
         odoo_tools: container
             .as_ref()
             .map(|c| c.odoo_tools(cfg, project, community, enterprise)),
+        mail_reach: container
+            .as_ref()
+            .map(|c| c.mail_reach.clone())
+            .unwrap_or_default(),
         container_note: container.and_then(|c| c.note),
     })
 }
@@ -521,6 +531,8 @@ struct PreparedContainer {
     conf: PathBuf,
     /// See [`Prepared::container_note`].
     note: Option<String>,
+    /// See [`Prepared::mail_reach`].
+    mail_reach: ContainerReach,
 }
 
 impl PreparedContainer {
@@ -572,6 +584,11 @@ async fn container_launch(
     }
     let pg_container = project.config.postgres.container.as_deref();
     let pg = pg_plan(&engine, pg_container).await?;
+    let mail_reach = if ctx.mail_port.is_some() {
+        crate::container::odoo::reach::mail_reach(&engine, pg.network.as_deref()).await
+    } else {
+        ContainerReach::default()
+    };
     let note = if pg_container.is_none() {
         let target = PgTarget::for_project(&config.odoo_options, &config.env);
         let listen =
@@ -607,6 +624,7 @@ async fn container_launch(
         },
         conf: path,
         note,
+        mail_reach,
     })
 }
 
