@@ -438,6 +438,44 @@ async fn a_crashed_instance_can_be_started_again() {
     m.shutdown().await;
 }
 
+/// Whoever sees a crashed instance done finds its crash event already
+/// published (the CLI's `start` loop ends on "done and nothing waiting";
+/// before, it could end between the two and exit 0 for a crash).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_final_status_is_seen_only_with_its_event() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let m = Manager::new(options(29_400));
+    for _ in 0..3 {
+        let mut rx = m.subscribe();
+        m.start(plan(dir.path(), "main", &["--simulate", "crash"]))
+            .await
+            .expect("start");
+        let watcher = m.clone();
+        let seen = tokio::task::spawn_blocking(move || {
+            let deadline = std::time::Instant::now() + WAIT;
+            while std::time::Instant::now() < deadline {
+                if watcher.get(&owner("main")).is_some_and(|i| i.is_done()) {
+                    return rx.drain().into_iter().any(|e| {
+                        matches!(
+                            e.event,
+                            InstanceEvent::Supervisor(Event::Status {
+                                status: Status::Crashed { .. }
+                            })
+                        )
+                    });
+                }
+                std::hint::spin_loop();
+            }
+            panic!("not done in time");
+        })
+        .await
+        .expect("poller");
+        assert!(seen, "done before its crash event was published");
+        m.stop(&owner("main")).await.expect("stop");
+    }
+    m.shutdown().await;
+}
+
 #[tokio::test]
 async fn supervised_instances_keep_pid_files() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -28,6 +28,10 @@ notes of its GitHub release and of the desktop app's update dialog.
   in each instance container passes Odoo's mail from the container's own
   `127.0.0.1:8025` to it. The catcher never listens on every address or on
   your network address.
+- **`odhive start` no longer ends with success after a crash.** When the
+  last instance crashed, `odhive start` could, rarely and on a busy machine,
+  exit with code 0 without printing "crashed". An instance's final status
+  and its event are now published as one step.
 
 ## [0.2.0] - 2026-12-09
 
