@@ -473,7 +473,8 @@ impl Service {
             .map_err(|e| ApiError::internal(e.to_string()))
     }
 
-    /// [`launch::prepare`] with the project's mail catcher.
+    /// [`launch::prepare`] with the project's mail catcher (also listening
+    /// where the project's containers send mail).
     pub(crate) async fn prepare(
         &self,
         cfg: &GlobalConfig,
@@ -481,7 +482,15 @@ impl Service {
         instances: &[&odhive_core::project::Instance],
     ) -> ApiResult<Prepared> {
         let mail_port = self.mail_port(project).await?;
-        Ok(launch::prepare(cfg, &self.inner.paths, project, instances, mail_port).await?)
+        let prepared =
+            launch::prepare(cfg, &self.inner.paths, project, instances, mail_port).await?;
+        if !prepared.mail_reach.is_empty() {
+            self.inner
+                .mail
+                .reach_containers(&project.config.name, &prepared.mail_reach)
+                .await;
+        }
+        Ok(prepared)
     }
 
     /// What the project's Odoo connects to: its Odoo options, or its OdHive

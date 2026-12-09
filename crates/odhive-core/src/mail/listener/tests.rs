@@ -303,3 +303,109 @@ fn options_follow_the_project_settings() {
     assert_eq!(o.max_connections, MAX_CONNECTIONS);
     assert_eq!(o.idle_timeout, Duration::from_secs(IDLE_TIMEOUT_SECS));
 }
+
+fn serving(sink: Arc<Collect>) -> Serving {
+    Serving {
+        options: options(),
+        sink,
+        slots: Arc::new(Semaphore::new(2)),
+    }
+}
+
+/// A gateway-style socket (on loopback, so the test can reach it) accepting
+/// the peers of `reach`.
+async fn gateway_socket(reach: ContainerReach) -> (u16, watch::Sender<bool>, Arc<Collect>) {
+    let sink = Arc::new(Collect::default());
+    let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .expect("bind");
+    let port = socket.local_addr().expect("addr").port();
+    let (stop, stopped) = watch::channel(false);
+    let peers = Peers::Containers(Arc::new(RwLock::new(reach)));
+    tokio::spawn(accept_loop(
+        socket,
+        serving(Arc::clone(&sink)),
+        peers,
+        stopped,
+    ));
+    (port, stop, sink)
+}
+
+#[tokio::test]
+async fn a_gateway_socket_closes_peers_outside_the_container_networks() {
+    use super::super::gateway::Subnet;
+    // Only a container network: the loopback peer is not in it.
+    let reach = ContainerReach {
+        binds: Vec::new(),
+        peers: vec![Subnet::parse("172.17.0.0/16").expect("subnet")],
+    };
+    let (port, _stop, _sink) = gateway_socket(reach).await;
+    let mut c = Client::connect(port).await;
+    let mut line = String::new();
+    let n = tokio::time::timeout(Duration::from_secs(5), c.rd.read_line(&mut line))
+        .await
+        .expect("closed in time")
+        .unwrap_or(0);
+    assert_eq!(n, 0, "no greeting for a refused peer: {line:?}");
+}
+
+#[tokio::test]
+async fn a_gateway_socket_serves_peers_inside_the_container_networks() {
+    use super::super::gateway::Subnet;
+    let reach = ContainerReach {
+        binds: Vec::new(),
+        peers: vec![Subnet::parse("127.0.0.0/8").expect("subnet")],
+    };
+    let (port, _stop, sink) = gateway_socket(reach).await;
+    let mut c = Client::connect(port).await;
+    let mut line = String::new();
+    c.rd.read_line(&mut line).await.expect("greeting");
+    assert!(line.starts_with("220 "), "{line}");
+    for cmd in [
+        "EHLO odoo\r\n",
+        "MAIL FROM:<a@x.test>\r\n",
+        "RCPT TO:<b@x.test>\r\n",
+        "DATA\r\n",
+        "Subject: from a container\r\n\r\nhi\r\n.\r\n",
+        "QUIT\r\n",
+    ] {
+        c.wr.write_all(cmd.as_bytes()).await.expect("write");
+    }
+    let mut rest = String::new();
+    while c.rd.read_line(&mut rest).await.expect("read") > 0 {}
+    assert!(rest.contains("250"), "{rest}");
+    let got = sink.taken();
+    assert_eq!(got.len(), 1, "{rest}");
+}
+
+#[tokio::test]
+async fn an_address_not_on_this_machine_or_loopback_adds_no_socket() {
+    let sink = Arc::new(Collect::default());
+    let mut l = MailListener::bind(0, options(), sink).await.expect("bind");
+    let reach = ContainerReach {
+        // TEST-NET-2 is on no interface; loopback and unspecified are never
+        // listened on as gateways.
+        binds: vec![
+            Ipv4Addr::new(198, 51, 100, 7),
+            Ipv4Addr::LOCALHOST,
+            Ipv4Addr::UNSPECIFIED,
+        ],
+        peers: Vec::new(),
+    };
+    assert!(l.add_gateways(&reach).is_empty());
+    assert!(l.gateways().is_empty());
+    // The loopback listener still works.
+    let mut c = Client::connect(l.port()).await;
+    let mut line = String::new();
+    c.rd.read_line(&mut line).await.expect("greeting");
+    assert!(line.starts_with("220 "), "{line}");
+    l.stop().await;
+}
+
+#[test]
+fn loopback_peers_only_on_the_loopback_socket() {
+    assert!(Peers::Loopback.admits(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    assert!(!Peers::Loopback.admits(IpAddr::V4(Ipv4Addr::new(172, 17, 0, 2))));
+    let gw = Peers::Containers(Arc::default());
+    assert!(!gw.admits(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+}

@@ -92,8 +92,8 @@ pub const HTTP_PORT: u16 = 8069;
 /// Odoo's gevent (websocket / longpolling) port inside the container.
 pub const GEVENT_PORT: u16 = 8072;
 
-/// Host name a container uses for PostgreSQL on this machine (Podman knows
-/// it; Docker gets it through `host-gateway`).
+/// Host name a container uses for PostgreSQL and the mail catcher on this
+/// machine (Podman knows it; Docker gets it through `host-gateway`).
 pub const HOST_ALIAS: &str = "host.containers.internal";
 
 /// A Python base image for one Odoo major version.

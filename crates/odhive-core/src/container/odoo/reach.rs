@@ -14,9 +14,14 @@
 //!   [`HostListen::require`] refuses a server listening on `localhost` only
 //!   with a message saying what to do. OdHive never edits PostgreSQL's
 //!   configuration.
+//! - **The mail catcher (24.2):** [`mail_reach`] reads the gateway and
+//!   subnet of the networks an instance container is on (and of the default
+//!   bridge, where Docker's `host-gateway` points) for
+//!   [`crate::mail::gateway::choose`]. A rootless engine's networks live in
+//!   its own namespace, not on this machine: nothing is listened on then.
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -28,6 +33,7 @@ use crate::container::postgres::{self, CONTAINER_PORT, LABEL_NAME};
 use crate::container::{ContainerError, Engine, is_ours, our_labels};
 use crate::db::PgTarget;
 use crate::envcheck::postgres::{ConnectError, connect};
+use crate::mail::gateway::{ContainerReach, EngineNet, Subnet, choose, outward_address};
 
 /// [`crate::container::LABEL_ROLE`] of a network OdHive made for a
 /// PostgreSQL container.
@@ -380,6 +386,81 @@ fn describe(e: &ConnectError) -> String {
         ConnectError::Refused { label, .. } => format!("the login at {label} was refused"),
         ConnectError::Unreachable(tried) => format!("nothing answered: {}", tried.join("; ")),
     }
+}
+
+/// The engine's default network, as both engines' compatible API names it.
+pub const DEFAULT_NETWORK: &str = "bridge";
+
+/// The IPv4 gateways and subnets of an inspected network
+/// (`IPAM.Config[]`); IPv6 and incomplete entries are left out.
+///
+/// # Errors
+/// [`ContainerError::BadResponse`] for an unreadable body.
+pub fn parse_ipam(body: &[u8]) -> Result<Vec<EngineNet>, ContainerError> {
+    #[derive(Deserialize)]
+    struct Entry {
+        #[serde(rename = "Subnet", default)]
+        subnet: String,
+        #[serde(rename = "Gateway", default)]
+        gateway: String,
+    }
+    #[derive(Deserialize)]
+    struct Ipam {
+        #[serde(rename = "Config", default)]
+        config: Option<Vec<Entry>>,
+    }
+    #[derive(Deserialize)]
+    struct Raw {
+        #[serde(rename = "IPAM", default)]
+        ipam: Option<Ipam>,
+    }
+    let raw: Raw =
+        serde_json::from_slice(body).map_err(|e| ContainerError::BadResponse(e.to_string()))?;
+    Ok(raw
+        .ipam
+        .and_then(|i| i.config)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| {
+            Some(EngineNet {
+                gateway: e.gateway.trim().parse::<Ipv4Addr>().ok()?,
+                subnet: Subnet::parse(&e.subnet)?,
+            })
+        })
+        .collect())
+}
+
+/// Where the project's mail catcher also listens for an instance container
+/// on `network` (`None` = the default bridge): the gateways of that network
+/// and of the default bridge, as [`crate::mail::gateway::choose`] allows.
+/// Empty on a rootless engine, and when the engine does not say (logged).
+pub async fn mail_reach(engine: &Engine, network: Option<&str>) -> ContainerReach {
+    let rootless = match engine.rootless() {
+        Some(r) => r,
+        None => engine.info().await.map_or(true, |i| i.rootless),
+    };
+    if rootless {
+        tracing::info!(
+            "mail catcher: rootless container engine; no gateway on this machine to listen on"
+        );
+        return ContainerReach::default();
+    }
+    let mut names = vec![network.unwrap_or(DEFAULT_NETWORK)];
+    if !names.contains(&DEFAULT_NETWORK) {
+        names.push(DEFAULT_NETWORK);
+    }
+    let mut nets = Vec::new();
+    for name in names {
+        match engine
+            .call(Method::Get, &format!("/networks/{name}"), None)
+            .await
+            .and_then(|r| parse_ipam(&r.body))
+        {
+            Ok(n) => nets.extend(n),
+            Err(e) => tracing::warn!(network = name, error = %e, "mail catcher: network not read"),
+        }
+    }
+    choose(&nets, outward_address())
 }
 
 #[cfg(test)]
