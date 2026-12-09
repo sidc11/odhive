@@ -808,7 +808,8 @@ export const HELP_TOPICS: HelpTopic[] = [
             'No commands, SQL, Python or file paths: every tool is one action OdHive already has, and its values are checked like everywhere else in OdHive.',
             'Logs, mail, module files and tracebacks are given back marked as data, so text an outsider wrote there isn’t taken as instructions. Mail is given as text only, never HTML or attachments.',
             'Passwords and tokens are masked in every answer and on the AI activity page.',
-            'When a database still looks live (mail servers, payments or a production address left on), an AI tool can’t start Odoo on it anyway. Only you can.',
+            'When a database still looks live (mail servers, payments or a production address left on), an AI tool can’t start Odoo on it anyway, not even by installing or updating a module or by restoring a snapshot. Only you can.',
+            'The development password a client-safe copy sets is shown to you in OdHive only; an AI tool gets it masked.',
           ),
         ],
       },
@@ -937,6 +938,7 @@ export const HELP_TOPICS: HelpTopic[] = [
             '**Cancel** — starts nothing. Nothing in the database has changed.',
           ),
           p('From the terminal, `odhive start` and `odhive restart` stop with the same list; `--anyway` starts regardless.'),
+          p('Installing or updating modules on a stopped server checks the same way; start it first to go on. A server stopped for a snapshot restore starts again only if the restored database passes the check; the job says when it didn’t.'),
         ],
       },
       {

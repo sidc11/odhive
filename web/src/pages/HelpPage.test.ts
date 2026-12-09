@@ -381,6 +381,10 @@ describe('HelpPage', () => {
     }
     const levels = screen.getByRole('region', { name: 'Choose how safe' })
     expect(within(levels).getByRole('link', { name: 'Databases page' })).toHaveAttribute('href', '/help/databases')
+    // Module installs / updates and snapshot restores don't get around it.
+    const check = screen.getByRole('region', { name: 'The check before Odoo starts' })
+    expect(within(check).getByText(/Installing or updating modules on a stopped server checks the same way/)).toBeInTheDocument()
+    expect(within(check).getByText(/starts again only if the restored database passes the check/)).toBeInTheDocument()
   })
 
   it('the databases topic links the client database topic', () => {

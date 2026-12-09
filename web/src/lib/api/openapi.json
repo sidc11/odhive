@@ -3358,7 +3358,7 @@
             }
           },
           "409": {
-            "description": "Running elsewhere, no venv, database or ports taken",
+            "description": "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3531,7 +3531,7 @@
             }
           },
           "409": {
-            "description": "Running elsewhere, no venv, database or ports taken",
+            "description": "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4095,7 +4095,7 @@
             }
           },
           "409": {
-            "description": "Running elsewhere, no venv, database or ports taken",
+            "description": "Running elsewhere, no venv, database or ports taken, or `production_database`: the instance is stopped and its database looks like production (see `start_instance`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6039,7 +6039,7 @@
         "tags": [
           "databases"
         ],
-        "summary": "Starts putting a database back as the snapshot has it, with its\nfilestore. The snapshot is copied first; only then is the database\ndropped (other sessions ended) and the copy put in its place, so a\nfailure before that changes nothing. Everything done in the database\nsince the snapshot is lost; the snapshot itself is kept. Works for a\ndatabase deleted since. Instances of the project running on it are\nrefused with `database_in_use` unless `stop_instances` is set.",
+        "summary": "Starts putting a database back as the snapshot has it, with its\nfilestore. The snapshot is copied first; only then is the database\ndropped (other sessions ended) and the copy put in its place, so a\nfailure before that changes nothing. Everything done in the database\nsince the snapshot is lost; the snapshot itself is kept. Works for a\ndatabase deleted since. Instances of the project running on it are\nrefused with `database_in_use` unless `stop_instances` is set; those are\nstarted again afterwards unless the restored database looks like\nproduction (the production check of a start), which the job's output\nsays.",
         "operationId": "restore_project_snapshot",
         "parameters": [
           {

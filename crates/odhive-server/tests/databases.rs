@@ -2127,6 +2127,30 @@ async fn a_live_database_is_not_started_without_asking() {
             "{body}"
         );
     }
+    // Installing or updating modules starts a stopped instance too: the
+    // same check (the module browser, an AI tool's update_modules).
+    let addon = env.project_dir("shop").join("addons/new_mod");
+    std::fs::create_dir_all(&addon).expect("mkdir");
+    std::fs::write(addon.join("__manifest__.py"), "{}").expect("manifest");
+    for (action, body) in [
+        ("update", json!({ "modules": ["all"] })),
+        ("install", json!({ "modules": ["new_mod"] })),
+        ("modules", json!({ "update": ["all"] })),
+    ] {
+        let (status, err) = api
+            .post(
+                &format!("/api/v1/projects/shop/instances/main/{action}"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{action}: {err}");
+        assert_eq!(err["error"], "production_database", "{err}");
+        let message = err["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains("smtp.client.example") && message.contains("Start anyway"),
+            "{err}"
+        );
+    }
     let (_, list) = api.get("/api/v1/instances").await;
     assert_eq!(list, json!([]), "nothing was started");
     let (status, body) = api
@@ -2146,11 +2170,19 @@ async fn a_live_database_is_not_started_without_asking() {
         ["true"]
     );
 
-    // Start anyway.
+    // Start anyway. Once it runs, the developer chose this database: an
+    // update restarts it without asking again.
     let (status, body) = api
         .post(
             "/api/v1/projects/shop/instances/main/start?anyway=true",
             None,
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = api
+        .post(
+            "/api/v1/projects/shop/instances/main/update",
+            Some(json!({ "modules": ["all"] })),
         )
         .await;
     assert!(status.is_success(), "{body}");
@@ -2321,8 +2353,31 @@ async fn make_safe_now_snapshots_neutralizes_and_starts_the_instance() {
         pg.psql("shop_main", "SELECT count(*) FROM res_partner"),
         ["2"]
     );
-    let (status, body) = api
-        .post("/api/v1/projects/shop/instances/main/stop", None)
-        .await;
-    assert!(status.is_success(), "{body}");
+
+    // Restoring the snapshot taken first brings the live database back: the
+    // instance stopped for it is not started again on it (an AI tool's
+    // restore_snapshot can't start Odoo on a live database either).
+    let (status, job) = restore_snapshot(&api, &snap, json!({ "stop_instances": true })).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{job}");
+    let done = api.wait_job(job["id"].as_u64().expect("id")).await;
+    assert_eq!(done["state"], "succeeded", "{done}");
+    assert_eq!(done["result"]["stopped"], json!(["main"]), "{done}");
+    assert_eq!(done["result"]["restarted"], json!([]), "{done}");
+    assert!(
+        done.to_string()
+            .contains("not starting instance shop/main again: shop_main is not neutralized"),
+        "{done}"
+    );
+    assert_eq!(
+        pg.psql("shop_main", "SELECT active::text FROM ir_mail_server"),
+        ["true"]
+    );
+    let (_, list) = api.get("/api/v1/instances").await;
+    assert!(
+        list.as_array()
+            .expect("list")
+            .iter()
+            .all(|i| i["status"]["state"] != "running" && i["status"]["state"] != "starting"),
+        "{list}"
+    );
 }
