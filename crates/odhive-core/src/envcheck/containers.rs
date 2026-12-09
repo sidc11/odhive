@@ -111,6 +111,30 @@ fn found(
             "Access to a rootful {name} socket is root-equivalent. Rootless Podman is preferred."
         ));
     }
+    if version.kind == EngineKind::Docker
+        && rootless != Some(true)
+        && docker_leaks_loopback_ports(&version.version)
+    {
+        c.status = Status::Warning;
+        c.summary = format!(
+            "Docker {} (rootful) lets other machines on your network reach its \
+             127.0.0.1 ports",
+            version.version
+        );
+        c.details.push(
+            "Before Docker 28.0, a rootful Docker accepts packets for a port published on \
+             127.0.0.1 from any machine on the same network segment, so OdHive's \
+             PostgreSQL and Odoo containers are not limited to this machine."
+                .to_owned(),
+        );
+        c.fix = Some(Fix {
+            text: "Update Docker to 28.0 or newer, or use rootless Podman (or rootless \
+                   Docker), whose ports stay on this machine."
+                .to_owned(),
+            commands: vec![start_command(EngineKind::Podman)],
+            url: Some(DOCKER_LOOPBACK_URL.to_owned()),
+        });
+    }
     if !container::api_supported(&version.api_version) {
         let (major, minor) = container::MIN_API_VERSION;
         c.status = Status::Warning;
@@ -128,6 +152,24 @@ fn found(
         });
     }
     c
+}
+
+/// Docker's note on ports published to `127.0.0.1` before Engine 28.0.
+const DOCKER_LOOPBACK_URL: &str = "https://github.com/moby/moby/issues/45610";
+
+/// True for a Docker Engine older than 28.0: a rootful one forwards packets
+/// from other machines of the same network segment to ports published on
+/// `127.0.0.1` (moby/moby#45610, fixed in 28.0.0). An unreadable version
+/// counts as old.
+#[must_use]
+pub fn docker_leaks_loopback_ports(version: &str) -> bool {
+    let major: String = version
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    major.parse::<u32>().map_or(true, |m| m < 28)
 }
 
 /// No usable engine; a warning with a fix for the cause.
@@ -253,7 +295,8 @@ pub(super) mod tests {
     use super::*;
     use crate::container::EngineChoice;
 
-    const DOCKER_VERSION: &str = r#"{"Components":[{"Name":"Engine","Version":"27.3.1"}],"Version":"27.3.1","ApiVersion":"1.47"}"#;
+    const DOCKER_VERSION: &str = r#"{"Components":[{"Name":"Engine","Version":"28.5.1"}],"Version":"28.5.1","ApiVersion":"1.51"}"#;
+    const DOCKER_27_VERSION: &str = r#"{"Components":[{"Name":"Engine","Version":"27.3.1"}],"Version":"27.3.1","ApiVersion":"1.47"}"#;
     const OLD_DOCKER_VERSION: &str =
         r#"{"Components":[{"Name":"Engine"}],"Version":"19.03.15","ApiVersion":"1.40"}"#;
     const PODMAN_VERSION: &str = r#"{"Components":[{"Name":"Podman Engine","Version":"5.3.1"}],"Version":"5.3.1","ApiVersion":"1.41"}"#;
@@ -371,13 +414,58 @@ pub(super) mod tests {
         let server = tokio::spawn(engine(listener, ok(DOCKER_VERSION), ok(ROOTFUL_INFO)));
         let c = check(&on(&path, EngineChoice::Docker), None, T).await;
         assert_eq!(c.status, Status::Ok, "{c:?}");
-        assert_eq!(c.summary, "Docker 27.3.1 (rootful)");
+        assert_eq!(c.summary, "Docker 28.5.1 (rootful)");
         assert!(
             c.details
                 .contains(&"4 containers on this engine".to_owned())
         );
         assert!(c.details.iter().any(|d| d.contains("root-equivalent")));
         server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn rootful_docker_before_28_warns_its_loopback_ports_reach_the_network() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("docker.sock");
+        let listener = UnixListener::bind(&path).expect("bind");
+        let server = tokio::spawn(engine(listener, ok(DOCKER_27_VERSION), ok(ROOTFUL_INFO)));
+        let c = check(&on(&path, EngineChoice::Docker), None, T).await;
+        assert_eq!(c.status, Status::Warning, "{c:?}");
+        assert!(c.summary.contains("other machines"), "{}", c.summary);
+        assert!(c.details.iter().any(|d| d.contains("Before Docker 28.0")));
+        let fix = c.fix.expect("fix");
+        assert!(fix.text.contains("28.0"), "{}", fix.text);
+        assert_eq!(fix.url.as_deref(), Some(DOCKER_LOOPBACK_URL));
+        server.await.expect("server");
+    }
+
+    #[tokio::test]
+    async fn rootless_docker_before_28_is_ok() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("docker.sock");
+        let listener = UnixListener::bind(&path).expect("bind");
+        let server = tokio::spawn(engine(listener, ok(DOCKER_27_VERSION), ok(ROOTLESS_INFO)));
+        let c = check(&on(&path, EngineChoice::Docker), None, T).await;
+        assert_eq!(c.status, Status::Ok, "{c:?}");
+        assert_eq!(c.summary, "Docker 27.3.1 (rootless)");
+        server.await.expect("server");
+    }
+
+    #[test]
+    fn docker_versions_before_28_leak_loopback_ports() {
+        for old in [
+            "27.3.1",
+            "26.1.3+dfsg1",
+            "20.10.24",
+            "v27.0.0",
+            "",
+            "unknown",
+        ] {
+            assert!(docker_leaks_loopback_ports(old), "{old}");
+        }
+        for new in ["28.0.0", "28.5.1", "29.0.0-rc.1", " 30.1 "] {
+            assert!(!docker_leaks_loopback_ports(new), "{new}");
+        }
     }
 
     #[tokio::test]

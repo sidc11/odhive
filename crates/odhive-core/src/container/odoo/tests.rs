@@ -297,6 +297,28 @@ fn check_safe_refuses_each_broken_rule() {
             Box::new(|b| b["EffectiveCaps"] = json!(["CAP_NET_RAW"])),
         ),
         (
+            "host pid",
+            Box::new(|b| b["HostConfig"]["PidMode"] = json!("host")),
+        ),
+        (
+            "host ipc",
+            Box::new(|b| b["HostConfig"]["IpcMode"] = json!("host")),
+        ),
+        (
+            "host uts",
+            Box::new(|b| b["HostConfig"]["UTSMode"] = json!("host")),
+        ),
+        (
+            "another container's pid",
+            Box::new(|b| b["HostConfig"]["PidMode"] = json!("container:abc")),
+        ),
+        (
+            "host device",
+            Box::new(|b| {
+                b["HostConfig"]["Devices"] = json!([{"PathOnHost": "/dev/sda", "PathInContainer": "/dev/sda", "CgroupPermissions": "rwm"}]);
+            }),
+        ),
+        (
             "bounding caps",
             Box::new(|b| b["HostConfig"]["BoundingCaps"] = json!(["CAP_SYS_ADMIN"])),
         ),
@@ -451,6 +473,10 @@ fn check_safe_reads_podmans_inspect() {
     ]);
     body["EffectiveCaps"] = json!([]);
     body["BoundingCaps"] = json!([]);
+    body["HostConfig"]["PidMode"] = json!("private");
+    body["HostConfig"]["IpcMode"] = json!("shareable");
+    body["HostConfig"]["UTSMode"] = json!("private");
+    body["HostConfig"]["Devices"] = json!([]);
     check_safe(&body).unwrap();
     // Lower case, without the prefix, as other versions may write them.
     let caps: Vec<String> = crate::container::odoo::PODMAN_DEFAULT_CAPS
@@ -458,5 +484,20 @@ fn check_safe_reads_podmans_inspect() {
         .map(|c| c.to_ascii_lowercase())
         .collect();
     body["HostConfig"]["CapDrop"] = json!(caps);
+    check_safe(&body).unwrap();
+}
+
+/// Docker's inspect of a container OdHive made: its own namespaces written as
+/// `""` / `private`, no devices (`[]` or `null`).
+#[test]
+fn check_safe_reads_dockers_namespace_modes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = create_body(&spec(dir.path())).unwrap();
+    body["HostConfig"]["PidMode"] = json!("");
+    body["HostConfig"]["IpcMode"] = json!("private");
+    body["HostConfig"]["UTSMode"] = json!("");
+    body["HostConfig"]["Devices"] = json!([]);
+    check_safe(&body).unwrap();
+    body["HostConfig"]["Devices"] = Value::Null;
     check_safe(&body).unwrap();
 }
