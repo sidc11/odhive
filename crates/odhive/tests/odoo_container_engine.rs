@@ -379,10 +379,7 @@ except OSError as e:
 try:
     with smtplib.SMTP(host, port, timeout=20) as s:
         s.sendmail("odoo@ctr.test", ["someone@ctr.test"],
-                   "Subject: container mail
-
-hello
-")
+                   "Subject: container mail\r\n\r\nhello\r\n")
     print("sent")
 except OSError as e:
     print("send failed", type(e).__name__, e)
@@ -394,6 +391,27 @@ except OSError as e:
             print("probe", probe, "fails", e)
     sys.exit(3)
 "#;
+
+/// [`SEND_MAIL`] is valid Python with no raw control characters (it is
+/// only run on an engine, so a broken script would show up there first).
+#[test]
+fn the_send_mail_script_is_valid_python() {
+    assert!(
+        !SEND_MAIL.contains(['\r', '\0']),
+        "control characters in the script"
+    );
+    let out = Command::new("python3")
+        .args([
+            "-c",
+            "import sys; compile(sys.argv[1], 'send_mail', 'exec')",
+            SEND_MAIL,
+        ])
+        .output();
+    match out {
+        Ok(o) => assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr)),
+        Err(e) => eprintln!("python3 not found ({e}): skipped"),
+    }
+}
 
 /// The value of `key` in an `odoo.conf`.
 fn conf_value(conf: &str, key: &str) -> Option<String> {
