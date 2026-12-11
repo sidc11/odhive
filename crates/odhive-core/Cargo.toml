@@ -33,7 +33,7 @@ utoipa = { version = "6.0.0", default-features = false, features = ["macros"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
-jsonschema = { version = "0.60.1", default-features = false }
+jsonschema = { version = "0.65.0", default-features = false }
 proptest = "1.12.0"
 roxmltree = "0.21.1"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "test-util"] }
