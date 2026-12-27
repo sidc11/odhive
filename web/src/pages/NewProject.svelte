@@ -135,7 +135,7 @@
   <nav aria-label="Wizard steps" class="lg:w-52 lg:shrink-0">
     <ol class="flex gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
       {#each STEPS as id, index (id)}
-        {@const current = phase.name === 'editing' && index === wizard.step}
+        {const current = $derived(phase.name === 'editing' && index === wizard.step)}
         <li class="shrink-0">
           <button
             type="button"
@@ -415,8 +415,8 @@
                 {:else if wizard.pythons.status === 'error'}
                   <p class="text-sm text-state-crashed" role="alert">{wizard.pythons.message}</p>
                 {:else}
-                  {@const list = wizard.pythons.value}
-                  {@const recommended = list.interpreters.find((i) => i.path === list.recommended)}
+                  {const list = $derived(wizard.pythons.value)}
+                  {const recommended = $derived(list.interpreters.find((i) => i.path === list.recommended))}
                   <label class={option}>
                     <input
                       type="radio"
@@ -433,7 +433,7 @@
                     </span>
                   </label>
                   {#each list.interpreters as python (python.path)}
-                    {@const usable = python.compat !== 'too_old'}
+                    {const usable = $derived(python.compat !== 'too_old')}
                     <label class={option}>
                       <input
                         type="radio"

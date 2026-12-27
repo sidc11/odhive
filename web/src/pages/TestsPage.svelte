@@ -112,7 +112,7 @@
 {/snippet}
 
 {#snippet testRow(test: TestResult)}
-  {@const location = (test.failures ?? []).map(primaryLocation).find((found) => found !== null) ?? null}
+  {const location = $derived((test.failures ?? []).map(primaryLocation).find((found) => found !== null) ?? null)}
   <li class="flex flex-col gap-1 py-1" data-testid="test-row" data-test={testKey(test)} data-status={test.status}>
     <div class="flex flex-wrap items-center gap-2">
       {@render status(TEST_STATUS_TONE[test.status], TEST_STATUS_LABEL[test.status])}

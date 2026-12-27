@@ -188,7 +188,7 @@
     {:else if store.message.status === 'error'}
       <p class="p-4 text-sm text-state-crashed" role="alert">{store.message.message}</p>
     {:else if open}
-      {@const hidden = hiddenRecipients(open)}
+      {const hidden = $derived(hiddenRecipients(open))}
       <header class="flex flex-col gap-2 border-b border-line p-4">
         <h2 class="text-lg font-semibold tracking-tight break-words">{subjectText(open.subject)}</h2>
         <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-sm">

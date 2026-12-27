@@ -146,7 +146,7 @@
     {:else}
       <ul class="divide-y divide-line">
         {#each list.features as feature (feature.name)}
-          {@const merged = mergedState(feature)}
+          {const merged = $derived(mergedState(feature))}
           <li class="flex flex-wrap items-start gap-3 p-3" data-testid="feature-row" data-feature={feature.name}>
             <div class="flex min-w-0 flex-1 flex-col gap-1">
               <div class="flex flex-wrap items-center gap-2">

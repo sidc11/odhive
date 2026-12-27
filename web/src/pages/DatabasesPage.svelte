@@ -156,12 +156,12 @@
           </thead>
           <tbody class="divide-y divide-line">
             {#each list.databases as db (db.name)}
-              {@const busy = store.jobOn(db.name)}
-              {@const usable = db.valid_name && !busy}
-              {@const quick = store.quickBackups[db.name]}
-              {@const quickJob = quick?.status === 'job' && busy?.id === quick.id}
-              {@const safety = store.safety[db.name]}
-              {@const badge = safety ? safetyBadge(safety) : null}
+              {const busy = $derived(store.jobOn(db.name))}
+              {const usable = $derived(db.valid_name && !busy)}
+              {const quick = $derived(store.quickBackups[db.name])}
+              {const quickJob = $derived(quick?.status === 'job' && busy?.id === quick.id)}
+              {const safety = $derived(store.safety[db.name])}
+              {const badge = $derived(safety ? safetyBadge(safety) : null)}
               <tr data-database={db.name}>
                 <th scope="row" class="{td} text-left font-medium">
                   <span class="font-mono break-words">{db.name}</span>
@@ -255,7 +255,7 @@
       {:else}
         <ul class="mt-2 flex flex-col divide-y divide-line rounded-lg border border-line bg-surface-raised">
           {#each store.snapshots.value as snap (snap.name)}
-            {@const busy = store.jobOn(snap.database)}
+            {const busy = $derived(store.jobOn(snap.database))}
             <li class="flex flex-wrap items-center gap-3 px-4 py-2" data-snapshot={snap.name}>
               <div class="min-w-0 flex-1">
                 <p class="text-sm font-medium"><span class="font-mono">{snap.database}</span> · {formatTime(snap.created_at, { seconds: true })}</p>
@@ -294,7 +294,7 @@
     </summary>
     <p class="mt-1 text-sm text-fg-muted">Files in the project's backups folder.</p>
     {#if store.retention.status === 'ready'}
-      {@const keep = store.retention.value.keep ?? null}
+      {const keep = $derived(store.retention.value.keep ?? null)}
       <div class="mt-3 flex flex-wrap items-center gap-2 text-sm">
         <label for="backup-keep">Keep</label>
         <select

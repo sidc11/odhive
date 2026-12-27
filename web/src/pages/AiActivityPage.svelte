@@ -88,7 +88,7 @@
 {:else}
   <ol class="mt-3 flex flex-col gap-2" data-testid="mcp-activity">
     {#each store.entries as entry (entry.seq)}
-      {@const outcome = OUTCOMES[entry.outcome]}
+      {const outcome = $derived(OUTCOMES[entry.outcome])}
       <li class="rounded-lg border border-line bg-surface-raised px-4 py-3 text-sm">
         <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span class="font-mono font-medium">{entry.name}</span>

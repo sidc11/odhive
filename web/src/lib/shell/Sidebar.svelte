@@ -95,7 +95,7 @@
       {:else}
         <ul class="flex flex-col gap-0.5">
           {#each projects.state.projects as project (project.name)}
-            {@const up = upCount(project)}
+            {const up = $derived(upCount(project))}
             <li>
               <a
                 href={routeHref({ name: 'project', project: project.name })}

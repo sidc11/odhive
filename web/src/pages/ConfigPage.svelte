@@ -293,7 +293,7 @@
     {/if}
 
     {#each form.shownSections as section (section.id)}
-      {@const open = searching || !folded.includes(section.id)}
+      {const open = $derived(searching || !folded.includes(section.id))}
       <section class="rounded-lg border border-line bg-surface-raised" aria-labelledby="{section.id}-title">
         <h2 id="{section.id}-title">
           <button
@@ -332,8 +332,8 @@
         {#if form.customRows.length > 0}
           <ul class="mt-3 flex flex-col gap-3" bind:this={customList}>
             {#each form.customRows as row, index (row.id)}
-              {@const problem = form.rowProblems[row.id]}
-              {@const shown = problem && (form.tried || row.key.trim() !== '')}
+              {const problem = $derived(form.rowProblems[row.id])}
+              {const shown = $derived(problem && (form.tried || row.key.trim() !== ''))}
               <li class="flex flex-col gap-1">
                 <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2">
                   <input

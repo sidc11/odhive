@@ -90,15 +90,15 @@
   {:else}
     <div class="mt-4 grid flex-1 grid-cols-1 gap-3 {gridClass(panes.length)}">
       {#each keyed as pane, index (pane.key)}
-        {@const name = `${pane.project}/${pane.instance}`}
-        {@const view = findView(pane)}
+        {const name = $derived(`${pane.project}/${pane.instance}`)}
+        {const view = $derived(findView(pane))}
         <section
           class="flex h-[75dvh] min-h-80 min-w-0 flex-col gap-2 lg:h-auto lg:min-h-0 {paneClass(panes.length, index)}"
           aria-labelledby="pane-{index}"
         >
           <div class="flex items-center gap-2">
             {#if view}
-              {@const state = instanceState(view)}
+              {const state = $derived(instanceState(view))}
               <StatusDot {state} />
               <span class="sr-only">{STATE_LABELS[state]}:</span>
             {/if}

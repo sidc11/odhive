@@ -364,7 +364,7 @@
     <div id={filterId} class="flex w-full flex-wrap items-center gap-x-3 gap-y-2" data-testid="log-filter-row">
       <div class="flex flex-wrap gap-1" role="group" aria-label="Levels">
       {#each LEVEL_CHIPS as chip (chip)}
-        {@const on = levels.has(chip)}
+        {const on = $derived(levels.has(chip))}
         <button
           type="button"
           class={`inline-flex min-h-8 items-center rounded-full border px-2.5 font-mono text-xs ${
@@ -381,7 +381,7 @@
     {#if showSources}
       <div class="flex flex-wrap gap-1" role="group" aria-label="Sources">
         {#each sourceChips as chip (chip)}
-          {@const on = sources.has(chip)}
+          {const on = $derived(sources.has(chip))}
           <button
             type="button"
             class={`inline-flex min-h-8 items-center rounded-full border px-2.5 text-xs ${
