@@ -79,6 +79,12 @@
   },
   {
     "license": "MIT OR Apache-2.0",
+    "name": "base64",
+    "repository": "https://github.com/marshallpierce/rust-base64",
+    "version": "0.23.1"
+  },
+  {
+    "license": "MIT OR Apache-2.0",
     "name": "bitflags",
     "repository": "https://github.com/bitflags/bitflags",
     "version": "2.13.2"
@@ -321,7 +327,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "getrandom",
     "repository": "https://github.com/rust-random/getrandom",
-    "version": "0.4.3"
+    "version": "0.4.4"
   },
   {
     "license": "MIT OR Apache-2.0",
@@ -351,7 +357,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "http",
     "repository": "https://github.com/hyperium/http",
-    "version": "1.5.0"
+    "version": "1.6.0"
   },
   {
     "license": "MIT",
@@ -387,13 +393,13 @@
     "license": "MIT",
     "name": "hyper",
     "repository": "https://github.com/hyperium/hyper",
-    "version": "1.13.0"
+    "version": "1.13.1"
   },
   {
     "license": "MIT",
     "name": "hyper-util",
     "repository": "https://github.com/hyperium/hyper-util",
-    "version": "0.1.21"
+    "version": "0.1.22"
   },
   {
     "license": "Apache-2.0 OR MIT",
@@ -435,7 +441,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "libc",
     "repository": "https://github.com/rust-lang/libc",
-    "version": "0.2.191"
+    "version": "0.2.192"
   },
   {
     "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
@@ -507,7 +513,7 @@
     "license": "CC0-1.0",
     "name": "notify",
     "repository": "https://github.com/notify-rs/notify.git",
-    "version": "9.0.0"
+    "version": "9.0.1"
   },
   {
     "license": "MIT OR Apache-2.0",
@@ -579,13 +585,13 @@
     "license": "MIT OR Apache-2.0",
     "name": "postgres-protocol",
     "repository": "https://github.com/rust-postgres/rust-postgres",
-    "version": "0.6.12"
+    "version": "0.6.13"
   },
   {
     "license": "MIT OR Apache-2.0",
     "name": "postgres-types",
     "repository": "https://github.com/rust-postgres/rust-postgres",
-    "version": "0.2.14"
+    "version": "0.2.15"
   },
   {
     "license": "MIT OR Apache-2.0",
@@ -675,7 +681,7 @@
     "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
     "name": "rustix",
     "repository": "https://github.com/bytecodealliance/rustix",
-    "version": "1.1.6"
+    "version": "1.1.7"
   },
   {
     "license": "Apache-2.0 OR BSL-1.0",
@@ -753,7 +759,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "sha2",
     "repository": "https://github.com/RustCrypto/hashes",
-    "version": "0.11.0"
+    "version": "0.11.3"
   },
   {
     "license": "MIT",
@@ -861,7 +867,7 @@
     "license": "MIT",
     "name": "tokio",
     "repository": "https://github.com/tokio-rs/tokio",
-    "version": "1.54.1"
+    "version": "1.55.0"
   },
   {
     "license": "MIT",
@@ -873,7 +879,7 @@
     "license": "MIT OR Apache-2.0",
     "name": "tokio-postgres",
     "repository": "https://github.com/rust-postgres/rust-postgres",
-    "version": "0.7.18"
+    "version": "0.7.19"
   },
   {
     "license": "MIT",
@@ -939,13 +945,13 @@
     "license": "MIT",
     "name": "tracing",
     "repository": "https://github.com/tokio-rs/tracing",
-    "version": "0.1.44"
+    "version": "0.1.45"
   },
   {
     "license": "MIT",
     "name": "tracing-attributes",
     "repository": "https://github.com/tokio-rs/tracing",
-    "version": "0.1.31"
+    "version": "0.1.32"
   },
   {
     "license": "MIT",
@@ -963,7 +969,7 @@
     "license": "MIT",
     "name": "tracing-subscriber",
     "repository": "https://github.com/tokio-rs/tracing",
-    "version": "0.3.23"
+    "version": "0.3.24"
   },
   {
     "license": "MIT",
@@ -1101,7 +1107,7 @@
     "license": "MIT",
     "name": "zip",
     "repository": "https://github.com/zip-rs/zip2",
-    "version": "9.9.0"
+    "version": "9.10.0"
   },
   {
     "license": "Zlib",
