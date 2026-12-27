@@ -359,8 +359,8 @@
       {/if}
 
       {#if dialog.kind === 'safety'}
-        {@const current = store.safety[dialog.database.name]}
-        {@const badge = current ? safetyBadge(current) : null}
+        {const current = $derived(store.safety[dialog.database.name])}
+        {const badge = $derived(current ? safetyBadge(current) : null)}
         <div data-testid="safety-current">
           {#if !current}
             <p class="text-sm text-fg-muted">OdHive could not read whether this database is client-safe.</p>

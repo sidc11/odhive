@@ -54,7 +54,7 @@
             <div class="min-w-0 flex-1">
               <p class="flex flex-wrap items-center gap-2 font-medium">
                 {#if p.registered}
-                  {@const href = routeHref({ name: 'project', project: p.project })}
+                  {const href = $derived(routeHref({ name: 'project', project: p.project }))}
                   <a class="text-link underline underline-offset-2" {href} onclick={router.link}>{p.project}</a>
                 {:else}
                   <span>{p.project}</span>

@@ -110,8 +110,8 @@
   {:else}
     <ul class="flex flex-col gap-2" aria-label="Connections to the project’s databases">
       {#each shown as session (session.pid)}
-        {@const kind = sessionKind(session)}
-        {@const age = sessionAge(session)}
+        {const kind = $derived(sessionKind(session))}
+        {const age = $derived(sessionAge(session))}
         <li
           class="rounded-md border px-3 py-2 text-sm {session.long ? 'border-level-warning bg-surface-sunken' : 'border-line'}"
           data-testid="activity-session"

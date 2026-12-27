@@ -253,7 +253,7 @@
                     <span class="{chip} text-state-crashed">{module.in_cycle ? 'cycle' : 'dependency problem'}</span>
                   {/if}
                   {#each info.databases.filter((database) => !database.error) as database (database.name)}
-                    {@const shown = stateChip(module.states[database.name])}
+                    {const shown = $derived(stateChip(module.states[database.name]))}
                     {@render stateBadge(database.name, shown.tone, shown.label, shown.title)}
                   {/each}
                 </span>
@@ -273,8 +273,8 @@
     {:else if browser.detail.status === 'error'}
       <p class="p-4 text-sm text-state-crashed" role="alert">{browser.detail.message}</p>
     {:else if open}
-      {@const module = open.module}
-      {@const manifest = module.manifest}
+      {const module = $derived(open.module)}
+      {const manifest = $derived(module.manifest)}
       <header class="flex flex-col gap-2 border-b border-line p-4">
         <div class="flex items-start gap-2">
           <div class="min-w-0 flex-1">
@@ -306,9 +306,9 @@
         {:else}
           <ul class="flex flex-col gap-2">
             {#each open.databases as database (database.name)}
-              {@const state = database.error ? undefined : open.states[database.name]}
-              {@const shown = stateChip(state)}
-              {@const action = actionFor(state, manifest?.installable ?? false)}
+              {const state = $derived(database.error ? undefined : open.states[database.name])}
+              {const shown = $derived(stateChip(state))}
+              {const action = $derived(actionFor(state, manifest?.installable ?? false))}
               <li class="flex flex-wrap items-center gap-2 text-sm">
                 <span class="font-mono">{database.name}</span>
                 {@render stateBadge(database.name, shown.tone, shown.label, database.error ?? shown.title)}
@@ -326,7 +326,7 @@
                     >
                   {/if}
                   {#if state?.state === 'installed'}
-                    {@const port = runningPort(instance)}
+                    {const port = $derived(runningPort(instance))}
                     {#if port !== null}
                       <a
                         class={small}

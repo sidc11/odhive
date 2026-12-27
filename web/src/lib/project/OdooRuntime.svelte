@@ -92,7 +92,7 @@
       <p class="mt-2 text-sm text-fg-muted">Stop the project's Odoo servers to change where Odoo runs.</p>
     {/if}
     {#if inContainer && !containersEnabled}
-      {@const href = routeHref({ name: 'environment' })}
+      {const href = $derived(routeHref({ name: 'environment' }))}
       <p class="mt-2 text-sm text-state-starting">
         Containers are turned off, so this project's Odoo can't start.
         <a class="text-link underline underline-offset-2" {href} onclick={router.link}>Turn them on under This machine</a>,

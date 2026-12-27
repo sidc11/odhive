@@ -144,7 +144,7 @@
                   {:else}
                     Used by
                     {#each c.projects as project, i (project)}
-                      {@const href = routeHref({ name: 'project', project })}
+                      {const href = $derived(routeHref({ name: 'project', project }))}
                       <a class="text-link underline underline-offset-2" {href} onclick={router.link}>{project}</a>{i < c.projects.length - 1
                         ? ', '
                         : '.'}

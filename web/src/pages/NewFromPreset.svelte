@@ -228,7 +228,7 @@
         {#if phase.name === 'importing'}
           <button type="button" class={button} onclick={() => void flow.cancel()}>Cancel import</button>
         {:else if flow.project}
-          {@const made = flow.project}
+          {const made = $derived(flow.project)}
           <button type="button" class={primary} onclick={() => openProject(made)}>Open project</button>
           <a href="/" class={button} onclick={router.link}>Dashboard</a>
         {:else}

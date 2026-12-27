@@ -94,7 +94,7 @@
     </p>
   </div>
 
-  <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2" class:opacity-60={checking}>
+  <div class={['mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2', { 'opacity-60': checking }]}>
     {#each report.checks as check (check.id)}
       <CheckCard {check} manager={report.package_manager ?? null} />
     {/each}

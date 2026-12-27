@@ -176,9 +176,9 @@
           <button type="button" class={button} onclick={() => form?.load()}>Try again</button>
         </div>
       {:else}
-        {@const f = form}
-        {@const httpProblem = f.tried || f.httpPort.trim() !== '' ? f.httpPortProblem : null}
-        {@const geventProblem = f.tried || f.geventPort.trim() !== '' ? f.geventPortProblem : null}
+        {const f = $derived(form)}
+        {const httpProblem = $derived(f.tried || f.httpPort.trim() !== '' ? f.httpPortProblem : null)}
+        {const geventProblem = $derived(f.tried || f.geventPort.trim() !== '' ? f.geventPortProblem : null)}
         <form class="flex min-h-0 flex-1 flex-col" onsubmit={save} novalidate>
           <div class="flex flex-1 flex-col gap-6 overflow-y-auto p-4">
             <fieldset class="flex flex-col gap-2">
@@ -311,8 +311,8 @@
               {#if f.envRows.length > 0}
                 <ul class="flex flex-col gap-3">
                   {#each f.envRows as row, index (row.id)}
-                    {@const problem = f.envProblems[row.id]}
-                    {@const shown = problem && (f.tried || row.key.trim() !== '')}
+                    {const problem = $derived(f.envProblems[row.id])}
+                    {const shown = $derived(problem && (f.tried || row.key.trim() !== ''))}
                     <li class="flex flex-col gap-1">
                       <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] gap-2">
                         <input

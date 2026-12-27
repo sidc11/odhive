@@ -64,7 +64,7 @@
           <p class="mt-1 text-fg-muted">Back up what you need first:</p>
           <ul class="mt-1 flex flex-col gap-1">
             {#each container.projects as project (project)}
-              {@const href = routeHref({ name: 'databases', project })}
+              {const href = $derived(routeHref({ name: 'databases', project }))}
               <li><a class="text-link underline underline-offset-2" {href} onclick={(e) => open(e, href)}>Back up the databases of {project}</a></li>
             {/each}
           </ul>

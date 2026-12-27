@@ -48,7 +48,7 @@
   </p>
 
   {#each HELP_GROUPS as group (group)}
-    {@const topics = HELP_TOPICS.filter((entry) => entry.group === group)}
+    {const topics = $derived(HELP_TOPICS.filter((entry) => entry.group === group))}
     <section aria-labelledby="help-group-{group.replace(/\W+/g, '-')}" class="mt-6">
       <h2 id="help-group-{group.replace(/\W+/g, '-')}" class="mb-2 text-sm font-medium text-fg-muted">
         {group}

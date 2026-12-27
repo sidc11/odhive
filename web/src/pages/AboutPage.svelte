@@ -59,7 +59,7 @@
 {/snippet}
 
 {#snippet part(entry: ThirdParty)}
-  {@const url = safeUrl(entry.url)}
+  {const url = $derived(safeUrl(entry.url))}
   <li class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-line py-1.5 last:border-b-0">
     {#if url}
       {@render outside(url, entry.name, 'font-medium break-all')}
