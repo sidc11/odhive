@@ -463,7 +463,8 @@ mod tests {
     }
 
     fn key() -> Key {
-        let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let pair = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519)
+            .unwrap();
         Key {
             public: b64(&pair.pk.to_box().unwrap().to_string()),
             secret: pair.sk,
